@@ -58,7 +58,194 @@ pub struct WifiInfo {
     pub raw_interface: String,
 }
 
+#[derive(Debug, Serialize, Clone, Deserialize)]
+pub struct NetworkInterface {
+    #[serde(alias = "Name", default)]
+    pub name: String,
+    #[serde(alias = "Description", default)]
+    pub description: String,
+    #[serde(alias = "Status", default)]
+    pub status: String,
+    #[serde(alias = "MacAddress", default)]
+    pub mac_address: Option<String>,
+    #[serde(alias = "LinkSpeed", default)]
+    pub link_speed: Option<String>,
+    #[serde(alias = "InterfaceType", default)]
+    pub interface_type: Option<String>,
+    #[serde(alias = "IPv4Address", default)]
+    pub ipv4_address: Option<String>,
+    #[serde(alias = "SubnetPrefix", default)]
+    pub subnet_prefix: Option<u32>,
+    #[serde(alias = "IPv6Address", default)]
+    pub ipv6_address: Option<String>,
+    #[serde(alias = "Gateway", default)]
+    pub gateway: Option<String>,
+    #[serde(alias = "DnsServers", default)]
+    pub dns_servers: Option<String>,
+    #[serde(alias = "DhcpEnabled", default)]
+    pub dhcp_enabled: Option<bool>,
+    #[serde(alias = "InterfaceIndex", default)]
+    pub interface_index: Option<u32>,
+}
+
 // ─── Commands ───
+
+/// Get all network interfaces/adapters with full configuration.
+#[tauri::command]
+pub async fn get_network_interfaces() -> Result<Vec<NetworkInterface>, String> {
+    tokio::task::spawn_blocking(|| {
+        let interfaces: Vec<NetworkInterface> = run_powershell_json(
+            r#"@(Get-NetAdapter -ErrorAction SilentlyContinue | ForEach-Object {
+                $a = $_
+                $ip4 = Get-NetIPAddress -InterfaceIndex $a.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                        Where-Object { $_.IPAddress -ne '127.0.0.1' } | Select-Object -First 1
+                $ip6 = Get-NetIPAddress -InterfaceIndex $a.InterfaceIndex -AddressFamily IPv6 -ErrorAction SilentlyContinue |
+                        Where-Object { $_.PrefixOrigin -ne 'WellKnown' -and $_.SuffixOrigin -ne 'WellKnown' } | Select-Object -First 1
+                $gw  = Get-NetRoute -InterfaceIndex $a.InterfaceIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Select-Object -First 1
+                $dns = Get-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
+                $iface = Get-NetIPInterface -InterfaceIndex $a.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
+                [PSCustomObject]@{
+                    Name          = $a.Name
+                    Description   = $a.InterfaceDescription
+                    Status        = [string]$a.Status
+                    MacAddress    = $a.MacAddress
+                    LinkSpeed     = $a.LinkSpeed
+                    InterfaceType = $a.MediaType
+                    IPv4Address   = $ip4.IPAddress
+                    SubnetPrefix  = $ip4.PrefixLength
+                    IPv6Address   = $ip6.IPAddress
+                    Gateway       = $gw.NextHop
+                    DnsServers    = ($dns.ServerAddresses -join ', ')
+                    DhcpEnabled   = if($iface) { $iface.Dhcp -eq 'Enabled' } else { $null }
+                    InterfaceIndex = $a.InterfaceIndex
+                }
+            } | Sort-Object @{E={if($_.Status -eq 'Up'){0}else{1}}}, Name) | ConvertTo-Json -Depth 3"#,
+        )
+        .unwrap_or_default();
+
+        Ok(interfaces)
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Enable a network adapter by interface index.
+#[tauri::command]
+pub async fn enable_adapter(interface_index: u32) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let script = format!(
+            "Enable-NetAdapter -InterfaceIndex {} -Confirm:$false -ErrorAction Stop; 'OK'",
+            interface_index
+        );
+        run_powershell(&script).map_err(|e| format!("Failed to enable adapter: {}", e))
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Disable a network adapter by interface index.
+#[tauri::command]
+pub async fn disable_adapter(interface_index: u32) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let script = format!(
+            "Disable-NetAdapter -InterfaceIndex {} -Confirm:$false -ErrorAction Stop; 'OK'",
+            interface_index
+        );
+        run_powershell(&script).map_err(|e| format!("Failed to disable adapter: {}", e))
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Restart a specific network adapter by interface index.
+#[tauri::command]
+pub async fn restart_adapter(interface_index: u32) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let script = format!(
+            "Restart-NetAdapter -InterfaceIndex {} -Confirm:$false -ErrorAction Stop; 'OK'",
+            interface_index
+        );
+        run_powershell(&script).map_err(|e| format!("Failed to restart adapter: {}", e))
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Renew DHCP lease for a specific adapter by name.
+#[tauri::command]
+pub async fn renew_adapter_dhcp(adapter_name: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let script = format!(
+            r#"ipconfig /release "{0}" | Out-Null; ipconfig /renew "{0}" | Out-Null; 'OK'"#,
+            adapter_name
+        );
+        run_powershell(&script).map_err(|e| format!("Failed to renew DHCP: {}", e))
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Get traffic statistics for a specific adapter.
+#[derive(Debug, Serialize, Clone, Deserialize)]
+pub struct AdapterStatistics {
+    #[serde(alias = "BytesSent", default)]
+    pub bytes_sent: u64,
+    #[serde(alias = "BytesReceived", default)]
+    pub bytes_received: u64,
+    #[serde(alias = "UnicastPacketsSent", default)]
+    pub unicast_packets_sent: u64,
+    #[serde(alias = "UnicastPacketsReceived", default)]
+    pub unicast_packets_received: u64,
+    #[serde(alias = "OutboundDiscardedPackets", default)]
+    pub outbound_discarded: u64,
+    #[serde(alias = "InboundDiscardedPackets", default)]
+    pub inbound_discarded: u64,
+    #[serde(alias = "OutboundPacketErrors", default)]
+    pub outbound_errors: u64,
+    #[serde(alias = "InboundPacketErrors", default)]
+    pub inbound_errors: u64,
+}
+
+#[tauri::command]
+pub async fn get_adapter_statistics(interface_index: u32) -> Result<AdapterStatistics, String> {
+    tokio::task::spawn_blocking(move || {
+        let script = format!(
+            r#"Get-NetAdapterStatistics -InterfaceIndex {} -ErrorAction Stop |
+               Select-Object SentBytes, ReceivedBytes,
+                   SentUnicastPackets, ReceivedUnicastPackets,
+                   OutboundDiscardedPackets, InboundDiscardedPackets,
+                   OutboundPacketErrors, InboundPacketErrors |
+               ForEach-Object {{
+                   [PSCustomObject]@{{
+                       BytesSent = $_.SentBytes
+                       BytesReceived = $_.ReceivedBytes
+                       UnicastPacketsSent = $_.SentUnicastPackets
+                       UnicastPacketsReceived = $_.ReceivedUnicastPackets
+                       OutboundDiscardedPackets = $_.OutboundDiscardedPackets
+                       InboundDiscardedPackets = $_.InboundDiscardedPackets
+                       OutboundPacketErrors = $_.OutboundPacketErrors
+                       InboundPacketErrors = $_.InboundPacketErrors
+                   }}
+               }} | ConvertTo-Json -Depth 2"#,
+            interface_index
+        );
+        let stats: AdapterStatistics = run_powershell_json(&script)
+            .unwrap_or(AdapterStatistics {
+                bytes_sent: 0,
+                bytes_received: 0,
+                unicast_packets_sent: 0,
+                unicast_packets_received: 0,
+                outbound_discarded: 0,
+                inbound_discarded: 0,
+                outbound_errors: 0,
+                inbound_errors: 0,
+            });
+        Ok(stats)
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
 
 /// Get active TCP connections with process names.
 #[tauri::command]

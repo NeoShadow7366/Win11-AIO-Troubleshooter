@@ -120,11 +120,11 @@ function AdminPrompt({ onClose }: { onClose: () => void }) {
               <ShieldCheck className="w-5 h-5 text-success" />
             </div>
             <div>
-              <h3 className="text-[14px] font-semibold text-white/90">Admin Instance Launched</h3>
-              <p className="text-[12px] text-white/50">A new window with admin privileges is opening</p>
+              <h3 className="text-[14px] font-semibold text-text-primary">Admin Instance Launched</h3>
+              <p className="text-[12px] text-text-secondary">A new window with admin privileges is opening</p>
             </div>
           </div>
-          <p className="text-[13px] text-white/60 leading-relaxed">
+          <p className="text-[13px] text-text-secondary leading-relaxed">
             Switch to the new admin window for full access to all features.
             You can keep this window open or close it from the taskbar.
           </p>
@@ -148,20 +148,20 @@ function AdminPrompt({ onClose }: { onClose: () => void }) {
             <ShieldAlert className="w-5 h-5 text-warning" />
           </div>
           <div>
-            <h3 className="text-[14px] font-semibold text-white/90">Administrator Required</h3>
-            <p className="text-[12px] text-white/50">This action needs elevated privileges</p>
+            <h3 className="text-[14px] font-semibold text-text-primary">Administrator Required</h3>
+            <p className="text-[12px] text-text-secondary">This action needs elevated privileges</p>
           </div>
         </div>
-        <p className="text-[13px] text-white/70 leading-relaxed">
+        <p className="text-[13px] text-text-secondary leading-relaxed">
           Some features require administrator privileges to function properly, including:
         </p>
-        <ul className="text-[12.5px] text-white/60 list-disc list-inside space-y-1 ml-1">
+        <ul className="text-[12.5px] text-text-secondary list-disc list-inside space-y-1 ml-1">
           <li>Quick Tools (SFC, DISM, Check Disk, etc.)</li>
           <li>Starting/stopping/restarting services</li>
           <li>Killing protected processes</li>
           <li>Accessing Security event logs</li>
         </ul>
-        <p className="text-[13px] text-white/70 leading-relaxed">
+        <p className="text-[13px] text-text-secondary leading-relaxed">
           Would you like to relaunch the application as Administrator?
         </p>
         {error && (
@@ -171,7 +171,7 @@ function AdminPrompt({ onClose }: { onClose: () => void }) {
         )}
         <div className="flex justify-end gap-2 pt-1">
           <button onClick={onClose}
-            className="h-8 px-4 rounded-lg text-[12.5px] font-medium bg-white/[0.06] text-white/70 hover:bg-white/[0.1] transition-colors duration-200 border border-white/10">
+            className="h-8 px-4 rounded-lg text-[12.5px] font-medium bg-surface-hover text-text-secondary hover:bg-surface transition-colors duration-200 border border-border">
             Not Now
           </button>
           <button onClick={handleRelaunch} disabled={relaunching}
@@ -210,7 +210,7 @@ const PAGE_TITLES: Record<string, string> = {
   taskscheduler:   "Task Scheduler",
   programs:        "Installed Programs",
   diskanalyzer:    "Disk Analyzer",
-  firewall:        "Firewall Rules",
+  firewall:        "Firewall Manager",
   windowsupdate:   "Windows Update",
   users:           "Users",
   apphistory:      "App History",
@@ -234,7 +234,7 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   taskscheduler:   "Browse and manage all Windows scheduled tasks. Filter by state and trigger type. Enable/disable tasks, run them on demand, and view last run results. Requires administrator for modifications.",
   programs:        "View all installed programs with version, publisher, and size. Search and filter the list. Uninstall programs with confirmation. Toggle system component visibility.",
   diskanalyzer:    "Analyze disk space usage across your drives. Visual treemap shows space distribution. Drill down into folders to find large files. Navigate with breadcrumbs.",
-  firewall:        "View Windows Firewall inbound and outbound rules. Filter by direction, action, and enabled state. See port, protocol, and program details for each rule.",
+  firewall:        "Manage Windows Firewall rules. Create custom rules or use presets for gaming, development, and services. Toggle rules on/off, delete rules, and filter by direction, action, and state. Click a rule for full details. Add Rule opens a side panel with a form and categorized presets that pre-fill the form.",
   windowsupdate:   "View Windows Update history and check for pending updates. See installation status, KB articles, and support links. Filter by status.",
   users:           "View all logged-in user sessions with their CPU, memory, and process usage. See session status, logon times, and sign out users. Auto-refreshes every 5 seconds.",
   apphistory:      "View per-application resource usage aggregated from all running processes. Summary stat cards for total apps, CPU, memory, and disk I/O. Sortable table with search filter and auto-refresh every 10 seconds.",
@@ -458,9 +458,9 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
           {/* Content */}
           <main className="flex-1 flex flex-col min-w-0 min-h-0">
             {/* Page Header */}
-            <header className="flex items-center justify-between px-6 h-12 shrink-0 border-b border-white/[0.04]">
+            <header className="flex items-center justify-between px-6 h-12 shrink-0 border-b border-border">
               <div className="flex items-center gap-2">
-                <h1 className="text-[16px] font-semibold text-white/90 tracking-[-0.01em]">
+                <h1 className="text-[16px] font-semibold text-text-primary tracking-[-0.01em]">
                   {PAGE_TITLES[activePage] || "Dashboard"}
                 </h1>
                 {PAGE_DESCRIPTIONS[activePage] && (
@@ -471,29 +471,29 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
                       className={`flex items-center justify-center w-6 h-6 rounded-full transition-all duration-200
                         ${showPageInfo
                           ? "bg-accent/15 text-accent"
-                          : "text-white/25 hover:text-accent/70 hover:bg-white/[0.05]"}`}
+                          : "text-text-tertiary hover:text-accent/70 hover:bg-surface-hover"}`}
                       title="How to use this page"
                     >
                       <Info className="w-3.5 h-3.5" />
                     </button>
                     {showPageInfo && (
                       <div className="absolute left-0 top-full mt-2 w-[380px] z-50 animate-fade-in">
-                        <div className="glass-panel-strong p-4 rounded-xl shadow-2xl border border-white/10">
+                        <div className="info-panel-opaque p-4 rounded-xl shadow-2xl">
                           <div className="flex items-start gap-3">
                             <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-accent/10 shrink-0 mt-0.5">
                               <Info className="w-4 h-4 text-accent" />
                             </div>
                             <div className="flex-1 min-w-0">
-                              <h4 className="text-[12px] font-semibold text-white/80 mb-1.5">
+                              <h4 className="text-[12px] font-semibold text-text-primary mb-1.5">
                                 How to use {PAGE_TITLES[activePage]}
                               </h4>
-                              <p className="text-[12px] text-white/55 leading-relaxed">
+                              <p className="text-[12px] text-text-secondary leading-relaxed">
                                 {PAGE_DESCRIPTIONS[activePage]}
                               </p>
                             </div>
                             <button
                               onClick={() => setShowPageInfo(false)}
-                              className="flex items-center justify-center w-5 h-5 rounded text-white/25 hover:text-white/60 hover:bg-white/[0.06] transition-all shrink-0"
+                              className="flex items-center justify-center w-5 h-5 rounded text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all shrink-0"
                             >
                               <X className="w-3 h-3" />
                             </button>

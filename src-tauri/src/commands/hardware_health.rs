@@ -300,6 +300,33 @@ fn get_cpu_temps() -> Vec<CpuTempInfo> {
         }
     }
 
+    // Method 4: Win32_TemperatureProbe (available on some OEM BIOS implementations)
+    if let Ok(zones) = run_powershell_json::<Vec<PsThermalZone>>(
+        r#"@(Get-CimInstance -Namespace root/cimv2 -ClassName Win32_TemperatureProbe -ErrorAction Stop | Where-Object { $_.CurrentReading -ne $null -and $_.CurrentReading -gt 0 } | Select-Object @{N='Name';E={$_.Description}}, @{N='Temperature';E={$_.CurrentReading}} | Select-Object -First 8) | ConvertTo-Json -Depth 3"#,
+    ) {
+        let temps: Vec<CpuTempInfo> = zones
+            .into_iter()
+            .filter_map(|z| {
+                let raw = z.temperature?;
+                // CurrentReading is in decikelvin on most systems: divide by 10 → Kelvin → subtract 273.15
+                let celsius = (raw / 10.0) - 273.15;
+                // Some OEMs report directly in Celsius — if decikelvin conversion gives sub-zero, try direct
+                let celsius = if celsius < 0.0 { raw } else { celsius };
+                if !(0.0..=150.0).contains(&celsius) {
+                    return None;
+                }
+                Some(CpuTempInfo {
+                    zone: z.name.unwrap_or_else(|| "Temperature Probe".to_string()),
+                    temperature_c: (celsius * 10.0).round() / 10.0,
+                })
+            })
+            .collect();
+
+        if !temps.is_empty() {
+            return temps;
+        }
+    }
+
     Vec::new()
 }
 

@@ -62,7 +62,7 @@ const NAV_SECTIONS: NavSection[] = [
       { id: "network",     label: "Network Diag.",     icon: <Network className="w-[18px] h-[18px]" /> },
       { id: "drivers",     label: "Driver Manager",    icon: <CircuitBoard className="w-[18px] h-[18px]" /> },
       { id: "diskanalyzer", label: "Disk Analyzer",     icon: <PieChart className="w-[18px] h-[18px]" /> },
-      { id: "firewall",     label: "Firewall Rules",    icon: <ShieldCheck className="w-[18px] h-[18px]" /> },
+      { id: "firewall",     label: "Firewall Manager",  icon: <ShieldCheck className="w-[18px] h-[18px]" /> },
       { id: "users",        label: "Users",             icon: <Users className="w-[18px] h-[18px]" /> },
     ],
   },
@@ -120,7 +120,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
       <aside
         id="sidebar"
         className={`sidebar-nav flex flex-col ${sidebarWidth} h-full
-                   bg-white/[0.02] backdrop-blur-xl border-r border-white/[0.06]
+                   bg-surface backdrop-blur-xl border-r border-border
                    py-3 select-none transition-all duration-300 ease-out`}
       >
         {/* Collapse toggle */}
@@ -128,7 +128,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
           <button
             onClick={() => setCollapsed(!collapsed)}
             className="flex items-center justify-center w-7 h-7 rounded-md
-                       text-white/20 hover:text-white/50 hover:bg-white/[0.05]
+                       text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
                        transition-all duration-200"
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
@@ -142,9 +142,9 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
             <div key={section.title}>
               {/* Section divider (not before first section) */}
               {si > 0 && (
-                <div className={`${collapsed ? "my-2 mx-1 border-t border-white/[0.04]" : "mt-3 mb-1.5"}`}>
+                <div className={`${collapsed ? "my-2 mx-1 border-t border-border" : "mt-3 mb-1.5"}`}>
                   {!collapsed && (
-                    <span className="text-[9px] font-bold text-white/15 uppercase tracking-[0.14em] px-3">
+                    <span className="text-[9px] font-bold text-text-tertiary uppercase tracking-[0.14em] px-3">
                       {section.title}
                     </span>
                   )}
@@ -163,8 +163,8 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
                       group relative flex items-center ${collapsed ? "justify-center" : "gap-3"} w-full h-[36px] ${collapsed ? "px-0" : "px-3"}
                       rounded-lg text-[13px] font-medium transition-all duration-200
                       ${active
-                        ? "bg-white/[0.06] text-accent"
-                        : "text-white/55 hover:bg-white/[0.04] hover:text-white/85"
+                        ? "bg-surface-hover text-accent"
+                        : "text-text-secondary hover:bg-surface hover:text-text-primary"
                       }
                     `}
                   >
@@ -197,8 +197,8 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
         </nav>
 
         {/* Footer */}
-        <div className={`flex items-center ${collapsed ? "flex-col gap-2" : "justify-between"} px-3 pt-3 border-t border-white/[0.04]`}>
-          {!collapsed && <span className="text-[11px] text-white/20 font-mono tracking-wider">v2.2.0</span>}
+        <div className={`flex items-center ${collapsed ? "flex-col gap-2" : "justify-between"} px-3 pt-3 border-t border-border`}>
+          {!collapsed && <span className="text-[11px] text-text-tertiary font-mono tracking-wider">v2.2.0</span>}
           <div className={`flex items-center ${collapsed ? "flex-col" : ""} gap-1`}>
             <button
               id="settings-btn"
@@ -207,7 +207,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
                          transition-all duration-200
                          ${activePage === "settings"
                            ? "text-accent bg-accent/10"
-                           : "text-white/25 hover:text-accent hover:bg-accent/10"
+                           : "text-text-tertiary hover:text-accent hover:bg-accent/10"
                          }`}
               title="Settings"
             >
@@ -217,7 +217,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               id="theme-toggle-btn"
               onClick={toggleTheme}
               className="flex items-center justify-center w-7 h-7 rounded-md
-                         text-white/25 hover:text-accent hover:bg-accent/10
+                         text-text-tertiary hover:text-accent hover:bg-accent/10
                          transition-all duration-200"
               title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
             >
@@ -227,7 +227,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               id="feature-guide-btn"
               onClick={() => setGuideOpen(true)}
               className="flex items-center justify-center w-7 h-7 rounded-md
-                         text-white/25 hover:text-accent hover:bg-accent/10
+                         text-text-tertiary hover:text-accent hover:bg-accent/10
                          transition-all duration-200"
               title="Feature Guide"
             >

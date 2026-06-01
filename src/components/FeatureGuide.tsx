@@ -527,15 +527,15 @@ export default function FeatureGuide({ open, onClose }: FeatureGuideProps) {
 
       {/* Panel */}
       <div className="fixed top-0 right-0 z-50 h-full w-[66vw] max-w-[1200px]
-                      glass-panel-strong border-l border-white/[0.08]
+                      glass-panel-strong border-l border-border
                       flex flex-col animate-slide-in shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 h-12 border-b border-white/[0.06] shrink-0">
-          <h2 className="text-[14px] font-semibold text-white/90">Feature Guide</h2>
+        <div className="flex items-center justify-between px-5 h-12 border-b border-border shrink-0">
+          <h2 className="text-[14px] font-semibold text-text-primary">Feature Guide</h2>
           <button
             onClick={onClose}
             className="flex items-center justify-center w-7 h-7 rounded-md
-                       text-white/30 hover:text-white/70 hover:bg-white/[0.06]
+                       text-text-tertiary hover:text-text-primary hover:bg-surface-hover
                        transition-all duration-200"
           >
             <X className="w-4 h-4" />
@@ -543,7 +543,7 @@ export default function FeatureGuide({ open, onClose }: FeatureGuideProps) {
         </div>
 
         {/* Category Tabs */}
-        <div className="flex items-center gap-1.5 px-5 py-2.5 border-b border-white/[0.04] shrink-0">
+        <div className="flex items-center gap-1.5 px-5 py-2.5 border-b border-border shrink-0">
           {CATEGORIES.map((cat) => (
             <button
               key={cat}
@@ -551,7 +551,7 @@ export default function FeatureGuide({ open, onClose }: FeatureGuideProps) {
               className={`h-7 px-3 rounded-md text-[11px] font-medium transition-all duration-200
                          ${categoryFilter === cat
                            ? "bg-accent/15 text-accent border border-accent/25"
-                           : "text-white/40 hover:text-white/70 hover:bg-white/[0.04] border border-transparent"
+                           : "text-text-tertiary hover:text-text-primary hover:bg-surface-hover border border-transparent"
                          }`}
             >
               {cat}
@@ -562,35 +562,35 @@ export default function FeatureGuide({ open, onClose }: FeatureGuideProps) {
         {/* Content */}
         <div className="flex-1 flex min-h-0">
           {/* Feature List */}
-          <div className={`flex flex-col overflow-y-auto border-r border-white/[0.04] transition-all duration-300
+          <div className={`flex flex-col overflow-y-auto border-r border-border transition-all duration-300
                           ${selected ? "w-[280px] min-w-[280px]" : "w-full"}`}>
             {filtered.map((feature) => (
               <button
                 key={feature.id}
                 onClick={() => setSelectedId(feature.id)}
                 className={`flex items-center gap-3 px-4 py-3 text-left transition-all duration-200
-                           border-b border-white/[0.03]
+                           border-b border-border
                            ${selectedId === feature.id
                              ? "bg-accent/[0.06] border-l-2 border-l-accent"
-                             : "hover:bg-white/[0.04] border-l-2 border-l-transparent"
+                             : "hover:bg-surface-hover border-l-2 border-l-transparent"
                            }`}
               >
-                <span className={`shrink-0 ${selectedId === feature.id ? "text-accent" : "text-white/40"}`}>
+                <span className={`shrink-0 ${selectedId === feature.id ? "text-accent" : "text-text-tertiary"}`}>
                   {feature.icon}
                 </span>
                 <div className="min-w-0 flex-1">
                   <span className={`text-[13px] font-medium block truncate
-                    ${selectedId === feature.id ? "text-white/90" : "text-white/70"}`}>
+                    ${selectedId === feature.id ? "text-text-primary" : "text-text-secondary"}`}>
                     {feature.label}
                   </span>
                   {!selected && (
-                    <span className="text-[11px] text-white/35 block truncate mt-0.5">
+                    <span className="text-[11px] text-text-tertiary block truncate mt-0.5">
                       {feature.summary}
                     </span>
                   )}
                 </div>
                 <ChevronRight className={`w-3.5 h-3.5 shrink-0 transition-colors
-                  ${selectedId === feature.id ? "text-accent/50" : "text-white/15"}`} />
+                  ${selectedId === feature.id ? "text-accent/50" : "text-text-tertiary"}`} />
               </button>
             ))}
           </div>
@@ -604,7 +604,7 @@ export default function FeatureGuide({ open, onClose }: FeatureGuideProps) {
                   {selected.icon}
                 </div>
                 <div>
-                  <h3 className="text-[15px] font-semibold text-white/90">{selected.label}</h3>
+                  <h3 className="text-[15px] font-semibold text-text-primary">{selected.label}</h3>
                   <span className="text-[11px] text-accent/60 font-medium uppercase tracking-wider">
                     {selected.category}
                   </span>
@@ -612,18 +612,18 @@ export default function FeatureGuide({ open, onClose }: FeatureGuideProps) {
               </div>
 
               {/* Description */}
-              <p className="text-[13px] text-white/65 leading-relaxed mb-5">
+              <p className="text-[13px] text-text-secondary leading-relaxed mb-5">
                 {selected.description}
               </p>
 
               {/* How to Use */}
               <div className="mb-5">
-                <h4 className="text-[11px] font-semibold text-white/30 uppercase tracking-wider mb-2.5">
+                <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2.5">
                   How to Use
                 </h4>
                 <ol className="flex flex-col gap-2">
                   {selected.howToUse.map((step, i) => (
-                    <li key={i} className="flex gap-2.5 text-[12.5px] text-white/60 leading-relaxed">
+                    <li key={i} className="flex gap-2.5 text-[12.5px] text-text-secondary leading-relaxed">
                       <span className="flex items-center justify-center w-5 h-5 rounded-full
                                        bg-accent/10 text-accent text-[10px] font-bold shrink-0 mt-0.5">
                         {i + 1}
@@ -637,15 +637,15 @@ export default function FeatureGuide({ open, onClose }: FeatureGuideProps) {
               {/* Tips */}
               {selected.tips && selected.tips.length > 0 && (
                 <div>
-                  <h4 className="text-[11px] font-semibold text-white/30 uppercase tracking-wider mb-2.5">
+                  <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2.5">
                     Tips
                   </h4>
                   <div className="flex flex-col gap-2">
                     {selected.tips.map((tip, i) => (
                       <div
                         key={i}
-                        className="flex gap-2 text-[12px] text-white/50 leading-relaxed
-                                   bg-white/[0.03] rounded-lg px-3 py-2 border border-white/[0.05]"
+                        className="flex gap-2 text-[12px] text-text-secondary leading-relaxed
+                                   bg-surface rounded-lg px-3 py-2 border border-border"
                       >
                         <span className="text-warning shrink-0">💡</span>
                         {tip}

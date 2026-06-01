@@ -73,7 +73,7 @@ function ImpactBadge({ impact }: { impact: "high" | "medium" | "low" | "unknown"
     high: { color: "bg-danger/15 text-danger border-danger/20", label: "High" },
     medium: { color: "bg-warning/15 text-warning border-warning/20", label: "Medium" },
     low: { color: "bg-success/15 text-success border-success/20", label: "Low" },
-    unknown: { color: "bg-white/[0.06] text-white/35 border-white/10", label: "—" },
+    unknown: { color: "bg-surface-hover text-text-tertiary border-border", label: "—" },
   };
   const c = config[impact];
   return (
@@ -139,14 +139,14 @@ function ToggleSwitch({
                    ${disabled ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}
                    ${checked
                      ? "bg-success/25 border-success/40"
-                     : "bg-white/[0.06] border-white/10 hover:bg-white/[0.1]"
+                     : "bg-surface-hover border-border hover:bg-surface"
                    }`}
     >
       <span
         className={`inline-block h-3.5 w-3.5 rounded-full transition-all duration-300 shadow-sm
                      ${checked
                        ? "translate-x-[17px] bg-success"
-                       : "translate-x-[3px] bg-white/40"
+                       : "translate-x-[3px] bg-text-tertiary"
                      }`}
       />
     </button>
@@ -318,22 +318,22 @@ export default function StartupManager() {
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-2">
           <CheckCircle2 className="w-3.5 h-3.5 text-success/60" />
-          <span className="text-[12px] text-white/50 font-medium">{enabledCount} enabled</span>
+          <span className="text-[12px] text-text-secondary font-medium">{enabledCount} enabled</span>
         </div>
         <div className="flex items-center gap-2">
-          <XCircle className="w-3.5 h-3.5 text-white/25" />
-          <span className="text-[12px] text-white/50 font-medium">{disabledCount} disabled</span>
+          <XCircle className="w-3.5 h-3.5 text-text-tertiary" />
+          <span className="text-[12px] text-text-secondary font-medium">{disabledCount} disabled</span>
         </div>
-        <span className="text-[12px] text-white/20">•</span>
-        <span className="text-[12px] text-white/30">{items.length} total</span>
+        <span className="text-[12px] text-text-tertiary">•</span>
+        <span className="text-[12px] text-text-tertiary">{items.length} total</span>
 
         {/* Last BIOS Time */}
         {biosTime !== null && (
           <>
-            <span className="text-[12px] text-white/20">•</span>
+            <span className="text-[12px] text-text-tertiary">•</span>
             <div className="flex items-center gap-1.5">
               <Timer className="w-3.5 h-3.5 text-accent/50" />
-              <span className="text-[12px] text-white/50 font-medium">
+              <span className="text-[12px] text-text-secondary font-medium">
                 Last BIOS time: <span className="text-accent/70 font-bold tabular-nums">{biosTime.toFixed(1)}s</span>
               </span>
             </div>
@@ -361,7 +361,7 @@ export default function StartupManager() {
                         transition-all duration-200 border
                         ${filterSource === key
                           ? "border-accent/30 bg-accent/15 text-accent"
-                          : "border-white/10 bg-white/[0.03] text-white/50 hover:text-white/75 hover:bg-white/[0.05]"
+                          : "border-border bg-surface text-text-secondary hover:text-text-primary hover:bg-surface-hover"
                         }`}
           >
             {label}
@@ -371,7 +371,7 @@ export default function StartupManager() {
           </button>
         ))}
 
-        <div className="w-px h-6 bg-white/[0.06] mx-1" />
+        <div className="w-px h-6 bg-surface-hover mx-1" />
 
         {/* Enabled filter */}
         {(["all", "enabled", "disabled"] as FilterEnabled[]).map((key) => (
@@ -382,7 +382,7 @@ export default function StartupManager() {
                         transition-all duration-200 border
                         ${filterEnabled === key
                           ? "border-accent/30 bg-accent/15 text-accent"
-                          : "border-white/10 bg-white/[0.03] text-white/50 hover:text-white/75 hover:bg-white/[0.05]"
+                          : "border-border bg-surface text-text-secondary hover:text-text-primary hover:bg-surface-hover"
                         }`}
           >
             {key.charAt(0).toUpperCase() + key.slice(1)}
@@ -393,7 +393,7 @@ export default function StartupManager() {
 
         {/* Search */}
         <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/25" />
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary" />
           <input
             type="text"
             value={search}
@@ -408,8 +408,8 @@ export default function StartupManager() {
           onClick={fetchItems}
           disabled={loading}
           className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/50
-                     hover:text-white/75 hover:bg-white/[0.05] transition-all disabled:opacity-40"
+                     border border-border bg-surface text-text-secondary
+                     hover:text-text-primary hover:bg-surface-hover transition-all disabled:opacity-40"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           Refresh
@@ -419,8 +419,8 @@ export default function StartupManager() {
       {/* Item list */}
       <div className="glass-panel flex-1 overflow-hidden flex flex-col min-h-0">
         {/* Table header */}
-        <div className="flex items-center gap-3 px-4 h-9 border-b border-white/[0.06]
-                         bg-white/[0.02] text-[10px] font-semibold text-white/30 uppercase tracking-wider shrink-0">
+        <div className="flex items-center gap-3 px-4 h-9 border-b border-border
+                         bg-surface text-[10px] font-semibold text-text-tertiary uppercase tracking-wider shrink-0">
           <div className="w-10">On</div>
           <div className="flex-1 min-w-0">Name</div>
           <div className="w-16">Source</div>
@@ -436,7 +436,7 @@ export default function StartupManager() {
             Array.from({ length: 8 }).map((_, i) => <SkeletonRow key={i} />)
           ) : filtered.length === 0 ? (
             <div className="flex items-center justify-center h-32">
-              <span className="text-[13px] text-white/20">
+              <span className="text-[13px] text-text-tertiary">
                 {items.length === 0 ? "No startup items found" : "No items match your filters"}
               </span>
             </div>
@@ -450,8 +450,8 @@ export default function StartupManager() {
               return (
                 <div
                   key={key}
-                  className={`flex items-center gap-3 px-4 py-2.5 border-b border-white/[0.03]
-                              hover:bg-white/[0.03] transition-all duration-150
+                  className={`flex items-center gap-3 px-4 py-2.5 border-b border-border
+                              hover:bg-surface transition-all duration-150
                               ${!item.enabled ? "opacity-50" : ""}`}
                 >
                   {/* Toggle */}
@@ -469,7 +469,7 @@ export default function StartupManager() {
 
                   {/* Name */}
                   <div className="flex-1 min-w-0">
-                    <span className="text-[12.5px] font-medium text-white/85 truncate block">
+                    <span className="text-[12.5px] font-medium text-text-primary truncate block">
                       {item.name}
                     </span>
                   </div>
@@ -486,14 +486,14 @@ export default function StartupManager() {
 
                   {/* Publisher */}
                   <div className="w-36 shrink-0">
-                    <span className="text-[11px] text-white/40 truncate block">
+                    <span className="text-[11px] text-text-tertiary truncate block">
                       {item.publisher || "—"}
                     </span>
                   </div>
 
                   {/* Command */}
                   <div className="flex-1 min-w-0">
-                    <span className="text-[10.5px] text-white/25 font-mono truncate block" title={item.command || ""}>
+                    <span className="text-[10.5px] text-text-tertiary font-mono truncate block" title={item.command || ""}>
                       {item.command || "—"}
                     </span>
                   </div>
@@ -504,7 +504,7 @@ export default function StartupManager() {
                       <button
                         onClick={() => handleOpenFileLocation(item.command!)}
                         className="flex items-center justify-center w-7 h-7 rounded-md
-                                   text-white/20 hover:text-accent hover:bg-accent/10
+                                   text-text-tertiary hover:text-accent hover:bg-accent/10
                                    transition-all duration-200"
                         title="Open file location"
                       >
@@ -514,7 +514,7 @@ export default function StartupManager() {
                     <button
                       onClick={() => handleWhatIsThis(item.name)}
                       className="flex items-center justify-center w-7 h-7 rounded-md
-                                 text-white/20 hover:text-accent hover:bg-accent/10
+                                 text-text-tertiary hover:text-accent hover:bg-accent/10
                                  transition-all duration-200"
                       title="What is this?"
                     >

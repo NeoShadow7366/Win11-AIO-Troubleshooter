@@ -153,13 +153,13 @@ export default function HardwareHealth() {
       <div className="flex items-center justify-between">
         <div />
         <div className="flex items-center gap-2">
-          <span className="text-[10px] text-white/20 font-mono">
+          <span className="text-[10px] text-text-tertiary font-mono">
             Updated {lastRefresh.toLocaleTimeString()}
           </span>
           <button
             onClick={fetchData}
             className="flex items-center justify-center w-7 h-7 rounded-lg
-                       text-white/30 hover:text-white/60 hover:bg-white/[0.05]
+                       text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
                        transition-all duration-200"
             title="Refresh"
           >
@@ -170,7 +170,7 @@ export default function HardwareHealth() {
 
       {/* ── CPU Temperature ── */}
       <section>
-        <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1">
+        <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
           CPU Temperature
         </h2>
         {loading ? (
@@ -180,7 +180,7 @@ export default function HardwareHealth() {
         ) : data && data.cpu_temps.length > 0 ? (
           <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
             {data.cpu_temps.map((temp, i) => (
-              <div key={i} className="glass-panel p-4 hover:bg-white/[0.05] transition-all duration-300 group">
+              <div key={i} className="glass-panel p-4 hover:bg-surface-hover transition-all duration-300 group">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2.5">
                     <div className="flex items-center justify-center w-9 h-9 rounded-lg"
@@ -188,7 +188,7 @@ export default function HardwareHealth() {
                       <Thermometer className="w-4 h-4" style={{ color: tempColor(temp.temperature_c) }} />
                     </div>
                     <div className="flex flex-col">
-                      <span className="text-[11px] text-white/40 font-medium uppercase tracking-wider">
+                      <span className="text-[11px] text-text-tertiary font-medium uppercase tracking-wider">
                         {temp.zone.replace(/_/g, " ").replace(/ACPI\\\\/gi, "").substring(0, 20)}
                       </span>
                     </div>
@@ -198,10 +198,10 @@ export default function HardwareHealth() {
                   <span className={`text-2xl font-bold tabular-nums ${tempStatus(temp.temperature_c)}`}>
                     {temp.temperature_c.toFixed(0)}
                   </span>
-                  <span className="text-[12px] text-white/30">°C</span>
+                  <span className="text-[12px] text-text-tertiary">°C</span>
                 </div>
                 {/* Temperature bar */}
-                <div className="w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden mt-2">
+                <div className="w-full h-1.5 rounded-full bg-surface-hover overflow-hidden mt-2">
                   <div
                     className="h-full rounded-full transition-all duration-700 ease-out"
                     style={{
@@ -215,32 +215,39 @@ export default function HardwareHealth() {
             ))}
           </div>
         ) : (
-          <div className="glass-panel p-4 flex items-center gap-3">
-            <Info className="w-4 h-4 text-white/25 shrink-0" />
-            <span className="text-[12px] text-white/40">
-              Temperature data unavailable — may require administrator privileges or hardware support
-            </span>
+          <div className="glass-panel p-6 flex flex-col items-center gap-4">
+            <Thermometer className="w-10 h-10 text-text-tertiary" />
+            <div className="text-center space-y-2">
+              <h4 className="text-[14px] font-semibold text-text-secondary">Temperature Data Unavailable</h4>
+              <p className="text-[12px] text-text-tertiary leading-relaxed max-w-md">
+                CPU temperature monitoring requires either administrator privileges or a hardware monitoring tool.
+              </p>
+              <div className="flex flex-col gap-1.5 text-[11px] text-text-tertiary">
+                <span>• Try running this app as Administrator</span>
+                <span>• Or install <a href="https://github.com/LibreHardwareMonitor/LibreHardwareMonitor" target="_blank" rel="noopener" className="text-accent/60 hover:text-accent underline">LibreHardwareMonitor</a> and run it alongside this app</span>
+              </div>
+            </div>
           </div>
         )}
       </section>
 
       {/* ── GPU ── */}
       <section>
-        <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1">
+        <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
           GPU
         </h2>
         {loading ? (
           <SkeletonCard />
         ) : data?.gpu_info ? (
-          <div className="glass-panel p-4 hover:bg-white/[0.05] transition-all duration-300">
+          <div className="glass-panel p-4 hover:bg-surface-hover transition-all duration-300">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-3">
                 <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-accent/10">
                   <MonitorCog className="w-5 h-5 text-accent" />
                 </div>
                 <div>
-                  <span className="text-[13px] font-semibold text-white/85 block">{data.gpu_info.name}</span>
-                  <span className="text-[11px] text-white/35">NVIDIA GPU</span>
+                  <span className="text-[13px] font-semibold text-text-primary block">{data.gpu_info.name}</span>
+                  <span className="text-[11px] text-text-tertiary">NVIDIA GPU</span>
                 </div>
               </div>
               <div className={`text-xl font-bold tabular-nums ${tempStatus(data.gpu_info.temperature_c)}`}>
@@ -249,27 +256,27 @@ export default function HardwareHealth() {
             </div>
             <div className="grid grid-cols-3 gap-3">
               {/* Temperature */}
-              <div className="bg-white/[0.03] rounded-lg p-3 border border-white/[0.05]">
-                <span className="text-[10px] text-white/30 uppercase font-semibold block mb-1">Temperature</span>
+              <div className="bg-surface rounded-lg p-3 border border-border">
+                <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">Temperature</span>
                 <span className={`text-[14px] font-bold ${tempStatus(data.gpu_info.temperature_c)}`}>
                   {data.gpu_info.temperature_c}°C
                 </span>
               </div>
               {/* Utilization */}
-              <div className="bg-white/[0.03] rounded-lg p-3 border border-white/[0.05]">
-                <span className="text-[10px] text-white/30 uppercase font-semibold block mb-1">Load</span>
+              <div className="bg-surface rounded-lg p-3 border border-border">
+                <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">Load</span>
                 <span className="text-[14px] font-bold text-accent">{data.gpu_info.utilization_pct}%</span>
-                <div className="w-full h-1 rounded-full bg-white/[0.06] overflow-hidden mt-1.5">
+                <div className="w-full h-1 rounded-full bg-surface-hover overflow-hidden mt-1.5">
                   <div className="h-full rounded-full bg-accent transition-all duration-700"
                        style={{ width: `${data.gpu_info.utilization_pct}%` }} />
                 </div>
               </div>
               {/* Fan Speed */}
-              <div className="bg-white/[0.03] rounded-lg p-3 border border-white/[0.05]">
-                <span className="text-[10px] text-white/30 uppercase font-semibold block mb-1">Fan</span>
+              <div className="bg-surface rounded-lg p-3 border border-border">
+                <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">Fan</span>
                 <div className="flex items-center gap-1.5">
-                  <Fan className="w-3.5 h-3.5 text-white/40" />
-                  <span className="text-[14px] font-bold text-white/70">
+                  <Fan className="w-3.5 h-3.5 text-text-tertiary" />
+                  <span className="text-[14px] font-bold text-text-secondary">
                     {data.gpu_info.fan_speed_pct !== null ? `${data.gpu_info.fan_speed_pct}%` : "N/A"}
                   </span>
                 </div>
@@ -278,8 +285,8 @@ export default function HardwareHealth() {
           </div>
         ) : (
           <div className="glass-panel p-4 flex items-center gap-3">
-            <Info className="w-4 h-4 text-white/25 shrink-0" />
-            <span className="text-[12px] text-white/40">
+            <Info className="w-4 h-4 text-text-tertiary shrink-0" />
+            <span className="text-[12px] text-text-tertiary">
               GPU monitoring available for NVIDIA GPUs with nvidia-smi installed
             </span>
           </div>
@@ -288,7 +295,7 @@ export default function HardwareHealth() {
 
       {/* ── RAM Information ── */}
       <section>
-        <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1">
+        <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
           Memory Modules
         </h2>
         {loading ? (
@@ -304,18 +311,18 @@ export default function HardwareHealth() {
               </div>
               <div className="flex items-center gap-6">
                 <div>
-                  <span className="text-[10px] text-white/30 uppercase font-semibold block">Total</span>
-                  <span className="text-[15px] font-bold text-white/90">
+                  <span className="text-[10px] text-text-tertiary uppercase font-semibold block">Total</span>
+                  <span className="text-[15px] font-bold text-text-primary">
                     {formatBytes(data.ram_info.total_capacity_bytes)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-white/30 uppercase font-semibold block">Speed</span>
-                  <span className="text-[15px] font-bold text-white/90">{data.ram_info.speed_mhz} MHz</span>
+                  <span className="text-[10px] text-text-tertiary uppercase font-semibold block">Speed</span>
+                  <span className="text-[15px] font-bold text-text-primary">{data.ram_info.speed_mhz} MHz</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-white/30 uppercase font-semibold block">Modules</span>
-                  <span className="text-[15px] font-bold text-white/90">{data.ram_info.modules.length}</span>
+                  <span className="text-[10px] text-text-tertiary uppercase font-semibold block">Modules</span>
+                  <span className="text-[15px] font-bold text-text-primary">{data.ram_info.modules.length}</span>
                 </div>
               </div>
             </div>
@@ -324,16 +331,16 @@ export default function HardwareHealth() {
             {data.ram_info.modules.length > 0 && (
               <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
                 {data.ram_info.modules.map((mod_, i) => (
-                  <div key={i} className="glass-panel p-3.5 hover:bg-white/[0.05] transition-all duration-300">
+                  <div key={i} className="glass-panel p-3.5 hover:bg-surface-hover transition-all duration-300">
                     <div className="flex items-center gap-2 mb-2">
                       <div className="flex items-center justify-center w-7 h-7 rounded-md bg-accent/10">
                         <Cpu className="w-3.5 h-3.5 text-accent" />
                       </div>
-                      <span className="text-[11px] text-white/40 font-medium">DIMM {i + 1}</span>
+                      <span className="text-[11px] text-text-tertiary font-medium">DIMM {i + 1}</span>
                     </div>
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[12px] font-semibold text-white/80 truncate">{mod_.manufacturer}</span>
-                      <span className="text-[11px] text-white/35 font-mono">
+                      <span className="text-[12px] font-semibold text-text-primary truncate">{mod_.manufacturer}</span>
+                      <span className="text-[11px] text-text-tertiary font-mono">
                         {formatBytes(mod_.capacity_bytes)} • {mod_.speed_mhz} MHz
                       </span>
                     </div>
@@ -347,7 +354,7 @@ export default function HardwareHealth() {
 
       {/* ── Disk Health ── */}
       <section>
-        <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1">
+        <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
           Disk Health
         </h2>
         {loading ? (
@@ -359,19 +366,19 @@ export default function HardwareHealth() {
             {data.disk_health.map((disk, i) => {
               const badge = healthBadge(disk.health_status);
               return (
-                <div key={i} className="glass-panel p-4 hover:bg-white/[0.05] transition-all duration-300">
+                <div key={i} className="glass-panel p-4 hover:bg-surface-hover transition-all duration-300">
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2.5">
                       <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-accent/10">
                         <HardDrive className="w-4 h-4 text-accent" />
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-[13px] font-semibold text-white/85 leading-tight">{disk.name}</span>
+                        <span className="text-[13px] font-semibold text-text-primary leading-tight">{disk.name}</span>
                         <div className="flex items-center gap-2 mt-0.5">
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-white/40 font-medium">
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-hover text-text-tertiary font-medium">
                             {disk.media_type}
                           </span>
-                          <span className="text-[10px] text-white/25 font-mono">{formatBytes(disk.size_bytes)}</span>
+                          <span className="text-[10px] text-text-tertiary font-mono">{formatBytes(disk.size_bytes)}</span>
                         </div>
                       </div>
                     </div>
@@ -383,30 +390,30 @@ export default function HardwareHealth() {
                   {/* Metrics grid */}
                   <div className="grid grid-cols-2 gap-2">
                     {disk.temperature_c !== null && (
-                      <div className="bg-white/[0.03] rounded-lg px-2.5 py-2 border border-white/[0.05]">
-                        <span className="text-[9px] text-white/25 uppercase font-semibold block">Temp</span>
+                      <div className="bg-surface rounded-lg px-2.5 py-2 border border-border">
+                        <span className="text-[9px] text-text-tertiary uppercase font-semibold block">Temp</span>
                         <span className={`text-[13px] font-bold tabular-nums ${tempStatus(disk.temperature_c)}`}>
                           {disk.temperature_c}°C
                         </span>
                       </div>
                     )}
                     {disk.power_on_hours !== null && (
-                      <div className="bg-white/[0.03] rounded-lg px-2.5 py-2 border border-white/[0.05]">
-                        <span className="text-[9px] text-white/25 uppercase font-semibold block">Power-On</span>
-                        <span className="text-[13px] font-bold text-white/70 tabular-nums">
+                      <div className="bg-surface rounded-lg px-2.5 py-2 border border-border">
+                        <span className="text-[9px] text-text-tertiary uppercase font-semibold block">Power-On</span>
+                        <span className="text-[13px] font-bold text-text-secondary tabular-nums">
                           {formatHours(disk.power_on_hours)}
                         </span>
                       </div>
                     )}
                     {(disk.read_errors !== null && disk.read_errors > 0) && (
-                      <div className="bg-white/[0.03] rounded-lg px-2.5 py-2 border border-white/[0.05]">
-                        <span className="text-[9px] text-white/25 uppercase font-semibold block">Read Errors</span>
+                      <div className="bg-surface rounded-lg px-2.5 py-2 border border-border">
+                        <span className="text-[9px] text-text-tertiary uppercase font-semibold block">Read Errors</span>
                         <span className="text-[13px] font-bold text-danger tabular-nums">{disk.read_errors}</span>
                       </div>
                     )}
                     {(disk.write_errors !== null && disk.write_errors > 0) && (
-                      <div className="bg-white/[0.03] rounded-lg px-2.5 py-2 border border-white/[0.05]">
-                        <span className="text-[9px] text-white/25 uppercase font-semibold block">Write Errors</span>
+                      <div className="bg-surface rounded-lg px-2.5 py-2 border border-border">
+                        <span className="text-[9px] text-text-tertiary uppercase font-semibold block">Write Errors</span>
                         <span className="text-[13px] font-bold text-danger tabular-nums">{disk.write_errors}</span>
                       </div>
                     )}
@@ -416,12 +423,12 @@ export default function HardwareHealth() {
                   {disk.wear_percentage !== null && (
                     <div className="mt-3">
                       <div className="flex items-center justify-between mb-1">
-                        <span className="text-[10px] text-white/30 font-medium">SSD Wear Level</span>
-                        <span className="text-[10px] text-white/40 font-mono tabular-nums">
+                        <span className="text-[10px] text-text-tertiary font-medium">SSD Wear Level</span>
+                        <span className="text-[10px] text-text-tertiary font-mono tabular-nums">
                           {disk.wear_percentage.toFixed(0)}%
                         </span>
                       </div>
-                      <div className="w-full h-2 rounded-full bg-white/[0.06] overflow-hidden">
+                      <div className="w-full h-2 rounded-full bg-surface-hover overflow-hidden">
                         <div
                           className="h-full rounded-full transition-all duration-700 ease-out"
                           style={{
@@ -440,7 +447,7 @@ export default function HardwareHealth() {
         ) : (
           <div className="glass-panel p-4 flex items-center gap-3">
             <AlertTriangle className="w-4 h-4 text-warning/60 shrink-0" />
-            <span className="text-[12px] text-white/40">Unable to retrieve disk health data</span>
+            <span className="text-[12px] text-text-tertiary">Unable to retrieve disk health data</span>
           </div>
         )}
       </section>

@@ -112,3 +112,88 @@ pub async fn get_firewall_rules() -> Result<Vec<FirewallRule>, String> {
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
+
+/// Create a new Windows Firewall rule.
+#[tauri::command]
+pub async fn create_firewall_rule(
+    display_name: String,
+    direction: String,
+    action: String,
+    protocol: Option<String>,
+    local_port: Option<String>,
+    program: Option<String>,
+    profile: Option<String>,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let mut params = vec![
+            format!("-DisplayName '{}'", display_name.replace('\'', "''")),
+            format!("-Direction {}", direction),
+            format!("-Action {}", action),
+        ];
+
+        if let Some(proto) = &protocol {
+            if !proto.is_empty() && proto != "Any" {
+                params.push(format!("-Protocol {}", proto));
+            }
+        }
+
+        if let Some(port) = &local_port {
+            if !port.is_empty() {
+                params.push(format!("-LocalPort {}", port));
+            }
+        }
+
+        if let Some(prog) = &program {
+            if !prog.is_empty() {
+                params.push(format!("-Program '{}'", prog.replace('\'', "''")));
+            }
+        }
+
+        if let Some(prof) = &profile {
+            if !prof.is_empty() && prof != "Any" {
+                params.push(format!("-Profile {}", prof));
+            }
+        }
+
+        let script = format!(
+            "New-NetFirewallRule {} -ErrorAction Stop | Select-Object -ExpandProperty Name",
+            params.join(" ")
+        );
+        run_powershell(&script)
+            .map_err(|e| format!("Failed to create firewall rule: {}", e))
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Remove a Windows Firewall rule by its internal name.
+#[tauri::command]
+pub async fn remove_firewall_rule(name: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let script = format!(
+            "Remove-NetFirewallRule -Name '{}' -ErrorAction Stop; 'OK'",
+            name.replace('\'', "''")
+        );
+        run_powershell(&script)
+            .map_err(|e| format!("Failed to remove firewall rule: {}", e))
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Enable or disable a Windows Firewall rule by its internal name.
+#[tauri::command]
+pub async fn toggle_firewall_rule(name: String, enabled: bool) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let state = if enabled { "True" } else { "False" };
+        let script = format!(
+            "Set-NetFirewallRule -Name '{}' -Enabled {} -ErrorAction Stop; 'OK'",
+            name.replace('\'', "''"),
+            state
+        );
+        run_powershell(&script)
+            .map_err(|e| format!("Failed to toggle firewall rule: {}", e))
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}

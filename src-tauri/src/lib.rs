@@ -137,6 +137,7 @@ pub fn run() {
             // Users
             commands::users::get_logged_in_users,
             commands::users::sign_out_user,
+            commands::users::get_all_local_users,
             // Services
             commands::services::get_services,
             commands::services::start_service,
@@ -176,6 +177,8 @@ pub fn run() {
             commands::admin::is_admin,
             commands::admin::relaunch_as_admin,
             commands::admin::open_path_in_explorer,
+            commands::admin::open_downloads_folder,
+            commands::admin::open_services_msc,
             // App history
             commands::app_history::get_app_history,
             // ─── V2 Features ───
@@ -183,6 +186,12 @@ pub fn run() {
             commands::health_score::get_health_score,
             commands::startup_manager::get_startup_items,
             commands::startup_manager::toggle_startup_item,
+            commands::network_diagnostics::get_network_interfaces,
+            commands::network_diagnostics::enable_adapter,
+            commands::network_diagnostics::disable_adapter,
+            commands::network_diagnostics::restart_adapter,
+            commands::network_diagnostics::renew_adapter_dhcp,
+            commands::network_diagnostics::get_adapter_statistics,
             commands::network_diagnostics::get_active_connections,
             commands::network_diagnostics::ping_host,
             commands::network_diagnostics::traceroute_host,
@@ -199,7 +208,13 @@ pub fn run() {
             commands::installed_programs::uninstall_program,
             commands::disk_analyzer::scan_directory_sizes,
             commands::disk_analyzer::get_disk_overview,
+            commands::disk_analyzer::get_largest_files,
+            commands::disk_analyzer::get_file_type_breakdown,
+            commands::disk_analyzer::get_disk_health,
             commands::firewall::get_firewall_rules,
+            commands::firewall::create_firewall_rule,
+            commands::firewall::remove_firewall_rule,
+            commands::firewall::toggle_firewall_rule,
             commands::windows_update::get_update_history,
             commands::windows_update::check_pending_updates,
         ])

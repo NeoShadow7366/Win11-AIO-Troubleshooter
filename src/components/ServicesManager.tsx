@@ -19,6 +19,8 @@ import {
   Hash,
   Star,
   ExternalLink,
+  FolderOpen,
+  Settings,
 } from "lucide-react";
 import type { ServiceInfo, ServiceInsightResult, FavoriteItem } from "../types";
 
@@ -185,7 +187,7 @@ export default function ServicesManager() {
       {/* Toolbar */}
       <div className="flex items-center gap-3">
         <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-tertiary" />
           <input
             id="service-search"
             type="text"
@@ -197,7 +199,7 @@ export default function ServicesManager() {
         </div>
 
         {/* Filter Tabs */}
-        <div className="flex items-center gap-1 bg-white/[0.03] rounded-lg p-0.5 border border-white/[0.06]">
+        <div className="flex items-center gap-1 bg-surface rounded-lg p-0.5 border border-border">
           {tabs.map((tab) => (
             <button
               key={tab.key}
@@ -205,12 +207,12 @@ export default function ServicesManager() {
               onClick={() => setFilter(tab.key)}
               className={`h-7 px-3 rounded-md text-[12px] font-medium transition-all duration-200
                 ${filter === tab.key
-                  ? "bg-white/[0.08] text-white/90"
-                  : "text-white/40 hover:text-white/60"
+                  ? "bg-surface-hover text-text-primary"
+                  : "text-text-tertiary hover:text-text-secondary"
                 }`}
             >
               {tab.label}
-              <span className="ml-1.5 text-[10px] text-white/30 font-mono">{tab.count}</span>
+              <span className="ml-1.5 text-[10px] text-text-tertiary font-mono">{tab.count}</span>
             </button>
           ))}
         </div>
@@ -219,8 +221,8 @@ export default function ServicesManager() {
           id="service-refresh"
           onClick={fetchServices}
           className="flex items-center justify-center w-9 h-9 rounded-lg
-                     bg-white/[0.04] border border-white/10 text-white/50
-                     hover:bg-white/[0.07] hover:text-white/80 transition-all duration-200"
+                     bg-surface border border-border text-text-secondary
+                     hover:bg-surface-hover hover:text-text-primary transition-all duration-200"
           title="Refresh"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -234,8 +236,8 @@ export default function ServicesManager() {
           selectedService ? "flex-1 min-w-0" : "w-full"
         }`}>
           {/* Header */}
-          <div className="flex items-center px-4 h-10 border-b border-white/[0.06] bg-white/[0.02] shrink-0
-                          text-[11px] font-semibold text-white/40 uppercase tracking-wider">
+          <div className="flex items-center px-4 h-10 border-b border-border bg-surface shrink-0
+                          text-[11px] font-semibold text-text-tertiary uppercase tracking-wider">
             <span className="w-[200px]">Name</span>
             <span className="flex-1">Display Name</span>
             <span className="w-[90px]">Status</span>
@@ -256,7 +258,7 @@ export default function ServicesManager() {
                 </div>
               ))
             ) : filtered.length === 0 ? (
-              <div className="flex items-center justify-center h-32 text-white/30 text-[13px]">
+              <div className="flex items-center justify-center h-32 text-text-tertiary text-[13px]">
                 No services found
               </div>
             ) : (
@@ -270,18 +272,18 @@ export default function ServicesManager() {
                     id={`service-row-${svc.name}`}
                     onClick={() => handleRowClick(svc)}
                     className={`flex items-center px-4 h-[40px] text-[13px] cursor-pointer
-                               transition-all duration-200 border-b border-white/[0.03]
+                               transition-all duration-200 border-b border-border
                                ${isSelected
                                  ? "bg-accent/[0.08] border-l-2 border-l-accent"
                                  : idx % 2 === 0
-                                   ? "bg-transparent hover:bg-white/[0.04]"
-                                   : "bg-white/[0.015] hover:bg-white/[0.04]"
+                                   ? "bg-transparent hover:bg-surface"
+                                   : "bg-surface hover:bg-surface"
                                }`}
                   >
-                    <span className="w-[200px] text-white/60 truncate font-mono text-[12px]">
+                    <span className="w-[200px] text-text-secondary truncate font-mono text-[12px]">
                       {svc.name}
                     </span>
-                    <span className="flex-1 text-white/85 truncate pr-2 flex items-center gap-1.5">
+                    <span className="flex-1 text-text-primary truncate pr-2 flex items-center gap-1.5">
                       {isFavorite(svc.name) && <Star className="w-3 h-3 text-warning fill-warning shrink-0" />}
                       {svc.display_name}
                     </span>
@@ -296,7 +298,7 @@ export default function ServicesManager() {
                         {svc.status}
                       </span>
                     </span>
-                    <span className="w-[120px] text-white/40 text-[12px] truncate">
+                    <span className="w-[120px] text-text-tertiary text-[12px] truncate">
                       {svc.start_type}
                     </span>
                     <div className="w-[130px] flex justify-end gap-1">
@@ -366,10 +368,10 @@ export default function ServicesManager() {
             className="w-[340px] min-w-[340px] glass-panel-strong flex flex-col overflow-hidden animate-slide-in"
           >
             {/* Panel Header */}
-            <div className="flex items-center justify-between px-4 h-11 border-b border-white/[0.06] shrink-0">
+            <div className="flex items-center justify-between px-4 h-11 border-b border-border shrink-0">
               <div className="flex items-center gap-2">
                 <Info className="w-4 h-4 text-accent" />
-                <span className="text-[13px] font-semibold text-white/90">Service Insight</span>
+                <span className="text-[13px] font-semibold text-text-primary">Service Insight</span>
               </div>
               <button
                 id="close-insight-panel"
@@ -379,7 +381,7 @@ export default function ServicesManager() {
                   setInsightError(null);
                 }}
                 className="flex items-center justify-center w-7 h-7 rounded-md
-                           text-white/30 hover:text-white/70 hover:bg-white/[0.06]
+                           text-text-tertiary hover:text-text-primary hover:bg-surface-hover
                            transition-all duration-200"
                 title="Close panel"
               >
@@ -392,13 +394,13 @@ export default function ServicesManager() {
               {/* Service Identity */}
               {selectedSvc && (
                 <div className="mb-4">
-                  <h3 className="text-[14px] font-semibold text-white/90 mb-1 leading-tight">
+                  <h3 className="text-[14px] font-semibold text-text-primary mb-1 leading-tight">
                     {selectedSvc.display_name}
                   </h3>
                   <span className="inline-block text-[11px] font-mono text-accent/70 bg-accent/10 px-2 py-0.5 rounded mb-3">
                     {selectedSvc.name}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <button
                       onClick={handleWhatIsThis}
                       className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
@@ -409,12 +411,28 @@ export default function ServicesManager() {
                       What is this?
                     </button>
                     <button
+                      onClick={async () => {
+                        try {
+                          await invoke("open_services_msc");
+                        } catch (err) {
+                          showToast("Failed to open Service Properties", "error");
+                        }
+                      }}
+                      className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
+                                 bg-surface text-text-secondary border border-border
+                                 hover:text-text-primary hover:bg-surface-hover
+                                 transition-all duration-200"
+                    >
+                      <Settings className="w-3 h-3" />
+                      Properties
+                    </button>
+                    <button
                       onClick={() => handleToggleFavorite(selectedSvc)}
                       className={`flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
                                  transition-all duration-200 border
                                  ${isFavorite(selectedSvc.name)
                                    ? "bg-warning/10 text-warning border-warning/20"
-                                   : "bg-white/[0.04] text-white/50 border-white/10 hover:text-warning hover:border-warning/20"
+                                   : "bg-surface text-text-secondary border-border hover:text-warning hover:border-warning/20"
                                  }`}
                     >
                       <Star className={`w-3 h-3 ${isFavorite(selectedSvc.name) ? "fill-warning" : ""}`} />
@@ -459,12 +477,38 @@ export default function ServicesManager() {
 
                   {/* Executable Path */}
                   {insightData.executable_path && (
-                    <InsightField
-                      icon={<ChevronRight className="w-3.5 h-3.5" />}
-                      label="Executable Path"
-                      value={insightData.executable_path}
-                      mono
-                    />
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center gap-1.5 text-text-tertiary">
+                        <ChevronRight className="w-3.5 h-3.5" />
+                        <span className="text-[10px] font-semibold uppercase tracking-wider">Executable Path</span>
+                        <button
+                          onClick={async () => {
+                            try {
+                              // Strip any arguments/quotes from the path for explorer
+                              let cleanPath = insightData.executable_path!;
+                              // Remove surrounding quotes
+                              cleanPath = cleanPath.replace(/^"|"$/g, "");
+                              // Take only the exe path (before any arguments)
+                              const exeMatch = cleanPath.match(/^([a-zA-Z]:\\[^"]*?\.exe)/i)
+                                || cleanPath.match(/^(\\\\[^"]*?\.exe)/i)
+                                || cleanPath.match(/^"?([^"]+)"/)
+                                || [null, cleanPath.split(" -")[0].split(" /")[0]];
+                              const exePath = exeMatch[1] || cleanPath;
+                              await invoke("open_path_in_explorer", { path: exePath });
+                            } catch {
+                              showToast("Could not open file location", "error");
+                            }
+                          }}
+                          className="flex items-center justify-center w-5 h-5 rounded text-text-tertiary hover:text-accent hover:bg-surface-hover transition-all ml-auto"
+                          title="Open containing folder"
+                        >
+                          <FolderOpen className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <span className="font-mono text-[11.5px] text-accent/70 bg-surface px-2.5 py-1.5 rounded-md border border-border break-all">
+                        {insightData.executable_path}
+                      </span>
+                    </div>
                   )}
 
                   {/* Start Mode */}
@@ -508,7 +552,7 @@ export default function ServicesManager() {
                     !insightData.start_mode &&
                     !insightData.state &&
                     insightData.process_id == null && (
-                      <div className="text-center text-[12px] text-white/30 py-6">
+                      <div className="text-center text-[12px] text-text-tertiary py-6">
                         No insight data available for this service.
                       </div>
                     )}
@@ -535,7 +579,7 @@ interface InsightFieldProps {
 function InsightField({ icon, label, value, mono, multiline, badge }: InsightFieldProps) {
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-1.5 text-white/35">
+      <div className="flex items-center gap-1.5 text-text-tertiary">
         {icon}
         <span className="text-[10px] font-semibold uppercase tracking-wider">{label}</span>
       </div>
@@ -546,7 +590,7 @@ function InsightField({ icon, label, value, mono, multiline, badge }: InsightFie
               ? "bg-success/15 text-success"
               : badge === "danger"
                 ? "bg-danger/15 text-danger"
-                : "bg-white/[0.06] text-white/60"
+                : "bg-surface-hover text-text-secondary"
             }`}
         >
           {value}
@@ -555,8 +599,8 @@ function InsightField({ icon, label, value, mono, multiline, badge }: InsightFie
         <span
           className={`text-[12.5px] leading-relaxed break-all
             ${mono
-              ? "font-mono text-[11.5px] text-accent/70 bg-white/[0.03] px-2.5 py-1.5 rounded-md border border-white/[0.05]"
-              : "text-white/75"
+              ? "font-mono text-[11.5px] text-accent/70 bg-surface px-2.5 py-1.5 rounded-md border border-border"
+              : "text-text-secondary"
             }
             ${multiline ? "whitespace-pre-wrap" : ""}
           `}

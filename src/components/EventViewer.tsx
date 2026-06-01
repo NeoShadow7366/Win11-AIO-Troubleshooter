@@ -232,7 +232,7 @@ function highlightXml(xml: string): React.ReactNode[] {
       ;
     return (
       <div key={i} className="flex">
-        <span className="w-8 text-right pr-3 text-white/20 select-none shrink-0 text-[11px]">{i + 1}</span>
+        <span className="w-8 text-right pr-3 text-text-tertiary select-none shrink-0 text-[11px]">{i + 1}</span>
         <span dangerouslySetInnerHTML={{ __html: highlighted }} />
       </div>
     );
@@ -1070,8 +1070,8 @@ export default function EventViewer() {
     if (lower.includes("error")) return "bg-danger/15 text-danger";
     if (lower.includes("warning")) return "bg-warning/15 text-warning";
     if (lower.includes("information") || lower === "info") return "bg-blue-500/15 text-blue-400";
-    if (lower.includes("verbose")) return "bg-white/10 text-white/40";
-    return "bg-white/10 text-white/50";
+    if (lower.includes("verbose")) return "bg-surface-hover text-text-tertiary";
+    return "bg-surface-hover text-text-secondary";
   };
 
   // Client-side sort
@@ -1118,7 +1118,7 @@ export default function EventViewer() {
   };
 
   const SortIcon = ({ field }: { field: SortField }) => {
-    if (sortField !== field) return <ArrowUpDown className="w-3 h-3 text-white/20" />;
+    if (sortField !== field) return <ArrowUpDown className="w-3 h-3 text-text-tertiary" />;
     return sortDirection === "asc"
       ? <ArrowUp className="w-3 h-3 text-accent" />
       : <ArrowDown className="w-3 h-3 text-accent" />;
@@ -1148,7 +1148,7 @@ export default function EventViewer() {
                        transition-all duration-200 border
                        ${activePreset === key && !evtxMode
                          ? "border-accent/30 bg-accent/15 text-accent"
-                         : "border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80"
+                         : "border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary"
                        } ${evtxMode ? "opacity-40 pointer-events-none" : ""}`}
           >
             {icon}
@@ -1156,13 +1156,13 @@ export default function EventViewer() {
           </button>
         ))}
 
-        <div className="h-5 w-px bg-white/10 mx-1" />
+        <div className="h-5 w-px bg-border mx-1" />
 
         {/* Open .evtx File */}
         <button
           onClick={handleOpenEvtx}
           className="flex items-center gap-2 h-9 px-4 rounded-lg text-[12.5px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80 transition-all"
+                     border border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all"
         >
           <FolderOpen className="w-3.5 h-3.5" />
           Open .evtx
@@ -1176,7 +1176,7 @@ export default function EventViewer() {
                      transition-all duration-200 border
                      ${liveMode
                        ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
-                       : "border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80"
+                       : "border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary"
                      } ${evtxMode ? "opacity-40 pointer-events-none" : ""}`}
         >
           <RefreshCw className={`w-3.5 h-3.5 ${liveMode ? "animate-spin" : ""}`} style={liveMode ? { animationDuration: "3s" } : {}} />
@@ -1188,7 +1188,7 @@ export default function EventViewer() {
           onClick={handleBrowseLogs}
           disabled={evtxMode}
           className="flex items-center gap-2 h-9 px-3 rounded-lg text-[12.5px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80 transition-all"
+                     border border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all"
           title="Browse all log channels"
         >
           <Database className="w-3.5 h-3.5" />
@@ -1198,7 +1198,7 @@ export default function EventViewer() {
         <button
           onClick={() => setShowXPathEditor(true)}
           className="flex items-center gap-2 h-9 px-3 rounded-lg text-[12.5px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80 transition-all"
+                     border border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all"
           title="XPath Query Editor"
         >
           <Code className="w-3.5 h-3.5" />
@@ -1208,7 +1208,7 @@ export default function EventViewer() {
         <button
           onClick={() => { setShowLogProps(true); fetchLogProperties(); }}
           className="flex items-center gap-2 h-9 px-3 rounded-lg text-[12.5px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80 transition-all"
+                     border border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all"
           title="Log Properties & Management"
         >
           <Info className="w-3.5 h-3.5" />
@@ -1219,19 +1219,19 @@ export default function EventViewer() {
           onClick={showPSCommandModal}
           disabled={evtxMode}
           className="flex items-center gap-2 h-9 px-3 rounded-lg text-[12.5px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80 transition-all"
+                     border border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all"
           title="View PowerShell command"
         >
           <Terminal className="w-3.5 h-3.5" />
         </button>
 
-        <div className="h-5 w-px bg-white/10 mx-1" />
+        <div className="h-5 w-px bg-border mx-1" />
 
         {/* Save View */}
         <button
           onClick={saveCurrentView}
           className="flex items-center gap-2 h-9 px-3 rounded-lg text-[12.5px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80 transition-all"
+                     border border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all"
           title="Save current filters as a view"
         >
           <Save className="w-3.5 h-3.5" />
@@ -1244,7 +1244,7 @@ export default function EventViewer() {
                      border transition-all
                      ${savedViews.length > 0
                        ? "border-violet-500/20 bg-violet-500/10 text-violet-400"
-                       : "border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80"
+                       : "border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary"
                      }`}
           title={`Saved Views (${savedViews.length})`}
         >
@@ -1258,7 +1258,7 @@ export default function EventViewer() {
                      border transition-all
                      ${bookmarks.length > 0
                        ? "border-amber-500/20 bg-amber-500/10 text-amber-400"
-                       : "border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80"
+                       : "border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary"
                      }`}
           title={`Bookmarks (${bookmarks.length})`}
         >
@@ -1272,7 +1272,7 @@ export default function EventViewer() {
                      border transition-all
                      ${suppressionRules.length > 0
                        ? "border-rose-500/20 bg-rose-500/10 text-rose-400"
-                       : "border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80"
+                       : "border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary"
                      }`}
           title={`Suppression Rules (${suppressionRules.length})`}
         >
@@ -1283,7 +1283,7 @@ export default function EventViewer() {
         <button
           onClick={() => setShowColumnSettings(!showColumnSettings)}
           className="flex items-center gap-2 h-9 px-3 rounded-lg text-[12.5px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80 transition-all"
+                     border border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all"
           title="Column visibility"
         >
           <Columns className="w-3.5 h-3.5" />
@@ -1294,7 +1294,7 @@ export default function EventViewer() {
           onClick={() => setShowDashboard(true)}
           disabled={!result?.entries?.length}
           className="flex items-center gap-2 h-9 px-3 rounded-lg text-[12.5px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80 transition-all disabled:opacity-30"
+                     border border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all disabled:opacity-30"
           title="Event Dashboard"
         >
           <BarChart3 className="w-3.5 h-3.5" />
@@ -1305,19 +1305,19 @@ export default function EventViewer() {
           onClick={() => setShowDiff(true)}
           disabled={!result?.entries || result.entries.length < 2}
           className="flex items-center gap-2 h-9 px-3 rounded-lg text-[12.5px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80 transition-all disabled:opacity-30"
+                     border border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all disabled:opacity-30"
           title="Compare two events"
         >
           <GitCompare className="w-3.5 h-3.5" />
         </button>
 
-        <div className="h-5 w-px bg-white/10 mx-1" />
+        <div className="h-5 w-px bg-border mx-1" />
 
         {/* Remote Computer */}
         <button
           onClick={() => setShowRemote(true)}
           className="flex items-center gap-2 h-9 px-3 rounded-lg text-[12.5px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80 transition-all"
+                     border border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all"
           title="Connect to remote computer"
         >
           <Monitor className="w-3.5 h-3.5" />
@@ -1328,7 +1328,7 @@ export default function EventViewer() {
           onClick={() => setShowCorrelation(true)}
           disabled={!result?.entries?.length}
           className="flex items-center gap-2 h-9 px-3 rounded-lg text-[12.5px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80 transition-all disabled:opacity-30"
+                     border border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all disabled:opacity-30"
           title="Event Correlation Groups"
         >
           <Group className="w-3.5 h-3.5" />
@@ -1338,7 +1338,7 @@ export default function EventViewer() {
         <button
           onClick={() => setShowAttachTask(true)}
           className="flex items-center gap-2 h-9 px-3 rounded-lg text-[12.5px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06] hover:text-white/80 transition-all"
+                     border border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all"
           title="Create scheduled task triggered by event"
         >
           <ZapIcon className="w-3.5 h-3.5" />
@@ -1348,7 +1348,7 @@ export default function EventViewer() {
       {/* Column Settings Dropdown */}
       {showColumnSettings && (
         <div className="flex items-center gap-3 px-1 py-1 animate-fade-in">
-          <span className="text-[10px] text-white/25 uppercase tracking-wider font-semibold">Columns:</span>
+          <span className="text-[10px] text-text-tertiary uppercase tracking-wider font-semibold">Columns:</span>
           {([
             { key: "time" as ColumnKey, label: "Time" },
             { key: "level" as ColumnKey, label: "Level" },
@@ -1362,7 +1362,7 @@ export default function EventViewer() {
               className={`h-6 px-2.5 rounded-md text-[10px] font-medium border transition-all
                          ${visibleColumns[col.key]
                            ? "border-accent/30 bg-accent/10 text-accent"
-                           : "border-white/10 bg-white/[0.02] text-white/30"}`}
+                           : "border-border bg-surface text-text-tertiary"}`}
             >
               {col.label}
             </button>
@@ -1373,14 +1373,14 @@ export default function EventViewer() {
       {/* Quick Filter Presets */}
       {!evtxMode && (
         <div className="flex items-center gap-2">
-          <span className="text-[10px] text-white/25 uppercase tracking-wider font-semibold shrink-0">Quick:</span>
+          <span className="text-[10px] text-text-tertiary uppercase tracking-wider font-semibold shrink-0">Quick:</span>
           {quickPresets.map((qp) => (
             <button
               key={qp.label}
               onClick={() => handleQuickPreset(qp)}
               className="h-7 px-3 rounded-full text-[11px] font-medium
-                         border border-white/[0.06] bg-white/[0.02] text-white/40
-                         hover:bg-white/[0.06] hover:text-white/70 hover:border-white/10 transition-all"
+                         border border-border bg-surface text-text-tertiary
+                         hover:bg-surface-hover hover:text-text-secondary hover:border-border transition-all"
             >
               <Zap className="w-3 h-3 inline-block mr-1 -mt-0.5" />
               {qp.label}
@@ -1411,14 +1411,14 @@ export default function EventViewer() {
           {/* Date Range */}
           {activePreset === "custom" && (
             <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-white/30" />
+              <Calendar className="w-4 h-4 text-text-tertiary" />
               <input
                 type="datetime-local"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
                 className="glass-input h-8 px-3 text-[12px] w-[180px]"
               />
-              <span className="text-[12px] text-white/25">to</span>
+              <span className="text-[12px] text-text-tertiary">to</span>
               <input
                 type="datetime-local"
                 value={endDate}
@@ -1430,7 +1430,7 @@ export default function EventViewer() {
 
           {/* Source Filter */}
           <div className="relative flex-1 max-w-[180px]">
-            <Filter className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/30" />
+            <Filter className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary" />
             <input
               type="text"
               placeholder="Filter by source..."
@@ -1442,7 +1442,7 @@ export default function EventViewer() {
 
           {/* Event ID Filter */}
           <div className="relative flex-1 max-w-[170px]">
-            <Hash className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/30" />
+            <Hash className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary" />
             <input
               type="text"
               placeholder="Event ID (1,2,1-50)"
@@ -1454,7 +1454,7 @@ export default function EventViewer() {
 
           {/* Message Search + Regex Toggle */}
           <div className="relative flex-1 max-w-[240px]">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/30" />
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary" />
             <input
               type="text"
               placeholder={useRegex ? "Regex pattern..." : "Search messages..."}
@@ -1470,7 +1470,7 @@ export default function EventViewer() {
                          transition-all
                          ${useRegex
                            ? "bg-accent/20 text-accent"
-                           : "bg-white/[0.04] text-white/30 hover:text-white/60"
+                           : "bg-surface text-text-tertiary hover:text-text-secondary"
                          }`}
             >
               .*
@@ -1480,13 +1480,13 @@ export default function EventViewer() {
           {/* Find Navigation */}
           {findMatches.length > 0 && (
             <div className="flex items-center gap-1">
-              <span className="text-[10px] text-white/30 tabular-nums">
+              <span className="text-[10px] text-text-tertiary tabular-nums">
                 {findIndex + 1}/{findMatches.length}
               </span>
-              <button onClick={findPrev} className="w-6 h-6 rounded flex items-center justify-center bg-white/[0.04] text-white/40 hover:text-white/70" title="Previous match (Shift+F3)">
+              <button onClick={findPrev} className="w-6 h-6 rounded flex items-center justify-center bg-surface text-text-tertiary hover:text-text-secondary" title="Previous match (Shift+F3)">
                 <SkipBack className="w-3 h-3" />
               </button>
-              <button onClick={findNext} className="w-6 h-6 rounded flex items-center justify-center bg-white/[0.04] text-white/40 hover:text-white/70" title="Next match (F3)">
+              <button onClick={findNext} className="w-6 h-6 rounded flex items-center justify-center bg-surface text-text-tertiary hover:text-text-secondary" title="Next match (F3)">
                 <SkipForward className="w-3 h-3" />
               </button>
             </div>
@@ -1496,7 +1496,7 @@ export default function EventViewer() {
           <select
             value={level}
             onChange={(e) => setLevel(e.target.value as LevelFilter)}
-            className="glass-input h-8 px-3 text-[12px] cursor-pointer appearance-auto bg-white/[0.04] border-white/10"
+            className="glass-input h-8 px-3 text-[12px] cursor-pointer appearance-auto bg-surface border-border"
           >
             <option value="All" className="bg-[#1a1a2e]">All Levels</option>
             <option value="Critical" className="bg-[#1a1a2e]">Critical</option>
@@ -1513,7 +1513,7 @@ export default function EventViewer() {
                        transition-all duration-200 border
                        ${showAdvanced || activeAdvancedCount > 0
                          ? "border-accent/30 bg-accent/10 text-accent"
-                         : "border-white/10 bg-white/[0.03] text-white/50 hover:text-white/70"
+                         : "border-border bg-surface text-text-secondary hover:text-text-primary"
                        }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -1553,7 +1553,7 @@ export default function EventViewer() {
               </button>
 
               {showExportMenu && (
-                <div className="absolute top-full right-0 mt-1 w-36 rounded-lg border border-white/10 bg-[#1a1a2e] shadow-xl z-50 overflow-hidden animate-fade-in">
+                <div className="absolute top-full right-0 mt-1 w-36 rounded-lg border border-border bg-[#1a1a2e] shadow-xl z-50 overflow-hidden animate-fade-in">
                   {([
                     { format: "csv" as ExportFormat, label: "CSV (.csv)" },
                     { format: "json" as ExportFormat, label: "JSON (.json)" },
@@ -1563,7 +1563,7 @@ export default function EventViewer() {
                     <button
                       key={format}
                       onClick={() => handleExport(format)}
-                      className="w-full text-left px-3 py-2 text-[12px] text-white/70 hover:bg-white/10 hover:text-white transition-colors"
+                      className="w-full text-left px-3 py-2 text-[12px] text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-colors"
                     >
                       {label}
                     </button>
@@ -1576,8 +1576,8 @@ export default function EventViewer() {
 
         {/* Advanced Filters Row */}
         {showAdvanced && (
-          <div className="flex items-center gap-3 mt-3 pt-3 border-t border-white/[0.06] animate-fade-in">
-            <span className="text-[11px] text-white/30 uppercase font-semibold tracking-wider shrink-0">Filters:</span>
+          <div className="flex items-center gap-3 mt-3 pt-3 border-t border-border animate-fade-in">
+            <span className="text-[11px] text-text-tertiary uppercase font-semibold tracking-wider shrink-0">Filters:</span>
 
             {/* User Filter */}
             <div className="relative flex-1 max-w-[180px]">
@@ -1594,7 +1594,7 @@ export default function EventViewer() {
             <select
               value={keywordFilter}
               onChange={(e) => setKeywordFilter(e.target.value)}
-              className="glass-input h-7 px-3 text-[11px] cursor-pointer appearance-auto bg-white/[0.04] border-white/10"
+              className="glass-input h-7 px-3 text-[11px] cursor-pointer appearance-auto bg-surface border-border"
             >
               <option value="" className="bg-[#1a1a2e]">All Keywords</option>
               <option value="Audit Success" className="bg-[#1a1a2e]">Audit Success</option>
@@ -1605,7 +1605,7 @@ export default function EventViewer() {
             {activeAdvancedCount > 0 && (
               <button
                 onClick={() => { setUserFilter(""); setKeywordFilter(""); }}
-                className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] text-white/40 hover:text-white/70 transition-colors"
+                className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] text-text-tertiary hover:text-text-secondary transition-colors"
               >
                 <X className="w-3 h-3" />
                 Clear
@@ -1616,7 +1616,7 @@ export default function EventViewer() {
 
         {/* Log Source Toggles + Info Hint */}
         <div className="flex items-center gap-3 mt-3">
-          <span className="text-[11px] text-white/30 uppercase font-semibold tracking-wider">Sources:</span>
+          <span className="text-[11px] text-text-tertiary uppercase font-semibold tracking-wider">Sources:</span>
           {[
             { key: "system", label: "System", state: showSystem, setter: setShowSystem },
             { key: "application", label: "Application", state: showApplication, setter: setShowApplication },
@@ -1630,7 +1630,7 @@ export default function EventViewer() {
                          transition-all duration-200 border
                          ${state
                            ? "border-accent/30 bg-accent/10 text-accent"
-                           : "border-white/10 bg-white/[0.02] text-white/35 hover:text-white/60"
+                           : "border-border bg-surface text-text-tertiary hover:text-text-secondary"
                          }`}
             >
               {label}
@@ -1647,7 +1647,7 @@ export default function EventViewer() {
 
           {/* Active date range indicator */}
           {activePreset && activePreset !== "custom" && startDate && !showInfoHint && (
-            <span className="text-[11px] text-white/25 ml-auto font-mono">
+            <span className="text-[11px] text-text-tertiary ml-auto font-mono">
               {new Date(startDate).toLocaleDateString()} — {new Date(endDate).toLocaleDateString()}
             </span>
           )}
@@ -1661,8 +1661,8 @@ export default function EventViewer() {
             <FileText className="w-8 h-8 text-accent/60" />
           </div>
           <div>
-            <h3 className="text-[15px] font-semibold text-white/70 mb-1">Event Viewer</h3>
-            <p className="text-[13px] text-white/35 max-w-md leading-relaxed">
+            <h3 className="text-[15px] font-semibold text-text-secondary mb-1">Event Viewer</h3>
+            <p className="text-[13px] text-text-tertiary max-w-md leading-relaxed">
               Browse Windows event logs from System, Application, and Security sources.
               Click a preset above for quick results, or use Custom Range for precise filtering.
             </p>
@@ -1671,11 +1671,11 @@ export default function EventViewer() {
       ) : (
         <div className="glass-panel flex flex-col flex-1 overflow-hidden">
           {/* Table Header */}
-          <div className="flex items-center px-4 h-10 border-b border-white/[0.06] bg-white/[0.02] shrink-0
-                          text-[11px] font-semibold text-white/40 uppercase tracking-wider">
+          <div className="flex items-center px-4 h-10 border-b border-border bg-surface shrink-0
+                          text-[11px] font-semibold text-text-tertiary uppercase tracking-wider">
             {visibleColumns.time && (
               <span
-                className="w-[160px] cursor-pointer hover:text-white/70 transition-colors flex items-center gap-1 select-none"
+                className="w-[160px] cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
                 onClick={() => handleSort("time_created")}
               >
                 Time <SortIcon field="time_created" />
@@ -1683,7 +1683,7 @@ export default function EventViewer() {
             )}
             {visibleColumns.level && (
               <span
-                className="w-[100px] cursor-pointer hover:text-white/70 transition-colors flex items-center gap-1 select-none"
+                className="w-[100px] cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
                 onClick={() => handleSort("level")}
               >
                 Level <SortIcon field="level" />
@@ -1691,7 +1691,7 @@ export default function EventViewer() {
             )}
             {visibleColumns.source && (
               <span
-                className="w-[180px] cursor-pointer hover:text-white/70 transition-colors flex items-center gap-1 select-none"
+                className="w-[180px] cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
                 onClick={() => handleSort("source")}
               >
                 Source <SortIcon field="source" />
@@ -1699,7 +1699,7 @@ export default function EventViewer() {
             )}
             {visibleColumns.eventId && (
               <span
-                className="w-[80px] cursor-pointer hover:text-white/70 transition-colors flex items-center gap-1 select-none"
+                className="w-[80px] cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
                 onClick={() => handleSort("event_id")}
               >
                 Event ID <SortIcon field="event_id" />
@@ -1722,7 +1722,7 @@ export default function EventViewer() {
                 </div>
               ))
             ) : !result || result.entries.length === 0 ? (
-              <div className="flex items-center justify-center h-32 text-white/30 text-[13px]">
+              <div className="flex items-center justify-center h-32 text-text-tertiary text-[13px]">
                 No events found matching your criteria
               </div>
             ) : (
@@ -1730,17 +1730,17 @@ export default function EventViewer() {
                 const expanded = expandedRow === idx;
                 const matchHighlight = findMatches.includes(idx) && findIndex >= 0 && findMatches[findIndex] === idx;
                 return (
-                  <div key={idx} className="border-b border-white/[0.03]">
+                  <div key={idx} className="border-b border-border">
                     <div
                       className={`flex items-center px-4 h-[40px] text-[13px]
                                  cursor-pointer transition-colors duration-150
-                                 hover:bg-white/[0.04]
-                                 ${matchHighlight ? "bg-accent/10 border-l-2 border-accent" : idx % 2 === 0 ? "bg-transparent" : "bg-white/[0.015]"}
-                                 ${expanded ? "bg-white/[0.04]" : ""}`}
+                                 hover:bg-surface
+                                 ${matchHighlight ? "bg-accent/10 border-l-2 border-accent" : idx % 2 === 0 ? "bg-transparent" : "bg-surface"}
+                                 ${expanded ? "bg-surface-hover" : ""}`}
                       onClick={() => handleExpandRow(idx, log)}
                     >
                       {visibleColumns.time && (
-                        <span className="w-[160px] text-white/50 text-[12px] font-mono tabular-nums truncate">
+                        <span className="w-[160px] text-text-secondary text-[12px] font-mono tabular-nums truncate">
                           {log.time_created}
                         </span>
                       )}
@@ -1752,42 +1752,42 @@ export default function EventViewer() {
                         </span>
                       )}
                       {visibleColumns.source && (
-                        <span className="w-[180px] text-white/60 truncate text-[12px]">
+                        <span className="w-[180px] text-text-secondary truncate text-[12px]">
                           {log.source}
                         </span>
                       )}
                       {visibleColumns.eventId && (
-                        <span className="w-[80px] text-white/40 font-mono text-[12px] tabular-nums">
+                        <span className="w-[80px] text-text-tertiary font-mono text-[12px] tabular-nums">
                           {log.event_id}
                         </span>
                       )}
                       {visibleColumns.message && (
-                        <span className="flex-1 text-white/70 truncate pr-2 text-[12.5px]">
+                        <span className="flex-1 text-text-secondary truncate pr-2 text-[12.5px]">
                           {log.message}
                         </span>
                       )}
                       <button
                         onClick={(e) => { e.stopPropagation(); toggleBookmark(log, idx); }}
                         className={`w-6 h-6 rounded flex items-center justify-center transition-all shrink-0
-                                   ${isBookmarked(log) ? "text-amber-400" : "text-white/15 hover:text-amber-400/60"}`}
+                                   ${isBookmarked(log) ? "text-amber-400" : "text-text-tertiary hover:text-amber-400/60"}`}
                         title={isBookmarked(log) ? "Remove bookmark" : "Bookmark this event"}
                       >
                         <Bookmark className="w-3 h-3" />
                       </button>
                       <button
                         onClick={(e) => { e.stopPropagation(); addSuppression(log.source, log.event_id); }}
-                        className="w-6 h-6 rounded flex items-center justify-center text-white/15 hover:text-rose-400/60 transition-all shrink-0"
+                        className="w-6 h-6 rounded flex items-center justify-center text-text-tertiary hover:text-rose-400/60 transition-all shrink-0"
                         title={`Suppress ${log.source} #${log.event_id}`}
                       >
                         <EyeOff className="w-3 h-3" />
                       </button>
-                      <span className="w-[32px] flex justify-center text-white/25">
+                      <span className="w-[32px] flex justify-center text-text-tertiary">
                         {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                       </span>
                     </div>
 
                     {expanded && (
-                      <div className="px-6 py-4 bg-white/[0.02] border-t border-white/[0.04] animate-fade-in">
+                      <div className="px-6 py-4 bg-surface border-t border-border animate-fade-in">
                         {/* Event properties grid */}
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-2 mb-4">
                           {[
@@ -1802,10 +1802,10 @@ export default function EventViewer() {
                             ...(log.opcode ? [{ label: "OpCode", value: log.opcode }] : []),
                           ].filter(item => item.value).map((item, i) => (
                             <div key={i} className="flex flex-col gap-0.5">
-                              <span className="text-[10px] text-white/30 uppercase tracking-wider font-semibold">
+                              <span className="text-[10px] text-text-tertiary uppercase tracking-wider font-semibold">
                                 {item.label}
                               </span>
-                              <span className="text-[12px] text-white/70 font-mono truncate">
+                              <span className="text-[12px] text-text-secondary font-mono truncate">
                                 {item.value}
                               </span>
                             </div>
@@ -1813,14 +1813,14 @@ export default function EventViewer() {
                         </div>
 
                         {/* Tab toggle + Copy button */}
-                        <div className="border-t border-white/[0.06] pt-3 mb-2 flex items-center justify-between">
-                          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-white/[0.03] border border-white/[0.06]">
+                        <div className="border-t border-border pt-3 mb-2 flex items-center justify-between">
+                          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-surface border border-border">
                             <button
                               onClick={(e) => { e.stopPropagation(); setDetailTab("general"); }}
                               className={`flex items-center gap-1.5 h-6 px-3 rounded-md text-[11px] font-medium transition-all
                                          ${detailTab === "general"
-                                           ? "bg-white/[0.08] text-white/80"
-                                           : "text-white/40 hover:text-white/60"
+                                           ? "bg-surface-hover text-text-primary"
+                                           : "text-text-tertiary hover:text-text-secondary"
                                          }`}
                             >
                               <FileText className="w-3 h-3" />
@@ -1830,8 +1830,8 @@ export default function EventViewer() {
                               onClick={(e) => { e.stopPropagation(); setDetailTab("xml"); }}
                               className={`flex items-center gap-1.5 h-6 px-3 rounded-md text-[11px] font-medium transition-all
                                          ${detailTab === "xml"
-                                           ? "bg-white/[0.08] text-white/80"
-                                           : "text-white/40 hover:text-white/60"
+                                           ? "bg-surface-hover text-text-primary"
+                                           : "text-text-tertiary hover:text-text-secondary"
                                          }`}
                             >
                               <Code className="w-3 h-3" />
@@ -1849,8 +1849,8 @@ export default function EventViewer() {
                                   );
                                 }}
                                 className="flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-medium
-                                           border border-white/10 bg-white/[0.03] text-white/50
-                                           hover:bg-white/[0.07] hover:text-white/80 transition-all"
+                                           border border-border bg-surface text-text-secondary
+                                           hover:bg-surface-hover hover:text-text-primary transition-all"
                               >
                                 <Copy className="w-3 h-3" />
                                 Copy XML
@@ -1862,8 +1862,8 @@ export default function EventViewer() {
                                 copyEventDetails(log, fullMessage || log.message);
                               }}
                               className="flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-medium
-                                         border border-white/10 bg-white/[0.03] text-white/50
-                                         hover:bg-white/[0.07] hover:text-white/80 transition-all"
+                                         border border-border bg-surface text-text-secondary
+                                         hover:bg-surface-hover hover:text-text-primary transition-all"
                             >
                               <Copy className="w-3 h-3" />
                               Copy Details
@@ -1874,8 +1874,8 @@ export default function EventViewer() {
                               rel="noopener noreferrer"
                               onClick={e => e.stopPropagation()}
                               className="flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-medium
-                                         border border-white/10 bg-white/[0.03] text-white/50
-                                         hover:bg-white/[0.07] hover:text-white/80 transition-all no-underline"
+                                         border border-border bg-surface text-text-secondary
+                                         hover:bg-surface-hover hover:text-text-primary transition-all no-underline"
                             >
                               <Link className="w-3 h-3" />
                               KB Lookup
@@ -1883,8 +1883,8 @@ export default function EventViewer() {
                             <button
                               onClick={(e) => { e.stopPropagation(); prefillTask(log); }}
                               className="flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-medium
-                                         border border-white/10 bg-white/[0.03] text-white/50
-                                         hover:bg-white/[0.07] hover:text-white/80 transition-all"
+                                         border border-border bg-surface text-text-secondary
+                                         hover:bg-surface-hover hover:text-text-primary transition-all"
                             >
                               <ZapIcon className="w-3 h-3" />
                               Attach Task
@@ -1894,22 +1894,22 @@ export default function EventViewer() {
 
                         {/* Tab content */}
                         {loadingDetail ? (
-                          <div className="flex items-center gap-2 py-4 text-white/40 text-[12px]">
+                          <div className="flex items-center gap-2 py-4 text-text-tertiary text-[12px]">
                             <Loader2 className="w-4 h-4 animate-spin" />
                             Loading event details...
                           </div>
                         ) : detailTab === "general" ? (
-                          <p className="text-[12.5px] text-white/70 leading-relaxed whitespace-pre-wrap font-mono break-all max-h-[300px] overflow-y-auto">
+                          <p className="text-[12.5px] text-text-secondary leading-relaxed whitespace-pre-wrap font-mono break-all max-h-[300px] overflow-y-auto">
                             {fullMessage || log.message}
                           </p>
                         ) : (
-                          <div className="max-h-[400px] overflow-y-auto rounded-lg bg-black/30 border border-white/[0.06] p-3">
+                          <div className="max-h-[400px] overflow-y-auto rounded-lg bg-black/30 border border-border p-3">
                             {xmlContent ? (
                               <pre className="text-[11.5px] leading-[1.6] font-mono">
                                 {highlightXml(xmlContent)}
                               </pre>
                             ) : (
-                              <p className="text-[12px] text-white/30 italic">XML content not available</p>
+                              <p className="text-[12px] text-text-tertiary italic">XML content not available</p>
                             )}
                           </div>
                         )}
@@ -1923,9 +1923,9 @@ export default function EventViewer() {
 
           {/* Pagination Footer */}
           {result && result.total_count > 0 && (
-            <div className="flex items-center justify-between px-4 h-11 border-t border-white/[0.06] bg-white/[0.02] shrink-0">
+            <div className="flex items-center justify-between px-4 h-11 border-t border-border bg-surface shrink-0">
               <div className="flex items-center gap-3">
-                <span className="text-[12px] text-white/40">
+                <span className="text-[12px] text-text-tertiary">
                   {result.total_count} total entries
                 </span>
                 <select
@@ -1935,7 +1935,7 @@ export default function EventViewer() {
                     setPageSize(newSize);
                     fetchLogs(0, undefined, undefined, undefined, undefined, undefined, newSize);
                   }}
-                  className="glass-input h-7 px-2 text-[11px] cursor-pointer appearance-auto bg-white/[0.04] border-white/10"
+                  className="glass-input h-7 px-2 text-[11px] cursor-pointer appearance-auto bg-surface border-border"
                 >
                   {pageSizeOptions.map((n) => (
                     <option key={n} value={n} className="bg-[#1a1a2e]">
@@ -1950,20 +1950,20 @@ export default function EventViewer() {
                   onClick={() => fetchLogs(page - 1)}
                   disabled={page === 0 || loading}
                   className="flex items-center justify-center w-7 h-7 rounded-md
-                             bg-white/[0.04] border border-white/10 text-white/50
-                             hover:bg-white/[0.07] disabled:opacity-30 transition-all"
+                             bg-surface border border-border text-text-secondary
+                             hover:bg-surface-hover disabled:opacity-30 transition-all"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
-                <span className="text-[12px] text-white/50 font-mono tabular-nums">
+                <span className="text-[12px] text-text-secondary font-mono tabular-nums">
                   {page + 1} / {totalPages || 1}
                 </span>
                 <button
                   onClick={() => fetchLogs(page + 1)}
                   disabled={page >= totalPages - 1 || loading}
                   className="flex items-center justify-center w-7 h-7 rounded-md
-                             bg-white/[0.04] border border-white/10 text-white/50
-                             hover:bg-white/[0.07] disabled:opacity-30 transition-all"
+                             bg-surface border border-border text-text-secondary
+                             hover:bg-surface-hover disabled:opacity-30 transition-all"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
@@ -1984,13 +1984,13 @@ export default function EventViewer() {
       {showBrowseLogs && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setShowBrowseLogs(false)}>
           <div className="w-[600px] max-h-[70vh] glass-panel p-0 flex flex-col" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
               <Database className="w-4 h-4 text-accent" />
-              <h3 className="text-[14px] font-semibold text-white/90">Browse All Log Channels</h3>
+              <h3 className="text-[14px] font-semibold text-text-primary">Browse All Log Channels</h3>
               <div className="flex-1" />
-              <button onClick={() => setShowBrowseLogs(false)} className="text-white/30 hover:text-white/60"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowBrowseLogs(false)} className="text-text-tertiary hover:text-text-secondary"><X className="w-4 h-4" /></button>
             </div>
-            <div className="px-5 py-3 border-b border-white/5">
+            <div className="px-5 py-3 border-b border-border">
               <input
                 type="text"
                 placeholder="Search channels..."
@@ -2004,19 +2004,19 @@ export default function EventViewer() {
               {loadingChannels ? (
                 <div className="flex items-center justify-center py-12"><Loader2 className="w-5 h-5 text-accent animate-spin" /></div>
               ) : logChannels.filter(c => !channelSearch || c.name.toLowerCase().includes(channelSearch.toLowerCase())).length === 0 ? (
-                <div className="text-center text-white/30 py-8 text-[12px]">No matching channels</div>
+                <div className="text-center text-text-tertiary py-8 text-[12px]">No matching channels</div>
               ) : (
                 logChannels.filter(c => !channelSearch || c.name.toLowerCase().includes(channelSearch.toLowerCase())).map(ch => (
                   <button
                     key={ch.name}
                     onClick={() => selectChannel(ch.name)}
                     className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left
-                               hover:bg-white/[0.05] transition-all group"
+                               hover:bg-surface-hover transition-all group"
                   >
-                    <Layers className="w-3.5 h-3.5 text-white/20 group-hover:text-accent shrink-0" />
-                    <span className="text-[12px] text-white/70 group-hover:text-white/90 flex-1 truncate font-mono">{ch.name}</span>
-                    <span className="text-[10px] text-white/25 tabular-nums shrink-0">{ch.record_count.toLocaleString()} events</span>
-                    <span className="text-[10px] text-white/15 shrink-0">{ch.max_size} MB</span>
+                    <Layers className="w-3.5 h-3.5 text-text-tertiary group-hover:text-accent shrink-0" />
+                    <span className="text-[12px] text-text-secondary group-hover:text-text-primary flex-1 truncate font-mono">{ch.name}</span>
+                    <span className="text-[10px] text-text-tertiary tabular-nums shrink-0">{ch.record_count.toLocaleString()} events</span>
+                    <span className="text-[10px] text-text-tertiary shrink-0">{ch.max_size} MB</span>
                   </button>
                 ))
               )}
@@ -2029,15 +2029,15 @@ export default function EventViewer() {
       {showXPathEditor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setShowXPathEditor(false)}>
           <div className="w-[550px] glass-panel p-0" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
               <Code className="w-4 h-4 text-accent" />
-              <h3 className="text-[14px] font-semibold text-white/90">XPath Query Editor</h3>
+              <h3 className="text-[14px] font-semibold text-text-primary">XPath Query Editor</h3>
               <div className="flex-1" />
-              <button onClick={() => setShowXPathEditor(false)} className="text-white/30 hover:text-white/60"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowXPathEditor(false)} className="text-text-tertiary hover:text-text-secondary"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label className="text-[11px] text-white/40 uppercase tracking-wider font-semibold">Log Channel</label>
+                <label className="text-[11px] text-text-tertiary uppercase tracking-wider font-semibold">Log Channel</label>
                 <input
                   type="text" value={xpathLogName} onChange={e => setXpathLogName(e.target.value)}
                   className="glass-input w-full h-8 px-3 text-[12px] mt-1 font-mono"
@@ -2045,7 +2045,7 @@ export default function EventViewer() {
                 />
               </div>
               <div>
-                <label className="text-[11px] text-white/40 uppercase tracking-wider font-semibold">XPath Query</label>
+                <label className="text-[11px] text-text-tertiary uppercase tracking-wider font-semibold">XPath Query</label>
                 <textarea
                   value={xpathQuery} onChange={e => setXpathQuery(e.target.value)}
                   className="glass-input w-full h-24 px-3 py-2 text-[12px] mt-1 font-mono resize-none"
@@ -2053,16 +2053,16 @@ export default function EventViewer() {
                 />
               </div>
               <div>
-                <label className="text-[11px] text-white/40 uppercase tracking-wider font-semibold">Max Events</label>
+                <label className="text-[11px] text-text-tertiary uppercase tracking-wider font-semibold">Max Events</label>
                 <input
                   type="number" value={xpathMaxEvents} onChange={e => setXpathMaxEvents(Number(e.target.value))}
                   className="glass-input w-32 h-8 px-3 text-[12px] mt-1 font-mono"
                   min={1} max={5000}
                 />
               </div>
-              <div className="flex items-center gap-2 text-[10px] text-white/25">
+              <div className="flex items-center gap-2 text-[10px] text-text-tertiary">
                 <BookOpen className="w-3 h-3" />
-                <span>Examples: <code className="text-white/40">*[System[Level=1 or Level=2]]</code> · <code className="text-white/40">*[System[EventID=4625]]</code> · <code className="text-white/40">*[System[TimeCreated[timediff(@SystemTime) &lt;= 86400000]]]</code></span>
+                <span>Examples: <code className="text-text-tertiary">*[System[Level=1 or Level=2]]</code> · <code className="text-text-tertiary">*[System[EventID=4625]]</code> · <code className="text-text-tertiary">*[System[TimeCreated[timediff(@SystemTime) &lt;= 86400000]]]</code></span>
               </div>
               <button
                 onClick={executeXPath}
@@ -2081,11 +2081,11 @@ export default function EventViewer() {
       {showLogProps && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setShowLogProps(false)}>
           <div className="w-[450px] glass-panel p-0" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
               <Info className="w-4 h-4 text-accent" />
-              <h3 className="text-[14px] font-semibold text-white/90">Log Properties</h3>
+              <h3 className="text-[14px] font-semibold text-text-primary">Log Properties</h3>
               <div className="flex-1" />
-              <button onClick={() => setShowLogProps(false)} className="text-white/30 hover:text-white/60"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowLogProps(false)} className="text-text-tertiary hover:text-text-secondary"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-5 space-y-4">
               <div className="flex items-center gap-2">
@@ -2101,7 +2101,7 @@ export default function EventViewer() {
                 </select>
                 <button
                   onClick={fetchLogProperties}
-                  className="h-8 px-3 rounded-lg text-[12px] bg-white/[0.05] text-white/60 hover:bg-white/[0.08] border border-white/10 transition-all"
+                  className="h-8 px-3 rounded-lg text-[12px] bg-surface-hover text-text-secondary hover:bg-surface-hover border border-border transition-all"
                 >
                   Refresh
                 </button>
@@ -2111,22 +2111,22 @@ export default function EventViewer() {
               ) : logProps ? (
                 <div className="space-y-2">
                   <div className="grid grid-cols-2 gap-y-2 gap-x-4 text-[12px]">
-                    <span className="text-white/40">Log Name</span>
-                    <span className="text-white/80 font-mono">{logProps.log_name}</span>
-                    <span className="text-white/40">Record Count</span>
-                    <span className="text-white/80 font-mono">{logProps.record_count.toLocaleString()}</span>
-                    <span className="text-white/40">Max Size</span>
-                    <span className="text-white/80 font-mono">{logProps.max_size_mb} MB</span>
-                    <span className="text-white/40">Current Size</span>
-                    <span className="text-white/80 font-mono">{logProps.current_size_mb} MB</span>
-                    <span className="text-white/40">Log Mode</span>
-                    <span className="text-white/80 font-mono">{logProps.log_mode}</span>
-                    <span className="text-white/40">Enabled</span>
-                    <span className={`font-mono ${logProps.is_enabled ? "text-emerald-400" : "text-white/30"}`}>{logProps.is_enabled ? "Yes" : "No"}</span>
-                    <span className="text-white/40">File Path</span>
-                    <span className="text-white/60 font-mono text-[10px] truncate" title={logProps.log_file_path}>{logProps.log_file_path}</span>
+                    <span className="text-text-tertiary">Log Name</span>
+                    <span className="text-text-primary font-mono">{logProps.log_name}</span>
+                    <span className="text-text-tertiary">Record Count</span>
+                    <span className="text-text-primary font-mono">{logProps.record_count.toLocaleString()}</span>
+                    <span className="text-text-tertiary">Max Size</span>
+                    <span className="text-text-primary font-mono">{logProps.max_size_mb} MB</span>
+                    <span className="text-text-tertiary">Current Size</span>
+                    <span className="text-text-primary font-mono">{logProps.current_size_mb} MB</span>
+                    <span className="text-text-tertiary">Log Mode</span>
+                    <span className="text-text-primary font-mono">{logProps.log_mode}</span>
+                    <span className="text-text-tertiary">Enabled</span>
+                    <span className={`font-mono ${logProps.is_enabled ? "text-emerald-400" : "text-text-tertiary"}`}>{logProps.is_enabled ? "Yes" : "No"}</span>
+                    <span className="text-text-tertiary">File Path</span>
+                    <span className="text-text-secondary font-mono text-[10px] truncate" title={logProps.log_file_path}>{logProps.log_file_path}</span>
                   </div>
-                  <div className="pt-3 border-t border-white/5">
+                  <div className="pt-3 border-t border-border">
                     <button
                       onClick={() => handleClearLog(logProps.log_name)}
                       className="flex items-center gap-2 h-8 px-4 rounded-lg text-[12px] font-medium
@@ -2135,7 +2135,7 @@ export default function EventViewer() {
                       <Trash2 className="w-3.5 h-3.5" />
                       Clear This Log
                     </button>
-                    <p className="text-[10px] text-white/20 mt-2">⚠ Requires administrator privileges</p>
+                    <p className="text-[10px] text-text-tertiary mt-2">⚠ Requires administrator privileges</p>
                   </div>
                 </div>
               ) : null}
@@ -2148,14 +2148,14 @@ export default function EventViewer() {
       {showPSModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setShowPSModal(false)}>
           <div className="w-[550px] glass-panel p-0" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
               <Terminal className="w-4 h-4 text-accent" />
-              <h3 className="text-[14px] font-semibold text-white/90">PowerShell Command</h3>
+              <h3 className="text-[14px] font-semibold text-text-primary">PowerShell Command</h3>
               <div className="flex-1" />
-              <button onClick={() => setShowPSModal(false)} className="text-white/30 hover:text-white/60"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowPSModal(false)} className="text-text-tertiary hover:text-text-secondary"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-5 space-y-3">
-              <p className="text-[11px] text-white/30">Equivalent PowerShell command for current filters:</p>
+              <p className="text-[11px] text-text-tertiary">Equivalent PowerShell command for current filters:</p>
               <pre className="p-4 rounded-lg bg-black/40 border border-white/5 text-[11px] text-emerald-300/80 font-mono overflow-x-auto whitespace-pre-wrap">{psCommand}</pre>
               <button
                 onClick={() => { navigator.clipboard.writeText(psCommand); showToast("Copied to clipboard", "success"); }}
@@ -2174,21 +2174,21 @@ export default function EventViewer() {
       {showSavedViews && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setShowSavedViews(false)}>
           <div className="w-[450px] glass-panel p-0" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
               <FolderOpenIcon className="w-4 h-4 text-violet-400" />
-              <h3 className="text-[14px] font-semibold text-white/90">Saved Views</h3>
+              <h3 className="text-[14px] font-semibold text-text-primary">Saved Views</h3>
               <div className="flex-1" />
-              <button onClick={() => setShowSavedViews(false)} className="text-white/30 hover:text-white/60"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowSavedViews(false)} className="text-text-tertiary hover:text-text-secondary"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-3 max-h-[50vh] overflow-y-auto">
               {savedViews.length === 0 ? (
-                <div className="text-center text-white/25 py-8 text-[12px]">No saved views yet. Use the 💾 button to save your current filters.</div>
+                <div className="text-center text-text-tertiary py-8 text-[12px]">No saved views yet. Use the 💾 button to save your current filters.</div>
               ) : savedViews.map((v, i) => (
-                <div key={i} className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-white/[0.05] group">
-                  <button onClick={() => loadView(v)} className="flex-1 text-left text-[12px] text-white/70 group-hover:text-white/90 font-medium">
+                <div key={i} className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-surface-hover group">
+                  <button onClick={() => loadView(v)} className="flex-1 text-left text-[12px] text-text-secondary group-hover:text-text-primary font-medium">
                     {v.name}
                   </button>
-                  <button onClick={() => deleteView(v.name)} className="text-white/15 hover:text-danger transition-all">
+                  <button onClick={() => deleteView(v.name)} className="text-text-tertiary hover:text-danger transition-all">
                     <Trash2 className="w-3 h-3" />
                   </button>
                 </div>
@@ -2202,29 +2202,29 @@ export default function EventViewer() {
       {showBookmarks && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setShowBookmarks(false)}>
           <div className="w-[550px] glass-panel p-0" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
               <Bookmark className="w-4 h-4 text-amber-400" />
-              <h3 className="text-[14px] font-semibold text-white/90">Bookmarked Events</h3>
-              <span className="text-[10px] text-white/25">{bookmarks.length}</span>
+              <h3 className="text-[14px] font-semibold text-text-primary">Bookmarked Events</h3>
+              <span className="text-[10px] text-text-tertiary">{bookmarks.length}</span>
               <div className="flex-1" />
-              <button onClick={() => setShowBookmarks(false)} className="text-white/30 hover:text-white/60"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowBookmarks(false)} className="text-text-tertiary hover:text-text-secondary"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-3 max-h-[60vh] overflow-y-auto">
               {bookmarks.length === 0 ? (
-                <div className="text-center text-white/25 py-8 text-[12px]">No bookmarks yet. Click the ★ icon on any event row to bookmark it.</div>
+                <div className="text-center text-text-tertiary py-8 text-[12px]">No bookmarks yet. Click the ★ icon on any event row to bookmark it.</div>
               ) : bookmarks.map((bm, i) => (
-                <div key={i} className="px-3 py-2.5 rounded-lg hover:bg-white/[0.05] group border-b border-white/[0.03] last:border-0">
+                <div key={i} className="px-3 py-2.5 rounded-lg hover:bg-surface-hover group border-b border-border last:border-0">
                   <div className="flex items-center gap-2">
                     <span className={`inline-flex items-center h-4 px-1.5 rounded text-[9px] font-bold ${levelBadge(bm.entry.level)}`}>{bm.entry.level}</span>
-                    <span className="text-[11px] text-white/50 font-mono">{bm.entry.time_created}</span>
-                    <span className="text-[11px] text-white/40">{bm.entry.source}</span>
-                    <span className="text-[10px] text-white/25 font-mono">#{bm.entry.event_id}</span>
+                    <span className="text-[11px] text-text-secondary font-mono">{bm.entry.time_created}</span>
+                    <span className="text-[11px] text-text-tertiary">{bm.entry.source}</span>
+                    <span className="text-[10px] text-text-tertiary font-mono">#{bm.entry.event_id}</span>
                     <div className="flex-1" />
-                    <button onClick={() => { const updated = bookmarks.filter((_, j) => j !== i); setBookmarks(updated); localStorage.setItem("ev_bookmarks", JSON.stringify(updated)); }} className="text-white/15 hover:text-danger">
+                    <button onClick={() => { const updated = bookmarks.filter((_, j) => j !== i); setBookmarks(updated); localStorage.setItem("ev_bookmarks", JSON.stringify(updated)); }} className="text-text-tertiary hover:text-danger">
                       <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
-                  <p className="text-[11px] text-white/50 mt-1 truncate">{bm.entry.message}</p>
+                  <p className="text-[11px] text-text-secondary mt-1 truncate">{bm.entry.message}</p>
                   {bm.note && <p className="text-[10px] text-amber-300/50 mt-1 italic">📝 {bm.note}</p>}
                 </div>
               ))}
@@ -2237,22 +2237,22 @@ export default function EventViewer() {
       {showSuppression && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setShowSuppression(false)}>
           <div className="w-[450px] glass-panel p-0" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
               <EyeOff className="w-4 h-4 text-rose-400" />
-              <h3 className="text-[14px] font-semibold text-white/90">Noise Suppression</h3>
-              <span className="text-[10px] text-white/25">{suppressionRules.length} rules</span>
+              <h3 className="text-[14px] font-semibold text-text-primary">Noise Suppression</h3>
+              <span className="text-[10px] text-text-tertiary">{suppressionRules.length} rules</span>
               <div className="flex-1" />
-              <button onClick={() => setShowSuppression(false)} className="text-white/30 hover:text-white/60"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowSuppression(false)} className="text-text-tertiary hover:text-text-secondary"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-4 space-y-2 max-h-[50vh] overflow-y-auto">
               {suppressionRules.length === 0 ? (
-                <div className="text-center text-white/25 py-8 text-[12px]">No suppression rules. Click the 👁‍🗨 icon on any event row to suppress that Source + Event ID combination.</div>
+                <div className="text-center text-text-tertiary py-8 text-[12px]">No suppression rules. Click the 👁‍🗨 icon on any event row to suppress that Source + Event ID combination.</div>
               ) : suppressionRules.map((rule, i) => (
-                <div key={i} className="flex items-center gap-3 px-3 py-2 rounded-lg bg-white/[0.02] border border-white/[0.05]">
+                <div key={i} className="flex items-center gap-3 px-3 py-2 rounded-lg bg-surface border border-border">
                   <EyeOff className="w-3 h-3 text-rose-400/50 shrink-0" />
-                  <span className="text-[12px] text-white/60 flex-1 font-mono">{rule.source}</span>
-                  <span className="text-[10px] text-white/30 font-mono">#{rule.eventId}</span>
-                  <button onClick={() => removeSuppression(i)} className="text-white/20 hover:text-danger">
+                  <span className="text-[12px] text-text-secondary flex-1 font-mono">{rule.source}</span>
+                  <span className="text-[10px] text-text-tertiary font-mono">#{rule.eventId}</span>
+                  <button onClick={() => removeSuppression(i)} className="text-text-tertiary hover:text-danger">
                     <Minus className="w-3 h-3" />
                   </button>
                 </div>
@@ -2266,23 +2266,23 @@ export default function EventViewer() {
       {showDashboard && dashboardData && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setShowDashboard(false)}>
           <div className="w-[650px] glass-panel p-0" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
               <BarChart3 className="w-4 h-4 text-accent" />
-              <h3 className="text-[14px] font-semibold text-white/90">Event Dashboard</h3>
-              <span className="text-[10px] text-white/25">{dashboardData.total} events</span>
+              <h3 className="text-[14px] font-semibold text-text-primary">Event Dashboard</h3>
+              <span className="text-[10px] text-text-tertiary">{dashboardData.total} events</span>
               <div className="flex-1" />
-              <button onClick={() => setShowDashboard(false)} className="text-white/30 hover:text-white/60"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowDashboard(false)} className="text-text-tertiary hover:text-text-secondary"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-5 space-y-5">
               {/* Level Breakdown */}
               <div>
-                <h4 className="text-[11px] text-white/40 uppercase tracking-wider font-semibold mb-2">By Level</h4>
+                <h4 className="text-[11px] text-text-tertiary uppercase tracking-wider font-semibold mb-2">By Level</h4>
                 <div className="flex gap-3 flex-wrap">
                   {Object.entries(dashboardData.byLevel).map(([lvl, count]) => (
-                    <div key={lvl} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/[0.03] border border-white/[0.05]">
+                    <div key={lvl} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface border border-border">
                       <span className={`inline-flex items-center h-4 px-1.5 rounded text-[9px] font-bold ${levelBadge(lvl)}`}>{lvl}</span>
-                      <span className="text-[14px] font-bold text-white/80 tabular-nums">{count.toLocaleString()}</span>
-                      <span className="text-[10px] text-white/25">({((count / dashboardData.total) * 100).toFixed(1)}%)</span>
+                      <span className="text-[14px] font-bold text-text-primary tabular-nums">{count.toLocaleString()}</span>
+                      <span className="text-[10px] text-text-tertiary">({((count / dashboardData.total) * 100).toFixed(1)}%)</span>
                     </div>
                   ))}
                 </div>
@@ -2290,8 +2290,8 @@ export default function EventViewer() {
 
               {/* Timeline Chart */}
               <div>
-                <h4 className="text-[11px] text-white/40 uppercase tracking-wider font-semibold mb-2">Timeline</h4>
-                <div className="h-20 rounded-lg bg-black/20 border border-white/[0.05] overflow-hidden px-1">
+                <h4 className="text-[11px] text-text-tertiary uppercase tracking-wider font-semibold mb-2">Timeline</h4>
+                <div className="h-20 rounded-lg bg-black/20 border border-border overflow-hidden px-1">
                   <svg viewBox={`0 0 ${Math.max(dashboardData.hourly.length, 1)} 100`} className="w-full h-full" preserveAspectRatio="none">
                     {dashboardData.hourly.map(([, count], i) => {
                       const h = (count / dashboardData.maxHourly) * 90;
@@ -2300,25 +2300,25 @@ export default function EventViewer() {
                   </svg>
                 </div>
                 <div className="flex justify-between mt-1">
-                  <span className="text-[9px] text-white/20 font-mono">{dashboardData.hourly[0]?.[0] || ""}</span>
-                  <span className="text-[9px] text-white/20 font-mono">{dashboardData.hourly[dashboardData.hourly.length - 1]?.[0] || ""}</span>
+                  <span className="text-[9px] text-text-tertiary font-mono">{dashboardData.hourly[0]?.[0] || ""}</span>
+                  <span className="text-[9px] text-text-tertiary font-mono">{dashboardData.hourly[dashboardData.hourly.length - 1]?.[0] || ""}</span>
                 </div>
               </div>
 
               {/* Top Sources */}
               <div>
-                <h4 className="text-[11px] text-white/40 uppercase tracking-wider font-semibold mb-2">Top Sources</h4>
+                <h4 className="text-[11px] text-text-tertiary uppercase tracking-wider font-semibold mb-2">Top Sources</h4>
                 <div className="space-y-1">
                   {dashboardData.topSources.map(([src, count]) => (
                     <div key={src} className="flex items-center gap-2">
-                      <span className="text-[11px] text-white/50 w-[200px] truncate font-mono">{src}</span>
-                      <div className="flex-1 h-3 rounded-full bg-white/[0.03] overflow-hidden">
+                      <span className="text-[11px] text-text-secondary w-[200px] truncate font-mono">{src}</span>
+                      <div className="flex-1 h-3 rounded-full bg-surface overflow-hidden">
                         <div
                           className="h-full rounded-full bg-accent/40"
                           style={{ width: `${(count / dashboardData.topSources[0][1]) * 100}%` }}
                         />
                       </div>
-                      <span className="text-[10px] text-white/30 tabular-nums w-10 text-right">{count}</span>
+                      <span className="text-[10px] text-text-tertiary tabular-nums w-10 text-right">{count}</span>
                     </div>
                   ))}
                 </div>
@@ -2332,16 +2332,16 @@ export default function EventViewer() {
       {showDiff && result?.entries && result.entries.length >= 2 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setShowDiff(false)}>
           <div className="w-[800px] glass-panel p-0" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
               <GitCompare className="w-4 h-4 text-accent" />
-              <h3 className="text-[14px] font-semibold text-white/90">Compare Events</h3>
+              <h3 className="text-[14px] font-semibold text-text-primary">Compare Events</h3>
               <div className="flex-1" />
-              <button onClick={() => setShowDiff(false)} className="text-white/30 hover:text-white/60"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowDiff(false)} className="text-text-tertiary hover:text-text-secondary"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-5 space-y-4">
               <div className="flex gap-4">
                 <div className="flex-1">
-                  <label className="text-[10px] text-white/30 uppercase">Event A</label>
+                  <label className="text-[10px] text-text-tertiary uppercase">Event A</label>
                   <select value={diffA} onChange={e => setDiffA(Number(e.target.value))} className="glass-input w-full h-7 px-2 text-[11px] mt-1">
                     {result.entries.slice(0, 50).map((e, i) => (
                       <option key={i} value={i}>#{i} {e.source} [{e.level}] ID:{e.event_id}</option>
@@ -2349,7 +2349,7 @@ export default function EventViewer() {
                   </select>
                 </div>
                 <div className="flex-1">
-                  <label className="text-[10px] text-white/30 uppercase">Event B</label>
+                  <label className="text-[10px] text-text-tertiary uppercase">Event B</label>
                   <select value={diffB} onChange={e => setDiffB(Number(e.target.value))} className="glass-input w-full h-7 px-2 text-[11px] mt-1">
                     {result.entries.slice(0, 50).map((e, i) => (
                       <option key={i} value={i}>#{i} {e.source} [{e.level}] ID:{e.event_id}</option>
@@ -2372,14 +2372,14 @@ export default function EventViewer() {
                   return fields.map(([label, va, vb]) => (
                     <React.Fragment key={label}>
                       <div className="space-y-1">
-                        <span className="text-[10px] text-white/30 uppercase">{label}</span>
-                        <div className={`text-[11px] font-mono p-2 rounded bg-black/20 border ${va !== vb ? "border-amber-500/30 text-amber-300/80" : "border-white/[0.05] text-white/60"} break-words max-h-32 overflow-y-auto`}>
+                        <span className="text-[10px] text-text-tertiary uppercase">{label}</span>
+                        <div className={`text-[11px] font-mono p-2 rounded bg-black/20 border ${va !== vb ? "border-amber-500/30 text-amber-300/80" : "border-border text-text-secondary"} break-words max-h-32 overflow-y-auto`}>
                           {String(va ?? "—")}
                         </div>
                       </div>
                       <div className="space-y-1">
-                        <span className="text-[10px] text-white/30 uppercase">{label}</span>
-                        <div className={`text-[11px] font-mono p-2 rounded bg-black/20 border ${va !== vb ? "border-amber-500/30 text-amber-300/80" : "border-white/[0.05] text-white/60"} break-words max-h-32 overflow-y-auto`}>
+                        <span className="text-[10px] text-text-tertiary uppercase">{label}</span>
+                        <div className={`text-[11px] font-mono p-2 rounded bg-black/20 border ${va !== vb ? "border-amber-500/30 text-amber-300/80" : "border-border text-text-secondary"} break-words max-h-32 overflow-y-auto`}>
                           {String(vb ?? "—")}
                         </div>
                       </div>
@@ -2396,16 +2396,16 @@ export default function EventViewer() {
       {showRemote && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setShowRemote(false)}>
           <div className="w-[450px] glass-panel p-0" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
               <Monitor className="w-4 h-4 text-accent" />
-              <h3 className="text-[14px] font-semibold text-white/90">Connect to Remote Computer</h3>
+              <h3 className="text-[14px] font-semibold text-text-primary">Connect to Remote Computer</h3>
               <div className="flex-1" />
-              <button onClick={() => setShowRemote(false)} className="text-white/30 hover:text-white/60"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowRemote(false)} className="text-text-tertiary hover:text-text-secondary"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-5 space-y-4">
-              <p className="text-[10px] text-white/30">Requires WinRM enabled on the target machine. Run <code className="text-accent/70">Enable-PSRemoting -Force</code> on the remote PC.</p>
+              <p className="text-[10px] text-text-tertiary">Requires WinRM enabled on the target machine. Run <code className="text-accent/70">Enable-PSRemoting -Force</code> on the remote PC.</p>
               <div>
-                <label className="text-[10px] text-white/40 uppercase">Computer Name / IP</label>
+                <label className="text-[10px] text-text-tertiary uppercase">Computer Name / IP</label>
                 <input
                   value={remoteComputer}
                   onChange={e => setRemoteComputer(e.target.value)}
@@ -2415,7 +2415,7 @@ export default function EventViewer() {
               </div>
               <div className="flex gap-3">
                 <div className="flex-1">
-                  <label className="text-[10px] text-white/40 uppercase">Log</label>
+                  <label className="text-[10px] text-text-tertiary uppercase">Log</label>
                   <select value={remoteLog} onChange={e => setRemoteLog(e.target.value)} className="glass-input w-full h-8 px-2 text-[12px] mt-1">
                     <option value="System">System</option>
                     <option value="Application">Application</option>
@@ -2424,7 +2424,7 @@ export default function EventViewer() {
                   </select>
                 </div>
                 <div className="flex-1">
-                  <label className="text-[10px] text-white/40 uppercase">Level</label>
+                  <label className="text-[10px] text-text-tertiary uppercase">Level</label>
                   <select value={remoteLevel} onChange={e => setRemoteLevel(e.target.value)} className="glass-input w-full h-8 px-2 text-[12px] mt-1">
                     <option value="All">All</option>
                     <option value="Critical">Critical</option>
@@ -2451,29 +2451,29 @@ export default function EventViewer() {
       {showAttachTask && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setShowAttachTask(false)}>
           <div className="w-[500px] glass-panel p-0" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
               <ZapIcon className="w-4 h-4 text-amber-400" />
-              <h3 className="text-[14px] font-semibold text-white/90">Attach Scheduled Task to Event</h3>
+              <h3 className="text-[14px] font-semibold text-text-primary">Attach Scheduled Task to Event</h3>
               <div className="flex-1" />
-              <button onClick={() => setShowAttachTask(false)} className="text-white/30 hover:text-white/60"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowAttachTask(false)} className="text-text-tertiary hover:text-text-secondary"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-5 space-y-3">
-              <p className="text-[10px] text-white/30">Creates a Windows Scheduled Task that triggers when the specified event occurs. Requires admin privileges.</p>
+              <p className="text-[10px] text-text-tertiary">Creates a Windows Scheduled Task that triggers when the specified event occurs. Requires admin privileges.</p>
               <div>
-                <label className="text-[10px] text-white/40 uppercase">Task Name</label>
+                <label className="text-[10px] text-text-tertiary uppercase">Task Name</label>
                 <input value={taskName} onChange={e => setTaskName(e.target.value)} className="glass-input w-full h-8 px-3 text-[12px] mt-1" placeholder="e.g. Alert_CriticalError" />
               </div>
               <div className="flex gap-3">
                 <div className="flex-1">
-                  <label className="text-[10px] text-white/40 uppercase">Source</label>
+                  <label className="text-[10px] text-text-tertiary uppercase">Source</label>
                   <input value={taskSource} onChange={e => setTaskSource(e.target.value)} className="glass-input w-full h-8 px-3 text-[12px] mt-1" />
                 </div>
                 <div className="w-24">
-                  <label className="text-[10px] text-white/40 uppercase">Event ID</label>
+                  <label className="text-[10px] text-text-tertiary uppercase">Event ID</label>
                   <input type="number" value={taskEventId} onChange={e => setTaskEventId(Number(e.target.value))} className="glass-input w-full h-8 px-3 text-[12px] mt-1" />
                 </div>
                 <div className="flex-1">
-                  <label className="text-[10px] text-white/40 uppercase">Log</label>
+                  <label className="text-[10px] text-text-tertiary uppercase">Log</label>
                   <select value={taskLogName} onChange={e => setTaskLogName(e.target.value)} className="glass-input w-full h-8 px-2 text-[12px] mt-1">
                     <option value="System">System</option>
                     <option value="Application">Application</option>
@@ -2482,14 +2482,14 @@ export default function EventViewer() {
                 </div>
               </div>
               <div>
-                <label className="text-[10px] text-white/40 uppercase">Action Type</label>
+                <label className="text-[10px] text-text-tertiary uppercase">Action Type</label>
                 <select value={taskActionType} onChange={e => setTaskActionType(e.target.value)} className="glass-input w-full h-8 px-2 text-[12px] mt-1">
                   <option value="powershell">PowerShell Command</option>
                   <option value="program">Run Program</option>
                 </select>
               </div>
               <div>
-                <label className="text-[10px] text-white/40 uppercase">{taskActionType === "program" ? "Program Path" : "PowerShell Command"}</label>
+                <label className="text-[10px] text-text-tertiary uppercase">{taskActionType === "program" ? "Program Path" : "PowerShell Command"}</label>
                 <textarea
                   value={taskActionValue}
                   onChange={e => setTaskActionValue(e.target.value)}
@@ -2513,21 +2513,21 @@ export default function EventViewer() {
       {showCorrelation && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setShowCorrelation(false)}>
           <div className="w-[600px] glass-panel p-0" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
               <Group className="w-4 h-4 text-accent" />
-              <h3 className="text-[14px] font-semibold text-white/90">Event Correlation</h3>
-              <span className="text-[10px] text-white/25">{correlatedGroups.length} groups (60s window)</span>
+              <h3 className="text-[14px] font-semibold text-text-primary">Event Correlation</h3>
+              <span className="text-[10px] text-text-tertiary">{correlatedGroups.length} groups (60s window)</span>
               <div className="flex-1" />
-              <button onClick={() => setShowCorrelation(false)} className="text-white/30 hover:text-white/60"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowCorrelation(false)} className="text-text-tertiary hover:text-text-secondary"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-4 max-h-[60vh] overflow-y-auto space-y-3">
               {correlatedGroups.length === 0 ? (
-                <div className="text-center text-white/25 py-8 text-[12px]">No correlated event groups found. Events that occur within 60 seconds of each other are grouped together.</div>
+                <div className="text-center text-text-tertiary py-8 text-[12px]">No correlated event groups found. Events that occur within 60 seconds of each other are grouped together.</div>
               ) : correlatedGroups.map((group) => (
-                <div key={group.key} className="rounded-lg border border-white/[0.05] bg-white/[0.02] overflow-hidden">
-                  <div className="flex items-center gap-3 px-3 py-2 bg-white/[0.02] border-b border-white/[0.05]">
+                <div key={group.key} className="rounded-lg border border-border bg-surface overflow-hidden">
+                  <div className="flex items-center gap-3 px-3 py-2 bg-surface border-b border-border">
                     <span className="text-[12px] font-bold text-accent tabular-nums">{group.events.length} events</span>
-                    <span className="text-[10px] text-white/30 font-mono">{group.timeSpan}</span>
+                    <span className="text-[10px] text-text-tertiary font-mono">{group.timeSpan}</span>
                     <div className="flex-1" />
                     <div className="flex gap-1">
                       {Object.entries(
@@ -2540,15 +2540,15 @@ export default function EventViewer() {
                   <div className="divide-y divide-white/[0.03]">
                     {group.events.slice(0, 5).map((ev, j) => (
                       <div key={j} className="flex items-center gap-2 px-3 py-1.5 text-[11px]">
-                        <span className="text-white/30 font-mono w-[130px] shrink-0">{ev.time_created}</span>
+                        <span className="text-text-tertiary font-mono w-[130px] shrink-0">{ev.time_created}</span>
                         <span className={`inline-flex items-center h-4 px-1.5 rounded text-[8px] font-bold ${levelBadge(ev.level)}`}>{ev.level}</span>
-                        <span className="text-white/40 w-[120px] truncate">{ev.source}</span>
-                        <span className="text-white/25 font-mono">#{ev.event_id}</span>
-                        <span className="flex-1 text-white/50 truncate">{ev.message}</span>
+                        <span className="text-text-tertiary w-[120px] truncate">{ev.source}</span>
+                        <span className="text-text-tertiary font-mono">#{ev.event_id}</span>
+                        <span className="flex-1 text-text-secondary truncate">{ev.message}</span>
                       </div>
                     ))}
                     {group.events.length > 5 && (
-                      <div className="text-center text-[10px] text-white/20 py-1">+{group.events.length - 5} more</div>
+                      <div className="text-center text-[10px] text-text-tertiary py-1">+{group.events.length - 5} more</div>
                     )}
                   </div>
                 </div>

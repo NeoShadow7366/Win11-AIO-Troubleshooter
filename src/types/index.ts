@@ -119,6 +119,20 @@ export interface UserSession {
   cpu_total: number;
   memory_mb: number;
   process_count: number;
+  is_admin: boolean;
+  account_type: string;
+}
+
+export interface LocalUserAccount {
+  name: string;
+  full_name: string;
+  description: string;
+  enabled: boolean;
+  is_admin: boolean;
+  last_logon: string;
+  password_last_set: string;
+  password_expires: boolean;
+  account_source: string;
 }
 
 // ─── Services ───
@@ -246,6 +260,9 @@ export interface DriverInfo {
   inf_name: string;
   is_signed: boolean;
   has_problem: boolean;
+  problem_code: number | null;
+  problem_description: string | null;
+  pnp_problem_code: number | null;
 }
 
 // ─── Task Scheduler ───
@@ -284,6 +301,32 @@ export interface DiskSpaceEntry {
   size_bytes: number;
   is_directory: boolean;
   children: DiskSpaceEntry[] | null;
+}
+
+export interface LargeFileEntry {
+  name: string;
+  path: string;
+  size_bytes: number;
+  last_modified: string;
+  extension: string;
+}
+
+export interface FileTypeCategoryBreakdown {
+  category: string;
+  total_size_bytes: number;
+  file_count: number;
+}
+
+export interface DiskHealthInfo {
+  temperature: number | null;
+  power_on_hours: number | null;
+  read_errors_total: number | null;
+  write_errors_total: number | null;
+  wear: number | null;
+  device_id: string;
+  model: string;
+  media_type: string;
+  status: string;
 }
 
 // ─── Firewall ───

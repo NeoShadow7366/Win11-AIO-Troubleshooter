@@ -84,18 +84,99 @@ pub async fn get_app_insights(
 
         // --- Find matching event log entries ---
         let sanitized = name_clone.replace('\'', "''").replace('*', "");
+
+        // Extract exe name from path for additional matching (e.g. "chrome.exe" from the full path)
+        let exe_name = exe_path
+            .as_ref()
+            .and_then(|p| {
+                std::path::Path::new(p)
+                    .file_name()
+                    .map(|f| f.to_string_lossy().to_string())
+            })
+            .unwrap_or_default()
+            .replace('\'', "''")
+            .replace('*', "");
+
+        // Build fuzzy search terms: the full name, individual words (3+ chars), and exe name
+        let mut search_terms: Vec<String> = vec![sanitized.clone()];
+        for word in sanitized.split_whitespace() {
+            let w = word.trim().to_string();
+            if w.len() >= 3 && w.to_lowercase() != sanitized.to_lowercase() {
+                search_terms.push(w);
+            }
+        }
+        if !exe_name.is_empty() {
+            search_terms.push(exe_name.clone());
+            // Also add exe name without extension (e.g. "chrome" from "chrome.exe")
+            if let Some(stem) = std::path::Path::new(&exe_name).file_stem() {
+                let stem_str = stem.to_string_lossy().to_string();
+                if stem_str.len() >= 3
+                    && !search_terms
+                        .iter()
+                        .any(|s| s.to_lowercase() == stem_str.to_lowercase())
+                {
+                    search_terms.push(stem_str);
+                }
+            }
+        }
+
+        // Build PowerShell Where-Object condition that matches ANY search term
+        let where_conditions: Vec<String> = search_terms
+            .iter()
+            .flat_map(|term| {
+                vec![
+                    format!("$_.ProviderName -like '*{}*'", term),
+                    format!("$_.Message -like '*{}*'", term),
+                ]
+            })
+            .collect();
+        let where_clause = where_conditions.join(" -or ");
+
+        // Query both Application and System logs; first try Error+Warning, then fallback to Info
         let script = format!(
             r#"
-            try {{
-                $events = Get-WinEvent -FilterHashtable @{{LogName='Application'; Level=2,3}} -MaxEvents 200 -ErrorAction Stop |
-                    Where-Object {{ $_.ProviderName -like '*{search}*' -or $_.Message -like '*{search}*' }} |
-                    Select-Object -First 30
-                $events | ForEach-Object {{
+            function Search-EventLog {{
+                param([string[]]$LogNames, [int[]]$Levels, [int]$MaxScan, [int]$MaxResults)
+                $results = @()
+                foreach ($log in $LogNames) {{
+                    try {{
+                        $events = Get-WinEvent -FilterHashtable @{{LogName=$log; Level=$Levels}} -MaxEvents $MaxScan -ErrorAction Stop |
+                            Where-Object {{ {where_clause} }} |
+                            Select-Object -First $MaxResults
+                        $results += $events
+                    }} catch {{
+                        if ($_.Exception.Message -notlike '*No events were found*') {{
+                            # silently skip log access errors
+                        }}
+                    }}
+                }}
+                return $results
+            }}
+
+            $logs = @('Application','System')
+
+            # First pass: Error (2) + Warning (3)
+            $collected = @(Search-EventLog -LogNames $logs -Levels @(2,3) -MaxScan 500 -MaxResults 30)
+
+            # Fallback: if fewer than 5 results, also pull Informational (4) to fill up to 30
+            if ($collected.Count -lt 5) {{
+                $need = 30 - $collected.Count
+                $infoEvents = @(Search-EventLog -LogNames $logs -Levels @(4) -MaxScan 500 -MaxResults $need)
+                $collected = $collected + $infoEvents
+            }}
+
+            $collected = $collected | Select-Object -First 30
+
+            if ($collected.Count -eq 0) {{
+                Write-Output '[]'
+            }} else {{
+                $collected | ForEach-Object {{
                     [PSCustomObject]@{{
                         TimeCreated = $_.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss')
                         Level = switch ($_.Level) {{
                             2 {{ 'Error' }}
                             3 {{ 'Warning' }}
+                            4 {{ 'Info' }}
                             default {{ 'Info' }}
                         }}
                         Source = $_.ProviderName
@@ -103,15 +184,9 @@ pub async fn get_app_insights(
                         EventId = $_.Id
                     }}
                 }} | ConvertTo-Json -Depth 3
-            }} catch {{
-                if ($_.Exception.Message -like '*No events were found*') {{
-                    Write-Output '[]'
-                }} else {{
-                    throw $_
-                }}
             }}
             "#,
-            search = sanitized,
+            where_clause = where_clause,
         );
 
         let event_logs: Vec<EventLogEntry> = match run_powershell(&script) {

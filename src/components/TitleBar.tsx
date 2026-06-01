@@ -29,7 +29,7 @@ export default function TitleBar() {
       id="titlebar"
       data-tauri-drag-region
       className="flex items-center justify-between h-[36px] min-h-[36px] select-none
-                 bg-black/50 backdrop-blur-xl border-b border-white/[0.06] z-50"
+                 bg-black/50 backdrop-blur-xl border-b border-border z-50"
     >
       {/* Left: Branding */}
       <div data-tauri-drag-region className="flex items-center gap-2.5 pl-3.5">
@@ -39,7 +39,7 @@ export default function TitleBar() {
         </div>
         <span
           data-tauri-drag-region
-          className="text-[12.5px] font-semibold tracking-[0.02em] text-white/90"
+          className="text-[12.5px] font-semibold tracking-[0.02em] text-text-primary"
         >
           AIO Troubleshooter
         </span>
@@ -51,7 +51,7 @@ export default function TitleBar() {
           id="titlebar-minimize"
           onClick={() => appWindow.minimize()}
           className="inline-flex items-center justify-center w-[46px] h-full
-                     text-white/60 hover:bg-white/[0.06] hover:text-white/90
+                     text-text-secondary hover:bg-surface-hover hover:text-text-primary
                      transition-colors duration-150"
           aria-label="Minimize"
         >
@@ -62,7 +62,7 @@ export default function TitleBar() {
           id="titlebar-maximize"
           onClick={() => appWindow.toggleMaximize()}
           className="inline-flex items-center justify-center w-[46px] h-full
-                     text-white/60 hover:bg-white/[0.06] hover:text-white/90
+                     text-text-secondary hover:bg-surface-hover hover:text-text-primary
                      transition-colors duration-150"
           aria-label={isMaximized ? "Restore" : "Maximize"}
         >
@@ -77,7 +77,7 @@ export default function TitleBar() {
           id="titlebar-close"
           onClick={() => appWindow.close()}
           className="inline-flex items-center justify-center w-[46px] h-full
-                     text-white/60 hover:bg-[#c42b1c] hover:text-white
+                     text-text-secondary hover:bg-[#c42b1c] hover:text-white
                      transition-colors duration-150"
           aria-label="Close"
         >

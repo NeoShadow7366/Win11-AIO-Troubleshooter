@@ -66,3 +66,31 @@ pub async fn open_path_in_explorer(path: String) -> Result<(), String> {
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
+
+/// Open the user's Downloads folder in Windows Explorer.
+#[tauri::command]
+pub async fn open_downloads_folder() -> Result<(), String> {
+    tokio::task::spawn_blocking(|| {
+        let user_profile = std::env::var("USERPROFILE")
+            .map_err(|_| "Could not determine user profile directory".to_string())?;
+        let downloads = std::path::PathBuf::from(user_profile).join("Downloads");
+
+        let sanitized = downloads.to_string_lossy().replace('\'', "''");
+        let script = format!(r#"explorer.exe '{}'"#, sanitized);
+        run_powershell(&script)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Open the Windows Services management console (services.msc).
+#[tauri::command]
+pub async fn open_services_msc() -> Result<(), String> {
+    tokio::task::spawn_blocking(|| {
+        run_powershell("Start-Process 'services.msc'")?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}

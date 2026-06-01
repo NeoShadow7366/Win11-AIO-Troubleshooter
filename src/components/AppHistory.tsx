@@ -116,7 +116,7 @@ export default function AppHistory() {
             <div className={`${stat.color}/50`}>{stat.icon}</div>
             <div>
               <div className={`text-[15px] font-bold tabular-nums ${stat.color}`}>{stat.value}</div>
-              <div className="text-[10px] text-white/30 uppercase tracking-wider">{stat.label}</div>
+              <div className="text-[10px] text-text-tertiary uppercase tracking-wider">{stat.label}</div>
             </div>
           </div>
         ))}
@@ -125,7 +125,7 @@ export default function AppHistory() {
       {/* Toolbar */}
       <div className="flex items-center gap-3">
         <div className="relative flex-1 max-w-[300px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/25 pointer-events-none" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-tertiary pointer-events-none" />
           <input
             type="text"
             placeholder="Filter apps..."
@@ -135,7 +135,7 @@ export default function AppHistory() {
           />
         </div>
 
-        <span className="text-[12px] text-white/40 font-mono tabular-nums ml-auto">
+        <span className="text-[12px] text-text-tertiary font-mono tabular-nums ml-auto">
           {filtered.length} app{filtered.length !== 1 ? "s" : ""}
         </span>
 
@@ -143,8 +143,8 @@ export default function AppHistory() {
           onClick={fetchData}
           disabled={loading}
           className="flex items-center justify-center w-9 h-9 rounded-lg
-                     bg-white/[0.04] border border-white/10 text-white/50
-                     hover:bg-white/[0.07] hover:text-white/80 transition-all duration-200"
+                     bg-surface border border-border text-text-secondary
+                     hover:bg-surface-hover hover:text-text-primary transition-all duration-200"
           title="Refresh"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -154,14 +154,14 @@ export default function AppHistory() {
       {/* Table */}
       <div className="glass-panel flex flex-col flex-1 overflow-hidden">
         {/* Header */}
-        <div className="flex items-center px-4 h-10 border-b border-white/[0.06] bg-white/[0.02] shrink-0">
+        <div className="flex items-center px-4 h-10 border-b border-border bg-surface shrink-0">
           {columns.map((col) => (
             <button
               key={col.key}
               onClick={() => handleSort(col.key)}
               className={`flex items-center gap-1.5 ${col.width} ${col.align || ""}
-                         text-[11px] font-semibold text-white/40 uppercase tracking-wider
-                         hover:text-white/70 transition-colors select-none`}
+                         text-[11px] font-semibold text-text-tertiary uppercase tracking-wider
+                         hover:text-text-primary transition-colors select-none`}
             >
               {col.label}
               <SortIcon col={col.key} />
@@ -183,7 +183,7 @@ export default function AppHistory() {
               ))}
             </div>
           ) : filtered.length === 0 ? (
-            <div className="flex items-center justify-center h-32 text-white/30 text-[13px]">
+            <div className="flex items-center justify-center h-32 text-text-tertiary text-[13px]">
               No apps found
             </div>
           ) : (
@@ -191,30 +191,30 @@ export default function AppHistory() {
               <div
                 key={entry.name}
                 className={`flex items-center px-4 h-[38px] text-[13px] transition-colors duration-100
-                           border-b border-white/[0.03]
-                           ${idx % 2 === 0 ? "bg-white/[0.01]" : "bg-transparent"}
-                           hover:bg-white/[0.04]`}
+                           border-b border-border
+                           ${idx % 2 === 0 ? "bg-surface" : "bg-transparent"}
+                           hover:bg-surface-hover`}
               >
                 {columns.map((col) => (
                   <span key={col.key} className={`${col.width} ${col.align || ""} truncate`}>
                     {col.key === "name" ? (
-                      <span className="text-white/70 font-medium">{entry.name}</span>
+                      <span className="text-text-primary font-medium">{entry.name}</span>
                     ) : col.key === "instance_count" ? (
-                      <span className="font-mono text-[12px] tabular-nums text-white/40">
+                      <span className="font-mono text-[12px] tabular-nums text-text-tertiary">
                         {entry.instance_count}
                       </span>
                     ) : col.key === "cpu_time_secs" ? (
                       <span className={`font-mono text-[12px] tabular-nums ${
-                        entry.cpu_time_secs > 50 ? "text-danger" : entry.cpu_time_secs > 10 ? "text-warning" : "text-white/50"
+                        entry.cpu_time_secs > 50 ? "text-danger" : entry.cpu_time_secs > 10 ? "text-warning" : "text-text-secondary"
                       }`}>
                         {entry.cpu_time_secs.toFixed(1)}
                       </span>
                     ) : col.key === "memory_current_mb" ? (
-                      <span className="font-mono text-[12px] tabular-nums text-white/50">
+                      <span className="font-mono text-[12px] tabular-nums text-text-secondary">
                         {entry.memory_current_mb.toFixed(0)} MB
                       </span>
                     ) : col.key === "memory_peak_mb" ? (
-                      <span className="font-mono text-[12px] tabular-nums text-white/30">
+                      <span className="font-mono text-[12px] tabular-nums text-text-tertiary">
                         {entry.memory_peak_mb.toFixed(0)} MB
                       </span>
                     ) : col.key === "disk_read_bytes" ? (

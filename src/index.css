@@ -156,6 +156,14 @@ body {
   border-radius: 12px;
 }
 
+.info-panel-opaque {
+  background: rgba(12, 12, 24, 0.97);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+}
+
 .glass-input {
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -237,25 +245,25 @@ table td, table th,
 
 /* Custom resize handle */
 .terminal-resize-handle {
-  height: 6px;
+  height: 12px;
   cursor: ns-resize;
   display: flex;
   align-items: center;
   justify-content: center;
   background: transparent;
   transition: background 0.15s ease;
-  border-top: 1px solid rgba(255, 255, 255, 0.04);
   flex-shrink: 0;
+  margin: 0 0 4px 0;
+  border-radius: 4px;
 }
 
 .terminal-resize-handle:hover {
-  background: rgba(96, 205, 255, 0.08);
-  border-top-color: rgba(96, 205, 255, 0.2);
+  background: rgba(96, 205, 255, 0.06);
 }
 
 .terminal-resize-handle::after {
   content: '';
-  width: 32px;
+  width: 40px;
   height: 3px;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.1);
@@ -263,7 +271,7 @@ table td, table th,
 }
 
 .terminal-resize-handle:hover::after {
-  background: rgba(96, 205, 255, 0.3);
+  background: rgba(96, 205, 255, 0.35);
 }
 
 /* ─── Responsive ─── */
@@ -287,6 +295,12 @@ table td, table th,
   background: rgba(255, 255, 255, 0.8);
   border-color: rgba(0, 0, 0, 0.1);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="light"] .info-panel-opaque {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: rgba(0, 0, 0, 0.1);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
 }
 
 [data-theme="light"] .glass-input {
@@ -326,8 +340,8 @@ table td, table th,
 [data-theme="light"] .terminal-output .stderr { color: #dc2626; }
 [data-theme="light"] .terminal-output .info   { color: rgba(0,0,0,0.5); }
 
-[data-theme="light"] .terminal-resize-handle {
-  border-top-color: rgba(0, 0, 0, 0.06);
+[data-theme="light"] .terminal-resize-handle:hover {
+  background: rgba(2, 132, 199, 0.06);
 }
 
 [data-theme="light"] .terminal-resize-handle::after {

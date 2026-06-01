@@ -156,7 +156,7 @@ export default function AppInsights() {
     const lower = lvl.toLowerCase();
     if (lower.includes("error") || lower.includes("critical")) return "bg-danger/15 text-danger";
     if (lower.includes("warning")) return "bg-warning/15 text-warning";
-    return "bg-white/10 text-white/50";
+    return "bg-border text-text-secondary";
   };
 
   return (
@@ -164,7 +164,7 @@ export default function AppInsights() {
       {/* Toolbar */}
       <div className="flex items-center gap-3">
         <div className="relative flex-1 max-w-lg">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-tertiary" />
           <input
             id="app-insights-search"
             type="text"
@@ -174,14 +174,14 @@ export default function AppInsights() {
             className="glass-input w-full h-10 pl-9 pr-3 text-[13px]"
           />
         </div>
-        <span className="text-[12px] text-white/30 font-mono">
+        <span className="text-[12px] text-text-tertiary font-mono">
           {filtered.length} apps
         </span>
         <button
           onClick={fetchProcesses}
           className="flex items-center justify-center w-9 h-9 rounded-lg
-                     bg-white/[0.04] border border-white/10 text-white/50
-                     hover:bg-white/[0.07] hover:text-white/80 transition-all duration-200"
+                     bg-surface border border-border text-text-secondary
+                     hover:bg-surface-hover hover:text-text-primary transition-all duration-200"
           title="Refresh"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -201,7 +201,7 @@ export default function AppInsights() {
             {/* Favorites Section */}
             {favGroups.length > 0 && (
               <section>
-                <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1 flex items-center gap-2">
+                <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1 flex items-center gap-2">
                   <Star className="w-3.5 h-3.5 text-warning fill-warning" />
                   Favorited Apps
                 </h2>
@@ -222,11 +222,11 @@ export default function AppInsights() {
 
             {/* All Apps */}
             <section>
-              <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1">
+              <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
                 All Applications ({filtered.length})
               </h2>
               {filtered.length === 0 ? (
-                <div className="flex flex-col items-center justify-center gap-3 py-12 text-white/25">
+                <div className="flex flex-col items-center justify-center gap-3 py-12 text-text-tertiary">
                   <Inbox className="w-8 h-8" />
                   <span className="text-[13px]">No matching applications</span>
                 </div>
@@ -251,15 +251,15 @@ export default function AppInsights() {
           {selectedApp && (
             <div className="w-[400px] min-w-[400px] glass-panel-strong flex flex-col overflow-hidden animate-slide-in">
               {/* Header */}
-              <div className="flex items-center justify-between px-4 h-11 border-b border-white/[0.06] shrink-0">
+              <div className="flex items-center justify-between px-4 h-11 border-b border-border shrink-0">
                 <div className="flex items-center gap-2">
                   <Info className="w-4 h-4 text-accent" />
-                  <span className="text-[13px] font-semibold text-white/90">App Details</span>
+                  <span className="text-[13px] font-semibold text-text-primary">App Details</span>
                 </div>
                 <button
                   onClick={() => { setSelectedApp(null); setInsightData(null); }}
                   className="flex items-center justify-center w-7 h-7 rounded-md
-                             text-white/30 hover:text-white/70 hover:bg-white/[0.06]
+                             text-text-tertiary hover:text-text-primary hover:bg-surface-hover
                              transition-all duration-200"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -270,7 +270,7 @@ export default function AppInsights() {
               <div className="flex-1 overflow-y-auto p-4">
                 {/* App Identity */}
                 <div className="mb-4">
-                  <h3 className="text-[15px] font-semibold text-white/90 mb-1">{selectedApp}</h3>
+                  <h3 className="text-[15px] font-semibold text-text-primary mb-1">{selectedApp}</h3>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => handleWhatIsThis(selectedApp)}
@@ -287,7 +287,7 @@ export default function AppInsights() {
                                  transition-all duration-200 border
                                  ${isFavorite(selectedApp)
                                    ? "bg-warning/10 text-warning border-warning/20"
-                                   : "bg-white/[0.04] text-white/50 border-white/10 hover:text-warning"
+                                   : "bg-surface text-text-secondary border-border hover:text-warning"
                                  }`}
                     >
                       <Star className={`w-3 h-3 ${isFavorite(selectedApp) ? "fill-warning" : ""}`} />
@@ -296,8 +296,8 @@ export default function AppInsights() {
                     <button
                       onClick={() => navigate("processes")}
                       className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
-                                 bg-white/[0.04] text-white/50 border border-white/10
-                                 hover:bg-white/[0.08] hover:text-white/80 transition-all duration-200"
+                                 bg-surface text-text-secondary border border-border
+                                 hover:bg-surface-hover hover:text-text-primary transition-all duration-200"
                     >
                       <Cpu className="w-3 h-3" />
                       View in Processes
@@ -320,48 +320,48 @@ export default function AppInsights() {
                           <button
                             onClick={() => openPath(insightData.exe_path!)}
                             className="flex items-center gap-2 group/p text-left px-2.5 py-2 rounded-lg
-                                       bg-white/[0.02] hover:bg-white/[0.05] border border-white/[0.05] transition-all"
+                                       bg-surface hover:bg-surface-hover border border-border transition-all"
                           >
                             <FolderOpen className="w-3.5 h-3.5 text-accent/60 shrink-0 group-hover/p:text-accent" />
                             <div className="flex flex-col min-w-0 flex-1">
-                              <span className="text-[9px] text-white/25 uppercase font-semibold">Exe Path</span>
-                              <span className="text-[11px] text-white/60 font-mono truncate group-hover/p:text-white/80">
+                              <span className="text-[9px] text-text-tertiary uppercase font-semibold">Exe Path</span>
+                              <span className="text-[11px] text-text-secondary font-mono truncate group-hover/p:text-text-primary">
                                 {insightData.exe_path}
                               </span>
                             </div>
-                            <ExternalLink className="w-3 h-3 text-white/0 group-hover/p:text-white/30 shrink-0" />
+                            <ExternalLink className="w-3 h-3 text-transparent group-hover/p:text-text-tertiary shrink-0" />
                           </button>
                         )}
                         {insightData.install_directory && (
                           <button
                             onClick={() => openPath(insightData.install_directory!)}
                             className="flex items-center gap-2 group/p text-left px-2.5 py-2 rounded-lg
-                                       bg-white/[0.02] hover:bg-white/[0.05] border border-white/[0.05] transition-all"
+                                       bg-surface hover:bg-surface-hover border border-border transition-all"
                           >
                             <FolderOpen className="w-3.5 h-3.5 text-success/60 shrink-0 group-hover/p:text-success" />
                             <div className="flex flex-col min-w-0 flex-1">
-                              <span className="text-[9px] text-white/25 uppercase font-semibold">Install Dir</span>
-                              <span className="text-[11px] text-white/60 font-mono truncate group-hover/p:text-white/80">
+                              <span className="text-[9px] text-text-tertiary uppercase font-semibold">Install Dir</span>
+                              <span className="text-[11px] text-text-secondary font-mono truncate group-hover/p:text-text-primary">
                                 {insightData.install_directory}
                               </span>
                             </div>
-                            <ExternalLink className="w-3 h-3 text-white/0 group-hover/p:text-white/30 shrink-0" />
+                            <ExternalLink className="w-3 h-3 text-transparent group-hover/p:text-text-tertiary shrink-0" />
                           </button>
                         )}
                         {insightData.appdata_directory && (
                           <button
                             onClick={() => openPath(insightData.appdata_directory!)}
                             className="flex items-center gap-2 group/p text-left px-2.5 py-2 rounded-lg
-                                       bg-white/[0.02] hover:bg-white/[0.05] border border-white/[0.05] transition-all"
+                                       bg-surface hover:bg-surface-hover border border-border transition-all"
                           >
                             <FolderOpen className="w-3.5 h-3.5 text-warning/60 shrink-0 group-hover/p:text-warning" />
                             <div className="flex flex-col min-w-0 flex-1">
-                              <span className="text-[9px] text-white/25 uppercase font-semibold">AppData</span>
-                              <span className="text-[11px] text-white/60 font-mono truncate group-hover/p:text-white/80">
+                              <span className="text-[9px] text-text-tertiary uppercase font-semibold">AppData</span>
+                              <span className="text-[11px] text-text-secondary font-mono truncate group-hover/p:text-text-primary">
                                 {insightData.appdata_directory}
                               </span>
                             </div>
-                            <ExternalLink className="w-3 h-3 text-white/0 group-hover/p:text-white/30 shrink-0" />
+                            <ExternalLink className="w-3 h-3 text-transparent group-hover/p:text-text-tertiary shrink-0" />
                           </button>
                         )}
                       </div>
@@ -369,20 +369,20 @@ export default function AppInsights() {
 
                     {/* Processes */}
                     <div>
-                      <h4 className="text-[11px] font-semibold text-white/30 uppercase tracking-wider mb-2 flex items-center gap-2">
+                      <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2 flex items-center gap-2">
                         <Cpu className="w-3.5 h-3.5" />
                         Matching Processes ({insightData.processes.length})
                       </h4>
                       {insightData.processes.length > 0 ? (
                         <div className="flex flex-col gap-1">
                           {insightData.processes.map((p) => (
-                            <div key={p.pid} className="flex items-center justify-between px-3 py-2 rounded-lg bg-white/[0.02] border border-white/[0.04]">
+                            <div key={p.pid} className="flex items-center justify-between px-3 py-2 rounded-lg bg-surface border border-border">
                               <div className="flex items-center gap-2 min-w-0">
-                                <Hash className="w-3 h-3 text-white/20 shrink-0" />
-                                <span className="text-[12px] text-white/50 font-mono">{p.pid}</span>
-                                <span className="text-[12px] text-white/75 truncate">{p.name}</span>
+                                <Hash className="w-3 h-3 text-text-tertiary shrink-0" />
+                                <span className="text-[12px] text-text-secondary font-mono">{p.pid}</span>
+                                <span className="text-[12px] text-text-primary truncate">{p.name}</span>
                               </div>
-                              <div className="flex items-center gap-3 text-[11px] font-mono text-white/40 shrink-0">
+                              <div className="flex items-center gap-3 text-[11px] font-mono text-text-tertiary shrink-0">
                                 <span>{p.cpu_usage.toFixed(1)}%</span>
                                 <span>{p.memory_mb.toFixed(1)} MB</span>
                               </div>
@@ -390,7 +390,7 @@ export default function AppInsights() {
                           ))}
                         </div>
                       ) : (
-                        <div className="flex items-center justify-center py-4 text-white/25 text-[12px]">
+                        <div className="flex items-center justify-center py-4 text-text-tertiary text-[12px]">
                           No running processes
                         </div>
                       )}
@@ -398,26 +398,26 @@ export default function AppInsights() {
 
                     {/* Event Logs */}
                     <div>
-                      <h4 className="text-[11px] font-semibold text-white/30 uppercase tracking-wider mb-2 flex items-center gap-2">
+                      <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2 flex items-center gap-2">
                         <FileText className="w-3.5 h-3.5" />
                         Related Events ({insightData.event_logs.length})
                       </h4>
                       {insightData.event_logs.length > 0 ? (
                         <div className="flex flex-col gap-1">
                           {insightData.event_logs.map((log, i) => (
-                            <div key={i} className="flex flex-col gap-1 px-3 py-2 rounded-lg bg-white/[0.02] border border-white/[0.04]">
+                            <div key={i} className="flex flex-col gap-1 px-3 py-2 rounded-lg bg-surface border border-border">
                               <div className="flex items-center gap-2">
                                 <span className={`inline-flex items-center h-4 px-1.5 rounded text-[9px] font-bold ${levelBadge(log.level)}`}>
                                   {log.level}
                                 </span>
-                                <span className="text-[11px] text-white/35 font-mono">{log.time_created}</span>
+                                <span className="text-[11px] text-text-tertiary font-mono">{log.time_created}</span>
                               </div>
-                              <p className="text-[11px] text-white/60 leading-relaxed line-clamp-2">{log.message}</p>
+                              <p className="text-[11px] text-text-secondary leading-relaxed line-clamp-2">{log.message}</p>
                             </div>
                           ))}
                         </div>
                       ) : (
-                        <div className="flex items-center justify-center py-4 text-white/25 text-[12px]">
+                        <div className="flex items-center justify-center py-4 text-text-tertiary text-[12px]">
                           No related events
                         </div>
                       )}
@@ -451,12 +451,12 @@ function AppCard({
     <div
       onClick={onSelect}
       className={`glass-panel p-3.5 cursor-pointer transition-all duration-300 group
-                 ${isSelected ? "border-accent/30 bg-accent/[0.04]" : "hover:bg-white/[0.05]"}`}
+                 ${isSelected ? "border-accent/30 bg-accent/[0.04]" : "hover:bg-surface-hover"}`}
     >
       <div className="flex items-start justify-between mb-2">
         <div className="flex flex-col min-w-0 flex-1">
-          <span className="text-[13px] font-semibold text-white/85 truncate">{group.name}</span>
-          <span className="text-[11px] text-white/35">
+          <span className="text-[13px] font-semibold text-text-primary truncate">{group.name}</span>
+          <span className="text-[11px] text-text-tertiary">
             {group.count} process{group.count !== 1 ? "es" : ""}
           </span>
         </div>
@@ -465,18 +465,18 @@ function AppCard({
             onClick={(e) => { e.stopPropagation(); onToggleFav(); }}
             className={`flex items-center justify-center w-6 h-6 rounded
                        transition-all duration-200
-                       ${isFav ? "text-warning" : "text-white/15 hover:text-warning/60"}`}
+                       ${isFav ? "text-warning" : "text-text-tertiary hover:text-warning/60"}`}
           >
             <Star className={`w-3.5 h-3.5 ${isFav ? "fill-warning" : ""}`} />
           </button>
-          <ChevronRight className="w-3.5 h-3.5 text-white/15" />
+          <ChevronRight className="w-3.5 h-3.5 text-text-tertiary" />
         </div>
       </div>
       <div className="flex items-center gap-3">
-        <span className="text-[11px] text-white/40 font-mono tabular-nums">
+        <span className="text-[11px] text-text-tertiary font-mono tabular-nums">
           {group.totalMemory.toFixed(0)} MB
         </span>
-        <span className="text-[11px] text-white/30 font-mono tabular-nums">
+        <span className="text-[11px] text-text-tertiary font-mono tabular-nums">
           {group.totalCpu.toFixed(1)}% CPU
         </span>
       </div>

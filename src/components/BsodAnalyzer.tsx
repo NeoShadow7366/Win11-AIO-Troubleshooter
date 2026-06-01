@@ -123,15 +123,15 @@ export default function BsodAnalyzer() {
     <div className="flex flex-col gap-5 h-full animate-fade-in">
       {/* Toolbar */}
       <div className="flex items-center justify-between">
-        <span className="text-[12px] text-white/30">
+        <span className="text-[12px] text-text-tertiary">
           {loading ? "Loading..." : `${dumps.length} dump file${dumps.length !== 1 ? "s" : ""}, ${bsods.length} BSOD record${bsods.length !== 1 ? "s" : ""}`}
         </span>
         <button
           id="bsod-refresh"
           onClick={fetchData}
           className="flex items-center justify-center w-9 h-9 rounded-lg
-                     bg-white/[0.04] border border-white/10 text-white/50
-                     hover:bg-white/[0.07] hover:text-white/80 transition-all duration-200"
+                     bg-surface border border-border text-text-secondary
+                     hover:bg-surface-hover hover:text-text-primary transition-all duration-200"
           title="Refresh"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -152,7 +152,7 @@ export default function BsodAnalyzer() {
 
         return (
           <div className="glass-panel p-4">
-            <h3 className="text-[11px] font-semibold text-white/30 uppercase tracking-wider mb-3">
+            <h3 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-3">
               Crash Frequency
             </h3>
             <div className="flex items-end gap-1 h-16">
@@ -161,7 +161,7 @@ export default function BsodAnalyzer() {
                 const color = count >= 3 ? "#ff4757" : count >= 2 ? "#ffa502" : "#60CDFF";
                 return (
                   <div key={month} className="flex-1 flex flex-col items-center gap-1 group" title={`${month}: ${count} crash${count !== 1 ? "es" : ""}`}>
-                    <span className="text-[9px] text-white/0 group-hover:text-white/50 transition-colors tabular-nums">
+                    <span className="text-[9px] text-white/0 group-hover:text-text-secondary transition-colors tabular-nums">
                       {count}
                     </span>
                     <div className="w-full flex flex-col justify-end" style={{ height: "40px" }}>
@@ -174,7 +174,7 @@ export default function BsodAnalyzer() {
                         }}
                       />
                     </div>
-                    <span className="text-[8px] text-white/25 tabular-nums">
+                    <span className="text-[8px] text-text-tertiary tabular-nums">
                       {month.slice(5)}
                     </span>
                   </div>
@@ -202,10 +202,10 @@ export default function BsodAnalyzer() {
                 <Shield className="w-8 h-8 text-warning" />
               </div>
               <div>
-                <h3 className="text-[15px] font-semibold text-white/80 mb-1">
+                <h3 className="text-[15px] font-semibold text-text-primary mb-1">
                   Administrator Required
                 </h3>
-                <p className="text-[13px] text-white/35 max-w-md leading-relaxed">
+                <p className="text-[13px] text-text-tertiary max-w-md leading-relaxed">
                   BSOD crash dumps and event logs require administrator privileges
                   to access. Relaunch the app as admin to view crash history.
                 </p>
@@ -226,10 +226,10 @@ export default function BsodAnalyzer() {
                 <CheckCircle2 className="w-8 h-8 text-success" />
               </div>
               <div>
-                <h3 className="text-[15px] font-semibold text-white/80 mb-1">
+                <h3 className="text-[15px] font-semibold text-text-primary mb-1">
                   No BSOD Records Found
                 </h3>
-                <p className="text-[13px] text-white/35 max-w-md leading-relaxed">
+                <p className="text-[13px] text-text-tertiary max-w-md leading-relaxed">
                   Your system appears stable! No blue screen crash dumps or
                   BSOD history entries were detected. Keep up the good work! 🎉
                 </p>
@@ -246,7 +246,7 @@ export default function BsodAnalyzer() {
             {/* Minidump Files */}
             {dumps.length > 0 && (
               <section>
-                <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1 flex items-center gap-2">
+                <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1 flex items-center gap-2">
                   <FileArchive className="w-3.5 h-3.5" />
                   Minidump Files
                 </h2>
@@ -256,25 +256,25 @@ export default function BsodAnalyzer() {
                       key={dump.filename}
                       onClick={() => handleSelectDump(dump)}
                       className={`flex items-center px-4 h-[42px] text-[13px] cursor-pointer
-                                 border-b border-white/[0.03] transition-all duration-200
+                                 border-b border-border transition-all duration-200
                                  ${selectedDump?.filename === dump.filename
                                    ? "bg-accent/[0.08] border-l-2 border-l-accent"
                                    : idx % 2 === 0
-                                     ? "bg-transparent hover:bg-white/[0.04]"
-                                     : "bg-white/[0.015] hover:bg-white/[0.04]"
+                                     ? "bg-transparent hover:bg-surface"
+                                     : "bg-surface/50 hover:bg-surface"
                                  }`}
                     >
                       <FileArchive className="w-4 h-4 text-accent/50 shrink-0 mr-3" />
                       <div className="flex-1 min-w-0">
-                        <span className="text-white/75 font-mono text-[12px] truncate block">
+                        <span className="text-text-primary font-mono text-[12px] truncate block">
                           {dump.filename}
                         </span>
-                        <div className="flex items-center gap-3 text-[10px] text-white/35">
+                        <div className="flex items-center gap-3 text-[10px] text-text-tertiary">
                           <span className="font-mono tabular-nums">{dump.date_created}</span>
                           <span>{formatKB(dump.size_kb)}</span>
                         </div>
                       </div>
-                      <ChevronRight className="w-3.5 h-3.5 text-white/20 shrink-0" />
+                      <ChevronRight className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
                     </div>
                   ))}
                 </div>
@@ -284,7 +284,7 @@ export default function BsodAnalyzer() {
             {/* BSOD History */}
             {bsods.length > 0 && (
               <section>
-                <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1 flex items-center gap-2">
+                <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1 flex items-center gap-2">
                   <AlertOctagon className="w-3.5 h-3.5" />
                   BSOD History
                 </h2>
@@ -298,7 +298,7 @@ export default function BsodAnalyzer() {
                         className={`glass-panel p-4 cursor-pointer transition-all duration-300
                                    border-l-2 ${isSelected
                                      ? "border-l-accent bg-accent/[0.04]"
-                                     : "border-l-danger/40 hover:bg-white/[0.05]"}`}
+                                     : "border-l-danger/40 hover:bg-surface-hover"}`}
                       >
                         <div className="flex items-start justify-between mb-3">
                           <div className="flex items-center gap-3">
@@ -309,25 +309,25 @@ export default function BsodAnalyzer() {
                               <span className="text-[14px] font-bold font-mono text-danger/90 tracking-wider">
                                 {bsod.bugcheck_code}
                               </span>
-                              <p className="text-[12px] text-white/50 mt-0.5 line-clamp-2">
+                              <p className="text-[12px] text-text-secondary mt-0.5 line-clamp-2">
                                 {bsod.description}
                               </p>
                             </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0 ml-4">
-                            <span className="text-[11px] text-white/30 font-mono tabular-nums">
+                            <span className="text-[11px] text-text-tertiary font-mono tabular-nums">
                               {bsod.date}
                             </span>
-                            <ChevronRight className="w-3.5 h-3.5 text-white/20" />
+                            <ChevronRight className="w-3.5 h-3.5 text-text-tertiary" />
                           </div>
                         </div>
 
                         {bsod.parameters && (
-                          <div className="bg-white/[0.03] rounded-md px-2.5 py-1.5 mt-1">
-                            <span className="text-[9px] text-white/25 uppercase tracking-wider font-semibold">
+                          <div className="bg-surface rounded-md px-2.5 py-1.5 mt-1">
+                            <span className="text-[9px] text-text-tertiary uppercase tracking-wider font-semibold">
                               Parameters
                             </span>
-                            <p className="text-[11px] text-white/50 font-mono truncate mt-0.5">
+                            <p className="text-[11px] text-text-secondary font-mono truncate mt-0.5">
                               {bsod.parameters}
                             </p>
                           </div>
@@ -344,16 +344,16 @@ export default function BsodAnalyzer() {
           {selectedDump && (
             <div className="flex-1 glass-panel-strong flex flex-col overflow-hidden animate-slide-in min-w-0">
               {/* Panel Header */}
-              <div className="flex items-center justify-between px-4 h-11 border-b border-white/[0.06] shrink-0">
+              <div className="flex items-center justify-between px-4 h-11 border-b border-border shrink-0">
                 <div className="flex items-center gap-2">
                   <Info className="w-4 h-4 text-accent" />
-                  <span className="text-[13px] font-semibold text-white/90">Dump Analysis</span>
+                  <span className="text-[13px] font-semibold text-text-primary">Dump Analysis</span>
                 </div>
-                <span className="text-[11px] text-white/30 font-mono">{selectedDump.filename}</span>
+                <span className="text-[11px] text-text-tertiary font-mono">{selectedDump.filename}</span>
               </div>
 
               {/* Action Buttons */}
-              <div className="flex items-center gap-2 px-4 py-3 border-b border-white/[0.04] shrink-0">
+              <div className="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0">
                 <button
                   onClick={handleSearchWeb}
                   disabled={!analysis}
@@ -367,8 +367,8 @@ export default function BsodAnalyzer() {
                 <button
                   onClick={handleOpenFile}
                   className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
-                             bg-white/[0.04] text-white/60 hover:bg-white/[0.08] hover:text-white/80
-                             transition-all duration-200 border border-white/10"
+                             bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary
+                             transition-all duration-200 border border-border"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   Open File
@@ -376,8 +376,8 @@ export default function BsodAnalyzer() {
                 <button
                   onClick={handleOpenFolder}
                   className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
-                             bg-white/[0.04] text-white/60 hover:bg-white/[0.08] hover:text-white/80
-                             transition-all duration-200 border border-white/10"
+                             bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary
+                             transition-all duration-200 border border-border"
                 >
                   <FolderOpen className="w-3.5 h-3.5" />
                   Open Folder
@@ -389,7 +389,7 @@ export default function BsodAnalyzer() {
                 {analyzing ? (
                   <div className="flex flex-col items-center justify-center h-full gap-3">
                     <Loader2 className="w-8 h-8 text-accent animate-spin" />
-                    <span className="text-[13px] text-white/40">Analyzing dump file...</span>
+                    <span className="text-[13px] text-text-tertiary">Analyzing dump file...</span>
                   </div>
                 ) : analysis ? (
                   <div className="flex flex-col gap-5">
@@ -405,7 +405,7 @@ export default function BsodAnalyzer() {
                           </span>
                           <div className="flex items-center gap-2 mt-0.5">
                             {analysis.dump_type && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-white/40 font-medium">
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-hover text-text-tertiary font-medium">
                                 {analysis.dump_type}
                               </span>
                             )}
@@ -413,7 +413,7 @@ export default function BsodAnalyzer() {
                         </div>
                       </div>
                       {analysis.bug_check_description && (
-                        <p className="text-[12.5px] text-white/60 leading-relaxed line-clamp-4">
+                        <p className="text-[12.5px] text-text-secondary leading-relaxed line-clamp-4">
                           {analysis.bug_check_description}
                         </p>
                       )}
@@ -453,7 +453,7 @@ export default function BsodAnalyzer() {
                     {/* Bug Check Parameters */}
                     {analysis.parameters.length > 0 && (
                       <div>
-                        <h4 className="text-[11px] font-semibold text-white/30 uppercase tracking-wider mb-2 flex items-center gap-2">
+                        <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2 flex items-center gap-2">
                           <Hash className="w-3.5 h-3.5" />
                           Bug Check Parameters
                         </h4>
@@ -461,9 +461,9 @@ export default function BsodAnalyzer() {
                           {analysis.parameters.map((param, i) => (
                             <div
                               key={i}
-                              className="bg-white/[0.03] rounded-md px-3 py-2 border border-white/[0.05]"
+                              className="bg-surface rounded-md px-3 py-2 border border-border"
                             >
-                              <span className="text-[9px] text-white/25 uppercase font-semibold">
+                              <span className="text-[9px] text-text-tertiary uppercase font-semibold">
                                 Param {i + 1}
                               </span>
                               <p className="text-[12px] text-accent/70 font-mono mt-0.5">
@@ -477,25 +477,25 @@ export default function BsodAnalyzer() {
 
                     {/* File Info */}
                     <div>
-                      <h4 className="text-[11px] font-semibold text-white/30 uppercase tracking-wider mb-2">
+                      <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2">
                         File Information
                       </h4>
-                      <div className="bg-white/[0.03] rounded-lg px-3 py-2.5 border border-white/[0.05]">
+                      <div className="bg-surface rounded-lg px-3 py-2.5 border border-border">
                         <div className="flex items-center justify-between text-[12px]">
-                          <span className="text-white/40">Filename</span>
-                          <span className="text-white/70 font-mono">{selectedDump.filename}</span>
+                          <span className="text-text-tertiary">Filename</span>
+                          <span className="text-text-secondary font-mono">{selectedDump.filename}</span>
                         </div>
                         <div className="flex items-center justify-between text-[12px] mt-1.5">
-                          <span className="text-white/40">Date Created</span>
-                          <span className="text-white/70 font-mono">{selectedDump.date_created}</span>
+                          <span className="text-text-tertiary">Date Created</span>
+                          <span className="text-text-secondary font-mono">{selectedDump.date_created}</span>
                         </div>
                         <div className="flex items-center justify-between text-[12px] mt-1.5">
-                          <span className="text-white/40">Size</span>
-                          <span className="text-white/70 font-mono">{formatKB(selectedDump.size_kb)}</span>
+                          <span className="text-text-tertiary">Size</span>
+                          <span className="text-text-secondary font-mono">{formatKB(selectedDump.size_kb)}</span>
                         </div>
                         <div className="flex items-center justify-between text-[12px] mt-1.5">
-                          <span className="text-white/40">Path</span>
-                          <span className="text-white/60 font-mono text-[11px] truncate max-w-[300px]">
+                          <span className="text-text-tertiary">Path</span>
+                          <span className="text-text-secondary font-mono text-[11px] truncate max-w-[300px]">
                             {selectedDump.full_path}
                           </span>
                         </div>
@@ -503,7 +503,7 @@ export default function BsodAnalyzer() {
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-center justify-center h-full text-white/30 text-[13px]">
+                  <div className="flex items-center justify-center h-full text-text-tertiary text-[13px]">
                     Analysis unavailable
                   </div>
                 )}
@@ -515,15 +515,15 @@ export default function BsodAnalyzer() {
           {selectedBsod !== null && !selectedDump && bsods[selectedBsod] && (
             <div className="flex-1 glass-panel-strong flex flex-col overflow-hidden animate-slide-in min-w-0">
               {/* Panel Header */}
-              <div className="flex items-center justify-between px-4 h-11 border-b border-white/[0.06] shrink-0">
+              <div className="flex items-center justify-between px-4 h-11 border-b border-border shrink-0">
                 <div className="flex items-center gap-2">
                   <AlertOctagon className="w-4 h-4 text-danger" />
-                  <span className="text-[13px] font-semibold text-white/90">BSOD Details</span>
+                  <span className="text-[13px] font-semibold text-text-primary">BSOD Details</span>
                 </div>
                 <button
                   onClick={() => setSelectedBsod(null)}
                   className="flex items-center justify-center w-7 h-7 rounded-md
-                             text-white/30 hover:text-white/70 hover:bg-white/[0.06]
+                             text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
                              transition-all duration-200"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -531,7 +531,7 @@ export default function BsodAnalyzer() {
               </div>
 
               {/* Action Buttons */}
-              <div className="flex items-center gap-2 px-4 py-3 border-b border-white/[0.04] shrink-0">
+              <div className="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0">
                 <button
                   onClick={() => handleSearchBsodWeb(bsods[selectedBsod!])}
                   className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
@@ -557,7 +557,7 @@ export default function BsodAnalyzer() {
                       </span>
                     </div>
                     {bsods[selectedBsod!].description && (
-                      <p className="text-[12.5px] text-white/60 leading-relaxed">
+                      <p className="text-[12.5px] text-text-secondary leading-relaxed">
                         {bsods[selectedBsod!].description}
                       </p>
                     )}
@@ -581,11 +581,11 @@ export default function BsodAnalyzer() {
                   {/* Parameters */}
                   {bsods[selectedBsod!].parameters && (
                     <div>
-                      <h4 className="text-[11px] font-semibold text-white/30 uppercase tracking-wider mb-2 flex items-center gap-2">
+                      <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2 flex items-center gap-2">
                         <Hash className="w-3.5 h-3.5" />
                         Parameters
                       </h4>
-                      <div className="bg-white/[0.03] rounded-lg px-3 py-2.5 border border-white/[0.05]">
+                      <div className="bg-surface rounded-lg px-3 py-2.5 border border-border">
                         <p className="text-[12px] text-accent/70 font-mono break-all">
                           {bsods[selectedBsod!].parameters}
                         </p>
@@ -595,14 +595,14 @@ export default function BsodAnalyzer() {
 
                   {/* Troubleshooting Tips */}
                   <div>
-                    <h4 className="text-[11px] font-semibold text-white/30 uppercase tracking-wider mb-2">
+                    <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2">
                       Troubleshooting
                     </h4>
                     <div className="glass-panel p-3.5 flex flex-col gap-2">
-                      <p className="text-[12px] text-white/55 leading-relaxed">
+                      <p className="text-[12px] text-text-secondary leading-relaxed">
                         Click <strong className="text-accent/80">"Search Web for Fix"</strong> above to find community solutions and Microsoft documentation for this specific error.
                       </p>
-                      <p className="text-[12px] text-white/40 leading-relaxed">
+                      <p className="text-[12px] text-text-tertiary leading-relaxed">
                         Common causes include driver issues, hardware failures, overheating, or corrupted system files. Running SFC and DISM from Quick Tools can help resolve system file corruption.
                       </p>
                     </div>
@@ -631,12 +631,12 @@ function AnalysisField({
 }) {
   return (
     <div className="glass-panel p-3 flex flex-col gap-1">
-      <div className="flex items-center gap-1.5 text-white/35">
+      <div className="flex items-center gap-1.5 text-text-tertiary">
         {icon}
         <span className="text-[10px] font-semibold uppercase tracking-wider">{label}</span>
       </div>
       <span className={`text-[12.5px] font-mono break-all ${
-        highlight ? "text-danger/80" : "text-white/70"
+        highlight ? "text-danger/80" : "text-text-secondary"
       }`}>
         {value}
       </span>

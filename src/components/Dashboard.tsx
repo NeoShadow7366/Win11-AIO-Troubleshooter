@@ -68,13 +68,13 @@ function Sparkline({ data, color, max, label, unit, formatValue, onExpand }: {
 
   return (
     <div
-      className="glass-panel p-3 hover:bg-white/[0.05] transition-all duration-300 group cursor-pointer"
+      className="glass-panel p-3 hover:bg-surface-hover transition-all duration-300 group cursor-pointer"
       onClick={onExpand}
     >
       <div className="flex items-center justify-between mb-1.5">
-        <span className="text-[11px] text-white/40 font-medium flex items-center gap-1.5">
+        <span className="text-[11px] text-text-tertiary font-medium flex items-center gap-1.5">
           {label}
-          {onExpand && <Maximize2 className="w-3 h-3 text-white/15 group-hover:text-white/40 transition-colors" />}
+          {onExpand && <Maximize2 className="w-3 h-3 text-text-tertiary group-hover:text-text-tertiary transition-colors" />}
         </span>
         <span className="text-[13px] font-bold tabular-nums" style={{ color }}>
           {displayValue}
@@ -136,23 +136,23 @@ function ExpandedSparkline({ data, color, max, label, unit, formatValue, onClose
       <div className="glass-panel-strong w-[880px] p-6 animate-slide-up" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-3">
-            <span className="text-[15px] font-semibold text-white/85">{label}</span>
+            <span className="text-[15px] font-semibold text-text-primary">{label}</span>
             <span className="text-[18px] font-bold tabular-nums" style={{ color }}>{displayValue}</span>
           </div>
           <div className="flex items-center gap-4">
-            <div className="flex items-center gap-4 text-[11px] text-white/40">
-              <span>Avg: <span className="font-bold text-white/60">{displayAvg}</span></span>
-              <span>Peak: <span className="font-bold text-white/60">{displayPeak}</span></span>
-              <span>Points: <span className="font-bold text-white/60">{data.length}</span></span>
+            <div className="flex items-center gap-4 text-[11px] text-text-tertiary">
+              <span>Avg: <span className="font-bold text-text-secondary">{displayAvg}</span></span>
+              <span>Peak: <span className="font-bold text-text-secondary">{displayPeak}</span></span>
+              <span>Points: <span className="font-bold text-text-secondary">{data.length}</span></span>
             </div>
             <button onClick={onClose}
-                    className="flex items-center justify-center w-7 h-7 rounded-lg text-white/30 hover:text-white/70 hover:bg-white/[0.06] transition-all">
+                    className="flex items-center justify-center w-7 h-7 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-surface-hover transition-all">
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
         <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none"
-             className="rounded-lg overflow-hidden bg-white/[0.02]">
+             className="rounded-lg overflow-hidden bg-surface">
           {/* Grid lines */}
           {[0.25, 0.5, 0.75].map((pct) => (
             <line key={pct} x1="0" y1={height * (1 - pct)} x2={width} y2={height * (1 - pct)}
@@ -203,7 +203,7 @@ function HealthScoreCard({ score }: { score: SystemHealthScore | null }) {
   const offset = circumference - (score.overall_score / 100) * circumference;
 
   return (
-    <div className="glass-panel p-5 hover:bg-white/[0.05] transition-all duration-300">
+    <div className="glass-panel p-5 hover:bg-surface-hover transition-all duration-300">
       <div className="flex items-center gap-5">
         {/* Score ring */}
         <div className="relative w-[72px] h-[72px] shrink-0">
@@ -232,7 +232,7 @@ function HealthScoreCard({ score }: { score: SystemHealthScore | null }) {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-2">
             <Heart className="w-4 h-4" style={{ color: scoreColor }} />
-            <span className="text-[14px] font-semibold text-white/85">System Health</span>
+            <span className="text-[14px] font-semibold text-text-primary">System Health</span>
             <span className="text-[11px] px-2 py-0.5 rounded-full font-medium capitalize"
                   style={{ backgroundColor: `${scoreColor}15`, color: scoreColor }}>
               {score.overall_status}
@@ -245,7 +245,7 @@ function HealthScoreCard({ score }: { score: SystemHealthScore | null }) {
               return (
                 <div key={cat.name} className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: catColor }} />
-                  <span className="text-[10.5px] text-white/40">{cat.name}</span>
+                  <span className="text-[10.5px] text-text-tertiary">{cat.name}</span>
                   <span className="text-[10.5px] font-bold tabular-nums" style={{ color: catColor }}>
                     {cat.score}
                   </span>
@@ -258,14 +258,14 @@ function HealthScoreCard({ score }: { score: SystemHealthScore | null }) {
 
       {/* Category details (warnings/critical only) */}
       {score.categories.filter(c => c.status !== "good").length > 0 && (
-        <div className="mt-3 pt-3 border-t border-white/[0.05] flex flex-col gap-1.5">
+        <div className="mt-3 pt-3 border-t border-border flex flex-col gap-1.5">
           {score.categories.filter(c => c.status !== "good").map((cat) => (
             <div key={cat.name} className="flex items-center gap-2 text-[11px]">
-              <span className="text-white/25">{getIcon(cat.icon)}</span>
-              <span className="text-white/50">{cat.detail}</span>
+              <span className="text-text-tertiary">{getIcon(cat.icon)}</span>
+              <span className="text-text-secondary">{cat.detail}</span>
               {cat.action && (
                 <>
-                  <ChevronRight className="w-3 h-3 text-white/15" />
+                  <ChevronRight className="w-3 h-3 text-text-tertiary" />
                   <span className="text-accent/60">{cat.action}</span>
                 </>
               )}
@@ -305,7 +305,7 @@ function CircularGauge({ value, max, label, unit = "%", icon, subLabel }: GaugeP
 
   return (
     <div className="glass-panel flex flex-col items-center justify-center gap-3 p-6
-                    hover:bg-white/[0.05] transition-all duration-300 group">
+                    hover:bg-surface-hover transition-all duration-300 group">
       <div className="relative w-[130px] h-[130px]">
         <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
           {/* Track */}
@@ -336,25 +336,25 @@ function CircularGauge({ value, max, label, unit = "%", icon, subLabel }: GaugeP
           <span className={`text-2xl font-bold tabular-nums tracking-tight ${color}`}>
             {pct.toFixed(0)}
           </span>
-          <span className="text-[11px] text-white/40 font-medium">{unit}</span>
+          <span className="text-[11px] text-text-tertiary font-medium">{unit}</span>
         </div>
       </div>
 
       <div className="flex flex-col items-center gap-0.5">
         <div className="flex items-center gap-2">
-          <span className="text-white/40 group-hover:text-white/60 transition-colors">{icon}</span>
-          <span className="text-[13px] font-medium text-white/70 group-hover:text-white/90 transition-colors">
+          <span className="text-text-tertiary group-hover:text-text-secondary transition-colors">{icon}</span>
+          <span className="text-[13px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
             {label}
           </span>
         </div>
         {subLabel && (
-          <span className="text-[10px] text-white/25 font-mono tabular-nums">{subLabel}</span>
+          <span className="text-[10px] text-text-tertiary font-mono tabular-nums">{subLabel}</span>
         )}
       </div>
 
       {/* Usage detail */}
       {max > 1 && (
-        <span className="text-[11px] text-white/30 font-mono">
+        <span className="text-[11px] text-text-tertiary font-mono">
           {value.toFixed(1)} / {max.toFixed(1)} GB
         </span>
       )}
@@ -373,21 +373,21 @@ interface SpecCardProps {
 function SpecCard({ icon, title, value, sub }: SpecCardProps) {
   return (
     <div className="glass-panel flex items-start gap-3.5 p-4
-                    hover:bg-white/[0.05] transition-all duration-300 group">
+                    hover:bg-surface-hover transition-all duration-300 group">
       <div className="flex items-center justify-center w-9 h-9 rounded-lg
                       bg-accent/10 text-accent shrink-0 group-hover:bg-accent/15
                       transition-colors duration-300">
         {icon}
       </div>
       <div className="flex flex-col min-w-0">
-        <span className="text-[11px] font-medium text-white/40 uppercase tracking-wider mb-0.5">
+        <span className="text-[11px] font-medium text-text-tertiary uppercase tracking-wider mb-0.5">
           {title}
         </span>
-        <span className="text-[13.5px] font-semibold text-white/90 truncate leading-snug">
+        <span className="text-[13.5px] font-semibold text-text-primary truncate leading-snug">
           {value}
         </span>
         {sub && (
-          <span className="text-[11px] text-white/30 mt-0.5 truncate">{sub}</span>
+          <span className="text-[11px] text-text-tertiary mt-0.5 truncate">{sub}</span>
         )}
       </div>
     </div>
@@ -403,29 +403,29 @@ function DiskCard({ disk }: { disk: DiskInfo }) {
   const color = pct > 90 ? "#ff4757" : pct > 70 ? "#ffa502" : "#2ed573";
 
   return (
-    <div className="glass-panel p-4 hover:bg-white/[0.05] transition-all duration-300 group">
+    <div className="glass-panel p-4 hover:bg-surface-hover transition-all duration-300 group">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2.5">
           <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-accent/10">
             <HardDrive className="w-4 h-4 text-accent" />
           </div>
           <div className="flex flex-col">
-            <span className="text-[13px] font-semibold text-white/85 leading-tight">{disk.name}</span>
+            <span className="text-[13px] font-semibold text-text-primary leading-tight">{disk.name}</span>
             <div className="flex items-center gap-2 mt-0.5">
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-white/40 font-medium">
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-hover text-text-tertiary font-medium">
                 {disk.disk_type}
               </span>
-              <span className="text-[10px] text-white/25 font-mono">{disk.file_system}</span>
+              <span className="text-[10px] text-text-tertiary font-mono">{disk.file_system}</span>
             </div>
           </div>
         </div>
-        <span className="text-[12px] font-mono tabular-nums text-white/40">
+        <span className="text-[12px] font-mono tabular-nums text-text-tertiary">
           {pct.toFixed(0)}%
         </span>
       </div>
 
       {/* Usage bar */}
-      <div className="w-full h-2 rounded-full bg-white/[0.06] overflow-hidden mb-2">
+      <div className="w-full h-2 rounded-full bg-surface-hover overflow-hidden mb-2">
         <div
           className="h-full rounded-full transition-all duration-700 ease-out"
           style={{
@@ -437,7 +437,7 @@ function DiskCard({ disk }: { disk: DiskInfo }) {
       </div>
 
       {/* Stats */}
-      <div className="flex justify-between text-[11px] text-white/35 font-mono tabular-nums">
+      <div className="flex justify-between text-[11px] text-text-tertiary font-mono tabular-nums">
         <span>Used: {bytesToGB(used).toFixed(1)} GB</span>
         <span>Free: {bytesToGB(free).toFixed(1)} GB</span>
         <span>Total: {bytesToGB(total).toFixed(1)} GB</span>
@@ -459,43 +459,43 @@ function IPCard({ internalIp, externalIp }: { internalIp: string; externalIp: st
   };
 
   return (
-    <div className="glass-panel p-4 hover:bg-white/[0.05] transition-all duration-300 col-span-full">
+    <div className="glass-panel p-4 hover:bg-surface-hover transition-all duration-300 col-span-full">
       <div className="flex items-center gap-2.5 mb-3">
         <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-accent/10">
           <Globe className="w-4 h-4 text-accent" />
         </div>
-        <span className="text-[13px] font-semibold text-white/85">Network</span>
+        <span className="text-[13px] font-semibold text-text-primary">Network</span>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <div className="flex items-center justify-between gap-2 bg-white/[0.03] rounded-lg px-3 py-2.5 border border-white/[0.05]">
+        <div className="flex items-center justify-between gap-2 bg-surface rounded-lg px-3 py-2.5 border border-border">
           <div className="flex items-center gap-2 min-w-0">
             <Wifi className="w-3.5 h-3.5 text-success/60 shrink-0" />
             <div className="flex flex-col min-w-0">
-              <span className="text-[10px] text-white/30 uppercase font-semibold">Internal IP</span>
-              <span className="text-[12.5px] text-white/70 font-mono truncate">{internalIp}</span>
+              <span className="text-[10px] text-text-tertiary uppercase font-semibold">Internal IP</span>
+              <span className="text-[12.5px] text-text-secondary font-mono truncate">{internalIp}</span>
             </div>
           </div>
           <button
             onClick={() => copyToClipboard(internalIp, "internal")}
-            className="flex items-center justify-center w-6 h-6 rounded text-white/25 hover:text-white/60
-                       hover:bg-white/[0.05] transition-all duration-200 shrink-0"
+            className="flex items-center justify-center w-6 h-6 rounded text-text-tertiary hover:text-text-secondary
+                       hover:bg-surface-hover transition-all duration-200 shrink-0"
             title="Copy to clipboard"
           >
             {copied === "internal" ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
           </button>
         </div>
-        <div className="flex items-center justify-between gap-2 bg-white/[0.03] rounded-lg px-3 py-2.5 border border-white/[0.05]">
+        <div className="flex items-center justify-between gap-2 bg-surface rounded-lg px-3 py-2.5 border border-border">
           <div className="flex items-center gap-2 min-w-0">
             <Globe className="w-3.5 h-3.5 text-accent/60 shrink-0" />
             <div className="flex flex-col min-w-0">
-              <span className="text-[10px] text-white/30 uppercase font-semibold">External IP</span>
-              <span className="text-[12.5px] text-white/70 font-mono truncate">{externalIp}</span>
+              <span className="text-[10px] text-text-tertiary uppercase font-semibold">External IP</span>
+              <span className="text-[12.5px] text-text-secondary font-mono truncate">{externalIp}</span>
             </div>
           </div>
           <button
             onClick={() => copyToClipboard(externalIp, "external")}
-            className="flex items-center justify-center w-6 h-6 rounded text-white/25 hover:text-white/60
-                       hover:bg-white/[0.05] transition-all duration-200 shrink-0"
+            className="flex items-center justify-center w-6 h-6 rounded text-text-tertiary hover:text-text-secondary
+                       hover:bg-surface-hover transition-all duration-200 shrink-0"
             title="Copy to clipboard"
           >
             {copied === "external" ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
@@ -668,15 +668,55 @@ export default function Dashboard() {
     <div className="flex flex-col gap-6 animate-fade-in">
       {/* Health Score */}
       <section>
-        <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1">
+        <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
           System Health
         </h2>
         <HealthScoreCard score={healthScore} />
       </section>
 
+      {/* System Specs */}
+      <section>
+        <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
+          System Information
+        </h2>
+        <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
+          {loading || !specs ? (
+            Array.from({ length: 5 }).map((_, i) => <SkeletonSpec key={i} />)
+          ) : (
+            <>
+              <SpecCard
+                icon={<Monitor className="w-4 h-4" />}
+                title="Operating System"
+                value={specs.os_version}
+              />
+              <SpecCard
+                icon={<Cpu className="w-4 h-4" />}
+                title="Processor"
+                value={specs.cpu_name}
+              />
+              <SpecCard
+                icon={<Monitor className="w-4 h-4" />}
+                title="Graphics"
+                value={specs.gpu_name}
+              />
+              <SpecCard
+                icon={<Globe className="w-4 h-4" />}
+                title="Hostname"
+                value={specs.hostname}
+              />
+              <SpecCard
+                icon={<Clock className="w-4 h-4" />}
+                title="Uptime"
+                value={specs.uptime}
+              />
+            </>
+          )}
+        </div>
+      </section>
+
       {/* System Gauges */}
       <section>
-        <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1">
+        <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
           System Resources
         </h2>
         <div className={`grid gap-4 ${stats?.gpu_usage != null ? 'grid-cols-4' : 'grid-cols-3'}`}>
@@ -727,7 +767,7 @@ export default function Dashboard() {
       {/* Memory Composition */}
       {stats && stats.ram_cached != null && (
         <section>
-          <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1">
+          <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
             Memory Composition
           </h2>
           <div className="glass-panel p-4">
@@ -752,7 +792,7 @@ export default function Dashboard() {
               return (
                 <>
                   {/* Stacked bar */}
-                  <div className="flex w-full h-5 rounded-full overflow-hidden bg-white/[0.03] mb-3">
+                  <div className="flex w-full h-5 rounded-full overflow-hidden bg-surface mb-3">
                     {segments.map((seg) => (
                       seg.bytes > 0 && (
                         <div
@@ -774,30 +814,30 @@ export default function Dashboard() {
                     {segments.filter(s => s.bytes > 0).map((seg) => (
                       <div key={seg.label} className="flex items-center gap-1.5">
                         <div className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: seg.color, opacity: seg.label === "Available" ? 0.3 : 0.8 }} />
-                        <span className="text-[11px] text-white/40">{seg.label}</span>
-                        <span className="text-[11px] text-white/60 font-mono tabular-nums">{toGB(seg.bytes)} GB</span>
+                        <span className="text-[11px] text-text-tertiary">{seg.label}</span>
+                        <span className="text-[11px] text-text-secondary font-mono tabular-nums">{toGB(seg.bytes)} GB</span>
                       </div>
                     ))}
                   </div>
 
                   {/* Secondary stats */}
-                  <div className="flex items-center gap-6 mt-3 pt-3 border-t border-white/[0.04]">
+                  <div className="flex items-center gap-6 mt-3 pt-3 border-t border-border">
                     {stats.ram_committed != null && stats.ram_commit_limit != null && (
-                      <div className="flex items-center gap-1.5 text-[11px] text-white/35">
+                      <div className="flex items-center gap-1.5 text-[11px] text-text-tertiary">
                         <span>Committed:</span>
-                        <span className="text-white/55 font-mono tabular-nums">{toGB(stats.ram_committed)} / {toGB(stats.ram_commit_limit)} GB</span>
+                        <span className="text-text-secondary font-mono tabular-nums">{toGB(stats.ram_committed)} / {toGB(stats.ram_commit_limit)} GB</span>
                       </div>
                     )}
                     {stats.swap_total > 0 && (
-                      <div className="flex items-center gap-1.5 text-[11px] text-white/35">
+                      <div className="flex items-center gap-1.5 text-[11px] text-text-tertiary">
                         <span>Swap:</span>
-                        <span className="text-white/55 font-mono tabular-nums">{toGB(stats.swap_used)} / {toGB(stats.swap_total)} GB</span>
+                        <span className="text-text-secondary font-mono tabular-nums">{toGB(stats.swap_used)} / {toGB(stats.swap_total)} GB</span>
                       </div>
                     )}
                     {stats.ram_non_paged_pool != null && (
-                      <div className="flex items-center gap-1.5 text-[11px] text-white/35">
+                      <div className="flex items-center gap-1.5 text-[11px] text-text-tertiary">
                         <span>Non-Paged Pool:</span>
-                        <span className="text-white/55 font-mono tabular-nums">{toGB(stats.ram_non_paged_pool)} GB</span>
+                        <span className="text-text-secondary font-mono tabular-nums">{toGB(stats.ram_non_paged_pool)} GB</span>
                       </div>
                     )}
                   </div>
@@ -811,7 +851,7 @@ export default function Dashboard() {
       {/* Performance Sparklines */}
       {cpuHistory.length > 2 && (
         <section>
-          <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1">
+          <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
             Performance History
           </h2>
           <div className="grid grid-cols-2 gap-3">
@@ -866,13 +906,13 @@ export default function Dashboard() {
             onClick={() => setShowPerCore(!showPerCore)}
             className="flex items-center gap-2 mb-3 px-1 group cursor-pointer"
           >
-            <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em]
-                           group-hover:text-white/50 transition-colors">
+            <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em]
+                           group-hover:text-text-secondary transition-colors">
               Per-Core CPU ({perCoreUsage.length} cores)
             </h2>
             {showPerCore
-              ? <ChevronUp className="w-3 h-3 text-white/25" />
-              : <ChevronDown className="w-3 h-3 text-white/25" />
+              ? <ChevronUp className="w-3 h-3 text-text-tertiary" />
+              : <ChevronDown className="w-3 h-3 text-text-tertiary" />
             }
           </button>
           {showPerCore && (
@@ -888,17 +928,17 @@ export default function Dashboard() {
                     usage > 80 ? "shadow-danger/20" : usage > 50 ? "shadow-warning/20" : "shadow-success/20";
                   return (
                     <div key={i} className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono text-white/30 w-6 text-right shrink-0">
+                      <span className="text-[10px] font-mono text-text-tertiary w-6 text-right shrink-0">
                         {i}
                       </span>
-                      <div className="flex-1 h-3 bg-white/[0.04] rounded-full overflow-hidden">
+                      <div className="flex-1 h-3 bg-surface rounded-full overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all duration-500 shadow-sm ${barColor} ${glowColor}`}
                           style={{ width: `${Math.min(usage, 100)}%` }}
                         />
                       </div>
                       <span className={`text-[10px] font-mono tabular-nums w-10 text-right ${
-                        usage > 80 ? "text-danger" : usage > 50 ? "text-warning" : "text-white/40"
+                        usage > 80 ? "text-danger" : usage > 50 ? "text-warning" : "text-text-tertiary"
                       }`}>
                         {usage.toFixed(0)}%
                       </span>
@@ -914,7 +954,7 @@ export default function Dashboard() {
       {/* Network IPs */}
       {stats && (
         <section>
-          <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1">
+          <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
             Network
           </h2>
           <IPCard internalIp={stats.internal_ip} externalIp={stats.external_ip} />
@@ -924,7 +964,7 @@ export default function Dashboard() {
       {/* Per-Disk Storage */}
       {stats && stats.disks && stats.disks.length > 0 && (
         <section>
-          <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1">
+          <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
             Disk Drives
           </h2>
           <div className="grid grid-cols-2 gap-3">
@@ -934,46 +974,6 @@ export default function Dashboard() {
           </div>
         </section>
       )}
-
-      {/* System Specs */}
-      <section>
-        <h2 className="text-[11px] font-semibold text-white/30 uppercase tracking-[0.12em] mb-3 px-1">
-          System Information
-        </h2>
-        <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
-          {loading || !specs ? (
-            Array.from({ length: 5 }).map((_, i) => <SkeletonSpec key={i} />)
-          ) : (
-            <>
-              <SpecCard
-                icon={<Monitor className="w-4 h-4" />}
-                title="Operating System"
-                value={specs.os_version}
-              />
-              <SpecCard
-                icon={<Cpu className="w-4 h-4" />}
-                title="Processor"
-                value={specs.cpu_name}
-              />
-              <SpecCard
-                icon={<Monitor className="w-4 h-4" />}
-                title="Graphics"
-                value={specs.gpu_name}
-              />
-              <SpecCard
-                icon={<Globe className="w-4 h-4" />}
-                title="Hostname"
-                value={specs.hostname}
-              />
-              <SpecCard
-                icon={<Clock className="w-4 h-4" />}
-                title="Uptime"
-                value={specs.uptime}
-              />
-            </>
-          )}
-        </div>
-      </section>
 
       {/* Expanded Sparkline Modal */}
       {expandedGraph && (

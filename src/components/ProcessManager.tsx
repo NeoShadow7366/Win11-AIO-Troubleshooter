@@ -38,6 +38,7 @@ import {
   Shield,
   Globe,
   Copy,
+  CheckCircle2,
 } from "lucide-react";
 import type { ProcessInfo, ProcessDetails, FavoriteItem, AffinityInfo, ProcessDll, ProcessConnection } from "../types";
 import { useToast } from "./ToastProvider";
@@ -60,7 +61,7 @@ const DEFAULT_VISIBLE_COLS = new Set<SortKey>(["pid", "name", "cpu_usage", "memo
 const PRIORITY_LEVELS = ["Idle", "BelowNormal", "Normal", "AboveNormal", "High", "Realtime"] as const;
 
 const PRIORITY_COLORS: Record<string, string> = {
-  Idle: "text-white/40 bg-white/[0.04]",
+  Idle: "text-text-tertiary bg-surface",
   BelowNormal: "text-accent/70 bg-accent/10",
   Normal: "text-success/80 bg-success/10",
   AboveNormal: "text-warning/80 bg-warning/10",
@@ -87,6 +88,7 @@ export default function ProcessManager() {
   const [killTreeTarget, setKillTreeTarget] = useState<ProcessInfo | null>(null);
   const [killing, setKilling] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // Info panel state
   const [selectedPid, setSelectedPid] = useState<number | null>(null);
@@ -142,6 +144,10 @@ export default function ProcessManager() {
   });
   const [colDropdownOpen, setColDropdownOpen] = useState(false);
 
+  // CSV export notification state
+  const [csvNotification, setCsvNotification] = useState<{filename: string} | null>(null);
+  const csvNotifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const toggleColumn = (key: SortKey) => {
     const col = ALL_COLUMNS.find((c) => c.key === key);
     if (col?.required) return;
@@ -174,9 +180,16 @@ export default function ProcessManager() {
   }, []);
 
   const fetchProcesses = useCallback(async () => {
+    const scrollTop = scrollContainerRef.current?.scrollTop ?? 0;
     try {
       const data = await invoke<ProcessInfo[]>("get_processes");
       setProcesses(data);
+      // Restore scroll position after re-render
+      requestAnimationFrame(() => {
+        if (scrollContainerRef.current) {
+          scrollContainerRef.current.scrollTop = scrollTop;
+        }
+      });
     } catch (err: any) {
       const msg = typeof err === "string" ? err : err?.message || "Failed to fetch processes";
       showToast(msg, "error");
@@ -429,7 +442,10 @@ export default function ProcessManager() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    showToast(`Exported ${rows.length} processes to CSV`, "success");
+    // Show persistent notification with Open button (15 sec)
+    if (csvNotifTimerRef.current) clearTimeout(csvNotifTimerRef.current);
+    setCsvNotification({ filename: a.download });
+    csvNotifTimerRef.current = setTimeout(() => setCsvNotification(null), 15000);
   };
 
   // Reset affinity state when process selection changes
@@ -574,7 +590,7 @@ export default function ProcessManager() {
     }), [processes, debouncedSearch, sortKey, sortDir]);
 
   const SortIcon = ({ col }: { col: SortKey }) => {
-    if (sortKey !== col) return <ArrowUpDown className="w-3 h-3 text-white/20" />;
+    if (sortKey !== col) return <ArrowUpDown className="w-3 h-3 text-text-tertiary" />;
     return sortDir === "asc"
       ? <ArrowUp className="w-3 h-3 text-accent" />
       : <ArrowDown className="w-3 h-3 text-accent" />;
@@ -590,7 +606,7 @@ export default function ProcessManager() {
       <div className="flex items-center gap-3">
         {/* Search */}
         <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-tertiary" />
           <input
             id="process-search"
             type="text"
@@ -602,7 +618,7 @@ export default function ProcessManager() {
         </div>
 
         {/* Process Count */}
-        <span className="text-[12px] text-white/40 font-mono tabular-nums">
+        <span className="text-[12px] text-text-tertiary font-mono tabular-nums">
           {groupView && groupedData
             ? `${groupedData.length} group${groupedData.length !== 1 ? "s" : ""}`
             : `${treeView && treeFiltered ? treeFiltered.length : filtered.length} process${(treeView && treeFiltered ? treeFiltered.length : filtered.length) !== 1 ? "es" : ""}`}
@@ -616,7 +632,7 @@ export default function ProcessManager() {
                      transition-all duration-200 border
                      ${treeView
                        ? "border-accent/30 bg-accent/10 text-accent"
-                       : "border-white/10 bg-white/[0.03] text-white/50 hover:text-white/70"
+                       : "border-border bg-surface text-text-secondary hover:text-text-primary"
                      }`}
           title={treeView ? "Switch to list view" : "Switch to tree view"}
         >
@@ -632,7 +648,7 @@ export default function ProcessManager() {
                      transition-all duration-200 border
                      ${groupView
                        ? "border-[#a855f7]/30 bg-[#a855f7]/10 text-[#a855f7]"
-                       : "border-white/10 bg-white/[0.03] text-white/50 hover:text-white/70"
+                       : "border-border bg-surface text-text-secondary hover:text-text-primary"
                      }`}
           title={groupView ? "Disable grouping" : "Group by app name"}
         >
@@ -648,7 +664,7 @@ export default function ProcessManager() {
                      transition-all duration-200 border
                      ${autoRefresh
                        ? "border-accent/30 bg-accent/10 text-accent"
-                       : "border-white/10 bg-white/[0.03] text-white/50 hover:text-white/70"
+                       : "border-border bg-surface text-text-secondary hover:text-text-primary"
                      }`}
           title={autoRefresh ? "Auto-refresh ON" : "Auto-refresh OFF"}
         >
@@ -663,7 +679,7 @@ export default function ProcessManager() {
           id="process-csv-export"
           onClick={handleExportCsv}
           className="flex items-center gap-1.5 h-9 px-3 rounded-lg text-[12px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/50 hover:text-white/70
+                     border border-border bg-surface text-text-secondary hover:text-text-primary
                      transition-all duration-200"
           title="Export process list as CSV"
         >
@@ -680,7 +696,7 @@ export default function ProcessManager() {
                        transition-all duration-200 border
                        ${colDropdownOpen
                          ? "border-accent/30 bg-accent/10 text-accent"
-                         : "border-white/10 bg-white/[0.03] text-white/50 hover:text-white/70"
+                         : "border-border bg-surface text-text-secondary hover:text-text-primary"
                        }`}
             title="Customize columns"
           >
@@ -689,7 +705,7 @@ export default function ProcessManager() {
           </button>
           {colDropdownOpen && (
             <div className="absolute top-full right-0 mt-1 z-30 glass-panel-strong rounded-lg w-[180px] py-1 shadow-xl animate-fade-in">
-              <div className="px-3 py-1.5 text-[10px] text-white/30 font-semibold uppercase tracking-wider">
+              <div className="px-3 py-1.5 text-[10px] text-text-tertiary font-semibold uppercase tracking-wider">
                 Show Columns
               </div>
               {ALL_COLUMNS.map((col) => (
@@ -699,13 +715,13 @@ export default function ProcessManager() {
                   disabled={col.required}
                   className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px]
                              transition-colors duration-150
-                             ${col.required ? "text-white/25 cursor-not-allowed" : "text-white/60 hover:bg-white/[0.06]"}`}
+                             ${col.required ? "text-text-tertiary cursor-not-allowed" : "text-text-secondary hover:bg-surface-hover"}`}
                 >
                   {visibleCols.has(col.key)
                     ? <Eye className="w-3.5 h-3.5 text-accent" />
-                    : <EyeOff className="w-3.5 h-3.5 text-white/20" />}
+                    : <EyeOff className="w-3.5 h-3.5 text-text-tertiary" />}
                   {col.label}
-                  {col.required && <span className="text-[9px] text-white/15 ml-auto">required</span>}
+                  {col.required && <span className="text-[9px] text-text-tertiary ml-auto">required</span>}
                 </button>
               ))}
             </div>
@@ -717,8 +733,8 @@ export default function ProcessManager() {
           id="process-refresh"
           onClick={fetchProcesses}
           className="flex items-center justify-center w-9 h-9 rounded-lg
-                     bg-white/[0.04] border border-white/10 text-white/50
-                     hover:bg-white/[0.07] hover:text-white/80 transition-all duration-200"
+                     bg-surface border border-border text-text-secondary
+                     hover:bg-surface-hover hover:text-text-primary transition-all duration-200"
           title="Refresh now"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -732,15 +748,15 @@ export default function ProcessManager() {
           selectedPid ? "flex-1 min-w-0" : "w-full"
         }`}>
           {/* Header */}
-          <div className="flex items-center px-4 h-10 border-b border-white/[0.06] bg-white/[0.02] shrink-0">
+          <div className="flex items-center px-4 h-10 border-b border-border bg-surface shrink-0">
             <div className="w-[28px]" /> {/* Icon column */}
             {columns.map((col) => (
               <button
                 key={col.key}
                 onClick={() => handleSort(col.key)}
                 className={`flex items-center gap-1.5 ${col.width} ${col.align || ""}
-                           text-[11px] font-semibold text-white/40 uppercase tracking-wider
-                           hover:text-white/70 transition-colors select-none`}
+                           text-[11px] font-semibold text-text-tertiary uppercase tracking-wider
+                           hover:text-text-primary transition-colors select-none`}
               >
                 {col.label}
                 <SortIcon col={col.key} />
@@ -750,7 +766,7 @@ export default function ProcessManager() {
           </div>
 
           {/* Body */}
-          <div className="flex-1 overflow-y-auto">
+          <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
             {loading ? (
               <div className="flex flex-col gap-0">
                 {Array.from({ length: 12 }).map((_, i) => (
@@ -766,7 +782,7 @@ export default function ProcessManager() {
               </div>
             ) : groupView && groupedData ? (
               groupedData.length === 0 ? (
-                <div className="flex items-center justify-center h-32 text-white/30 text-[13px]">
+                <div className="flex items-center justify-center h-32 text-text-tertiary text-[13px]">
                   No processes found
                 </div>
               ) : (
@@ -777,9 +793,9 @@ export default function ProcessManager() {
                       {/* Group Header */}
                       <div
                         className={`flex items-center px-4 h-[40px] cursor-pointer transition-colors duration-150
-                                   border-b border-white/[0.04]
-                                   ${gIdx % 2 === 0 ? "bg-white/[0.02]" : "bg-white/[0.01]"}
-                                   hover:bg-white/[0.06]`}
+                                   border-b border-border
+                                   ${gIdx % 2 === 0 ? "bg-surface" : "bg-transparent"}
+                                   hover:bg-surface-hover`}
                         onClick={() => {
                           setExpandedGroups((prev) => {
                             const next = new Set(prev);
@@ -789,28 +805,28 @@ export default function ProcessManager() {
                           });
                         }}
                       >
-                        <div className="w-[28px] flex items-center justify-center shrink-0 text-white/25">
+                        <div className="w-[28px] flex items-center justify-center shrink-0 text-text-tertiary">
                           {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                         </div>
                         {columns.map((col) => (
                           <span key={col.key} className={`${col.width} ${col.align || ""} text-[13px] truncate`}>
                             {col.key === "name" ? (
-                              <span className="font-semibold text-white/80 flex items-center gap-2">
+                              <span className="font-semibold text-text-primary flex items-center gap-2">
                                 {group.name}
                                 <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#a855f7]/15 text-[#a855f7] font-bold tabular-nums">
                                   {group.count}
                                 </span>
                               </span>
                             ) : col.key === "cpu_usage" ? (
-                              <span className={`font-mono text-[12px] tabular-nums ${group.totalCpu > 50 ? "text-danger" : group.totalCpu > 10 ? "text-warning" : "text-white/50"}`}>
+                              <span className={`font-mono text-[12px] tabular-nums ${group.totalCpu > 50 ? "text-danger" : group.totalCpu > 10 ? "text-warning" : "text-text-secondary"}`}>
                                 {group.totalCpu.toFixed(1)}
                               </span>
                             ) : col.key === "memory_mb" ? (
-                              <span className="font-mono text-[12px] tabular-nums text-white/50">
+                              <span className="font-mono text-[12px] tabular-nums text-text-secondary">
                                 {group.totalMem.toFixed(0)}
                               </span>
                             ) : col.key === "pid" ? (
-                              <span className="text-[12px] text-white/20">—</span>
+                              <span className="text-[12px] text-text-tertiary">—</span>
                             ) : null}
                           </span>
                         ))}
@@ -823,8 +839,8 @@ export default function ProcessManager() {
                           <div
                             key={proc.pid}
                             className={`flex items-center px-4 h-[36px] text-[13px] cursor-pointer
-                                       transition-colors duration-150 border-b border-white/[0.02]
-                                       bg-white/[0.01] hover:bg-white/[0.04]
+                                       transition-colors duration-150 border-b border-border
+                                       bg-transparent hover:bg-surface
                                        ${selectedPid === proc.pid ? "!bg-accent/10 border-l-2 border-l-accent" : ""}`}
                             onClick={() => setSelectedPid(selectedPid === proc.pid ? null : proc.pid)}
                           >
@@ -832,16 +848,16 @@ export default function ProcessManager() {
                               {hasIcon ? (
                                 <img src={`data:image/png;base64,${iconCache[proc.path!]}`} className="w-4 h-4" />
                               ) : (
-                                <div className="w-4 h-4 rounded bg-white/[0.04]" />
+                                <div className="w-4 h-4 rounded bg-surface" />
                               )}
                             </div>
                             {columns.map((col) => (
-                              <span key={col.key} className={`${col.width} ${col.align || ""} truncate text-[12px] text-white/55`}>
+                              <span key={col.key} className={`${col.width} ${col.align || ""} truncate text-[12px] text-text-secondary`}>
                                 {col.key === "name" ? <span className="pl-2">{proc.name}</span>
-                                  : col.key === "pid" ? <span className="font-mono text-white/30 tabular-nums">{proc.pid}</span>
+                                  : col.key === "pid" ? <span className="font-mono text-text-tertiary tabular-nums">{proc.pid}</span>
                                   : col.key === "cpu_usage" ? <span className={`font-mono tabular-nums ${proc.cpu_usage > 50 ? "text-danger" : proc.cpu_usage > 10 ? "text-warning" : ""}`}>{proc.cpu_usage.toFixed(1)}</span>
                                   : col.key === "memory_mb" ? <span className="font-mono tabular-nums">{proc.memory_mb.toFixed(0)}</span>
-                                  : col.key === "status" ? <span className="text-[10px] text-white/30">{proc.status}</span>
+                                  : col.key === "status" ? <span className="text-[10px] text-text-tertiary">{proc.status}</span>
                                   : col.key === "disk_io" ? <span className="font-mono tabular-nums">{formatBytes(proc.disk_read_bytes + proc.disk_write_bytes)}</span>
                                   : null}
                               </span>
@@ -855,7 +871,7 @@ export default function ProcessManager() {
                 })
               )
             ) : (treeView && treeFiltered ? treeFiltered.length === 0 : filtered.length === 0) ? (
-              <div className="flex items-center justify-center h-32 text-white/30 text-[13px]">
+              <div className="flex items-center justify-center h-32 text-text-tertiary text-[13px]">
                 No processes found
               </div>
             ) : (
@@ -873,12 +889,12 @@ export default function ProcessManager() {
                     key={proc.pid}
                     onClick={() => handleRowClick(proc)}
                     className={`flex items-center px-4 h-[38px] text-[13px] cursor-pointer
-                               transition-colors duration-150 border-b border-white/[0.03]
+                               transition-colors duration-150 border-b border-border
                                ${selectedPid === proc.pid
                                  ? "bg-accent/[0.08] border-l-2 border-l-accent"
                                  : idx % 2 === 0
-                                   ? "bg-transparent hover:bg-white/[0.04]"
-                                   : "bg-white/[0.015] hover:bg-white/[0.04]"
+                                   ? "bg-transparent hover:bg-surface"
+                                   : "bg-surface hover:bg-surface-hover"
                                }`}
                     onContextMenu={(e) => {
                       e.preventDefault();
@@ -891,7 +907,7 @@ export default function ProcessManager() {
                       {treeView && hasChildren ? (
                         <button
                           onClick={(e) => { e.stopPropagation(); toggleExpand(proc.pid); }}
-                          className="flex items-center justify-center w-5 h-5 rounded text-white/30 hover:text-white/60 hover:bg-white/[0.06] transition-all"
+                          className="flex items-center justify-center w-5 h-5 rounded text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all"
                         >
                           {expandedPids.has(proc.pid)
                             ? <ChevronDown className="w-3.5 h-3.5" />
@@ -904,41 +920,45 @@ export default function ProcessManager() {
                           className="w-4 h-4 object-contain"
                         />
                       ) : (
-                        <Cpu className="w-3.5 h-3.5 text-white/15" />
+                        <Cpu className="w-3.5 h-3.5 text-text-tertiary" />
                       )}
                     </div>
 
-                    <span className="w-[70px] text-white/50 font-mono text-[12px] tabular-nums">
-                      {proc.pid}
-                    </span>
-                    <span className="flex-1 text-white/85 truncate pr-2 flex items-center gap-1.5">
-                      {isFavorite(proc.name) && <Star className="w-3 h-3 text-warning fill-warning shrink-0" />}
-                      {proc.name}
-                      {treeView && hasChildren && (
-                        <span className="text-[10px] text-white/20 font-mono">({childCount.get(proc.pid) || 0})</span>
-                      )}
-                    </span>
-                    <span className={`w-[80px] text-right font-mono text-[12px] tabular-nums
-                      ${proc.cpu_usage > 50 ? "text-danger" : proc.cpu_usage > 20 ? "text-warning" : "text-white/60"}`}>
-                      {proc.cpu_usage.toFixed(1)}
-                    </span>
-                    <span className="w-[100px] text-right font-mono text-[12px] tabular-nums text-white/60">
-                      {proc.memory_mb.toFixed(1)}
-                    </span>
-                    <span className="w-[100px] text-right font-mono text-[10px] tabular-nums text-white/40" title={`R: ${formatBytes(proc.disk_read_bytes)} / W: ${formatBytes(proc.disk_write_bytes)}`}>
-                      {formatBytes(proc.disk_read_bytes + proc.disk_write_bytes)}
-                    </span>
-                    <span className="w-[80px]">
-                      <span className={`inline-flex items-center h-5 px-2 rounded-full text-[10px] font-semibold
-                        ${proc.status === "Running"
-                          ? "bg-success/15 text-success"
-                          : isSuspended
-                            ? "bg-warning/15 text-warning"
-                            : "bg-white/10 text-white/40"
-                        }`}>
-                        {proc.status}
+                    {columns.map((col) => (
+                      <span key={col.key} className={`${col.width} ${col.align || ""} truncate text-[12px]`}>
+                        {col.key === "pid" ? (
+                          <span className="text-text-secondary font-mono tabular-nums">{proc.pid}</span>
+                        ) : col.key === "name" ? (
+                          <span className="text-text-primary flex items-center gap-1.5 truncate pr-2">
+                            {isFavorite(proc.name) && <Star className="w-3 h-3 text-warning fill-warning shrink-0" />}
+                            {proc.name}
+                            {treeView && hasChildren && (
+                              <span className="text-[10px] text-text-tertiary font-mono">({childCount.get(proc.pid) || 0})</span>
+                            )}
+                          </span>
+                        ) : col.key === "cpu_usage" ? (
+                          <span className={`font-mono tabular-nums ${proc.cpu_usage > 50 ? "text-danger" : proc.cpu_usage > 20 ? "text-warning" : "text-text-secondary"}`}>
+                            {proc.cpu_usage.toFixed(1)}
+                          </span>
+                        ) : col.key === "memory_mb" ? (
+                          <span className="font-mono tabular-nums text-text-secondary">{proc.memory_mb.toFixed(1)}</span>
+                        ) : col.key === "disk_io" ? (
+                          <span className="font-mono text-[10px] tabular-nums text-text-tertiary" title={`R: ${formatBytes(proc.disk_read_bytes)} / W: ${formatBytes(proc.disk_write_bytes)}`}>
+                            {formatBytes(proc.disk_read_bytes + proc.disk_write_bytes)}
+                          </span>
+                        ) : col.key === "status" ? (
+                          <span className={`inline-flex items-center h-5 px-2 rounded-full text-[10px] font-semibold
+                            ${proc.status === "Running"
+                              ? "bg-success/15 text-success"
+                              : isSuspended
+                                ? "bg-warning/15 text-warning"
+                                : "bg-surface-hover text-text-tertiary"
+                            }`}>
+                            {proc.status}
+                          </span>
+                        ) : null}
                       </span>
-                    </span>
+                    ))}
                     <div className="w-[70px] flex justify-end gap-1">
                       <button
                         id={`fav-${proc.pid}`}
@@ -947,7 +967,7 @@ export default function ProcessManager() {
                                    transition-all duration-200
                                    ${isFavorite(proc.name)
                                      ? "text-warning hover:text-warning/70"
-                                     : "text-white/15 hover:text-warning/60"
+                                     : "text-text-tertiary hover:text-warning/60"
                                    }`}
                         title={isFavorite(proc.name) ? "Remove from favorites" : "Add to favorites"}
                       >
@@ -957,7 +977,7 @@ export default function ProcessManager() {
                         id={`kill-${proc.pid}`}
                         onClick={(e) => { e.stopPropagation(); setKillTarget(proc); }}
                         className="flex items-center justify-center w-7 h-7 rounded-md
-                                   text-white/20 hover:text-danger hover:bg-danger/10
+                                   text-text-tertiary hover:text-danger hover:bg-danger/10
                                    transition-all duration-200"
                         title={`Kill ${proc.name}`}
                       >
@@ -978,16 +998,16 @@ export default function ProcessManager() {
             className="w-[340px] min-w-[340px] glass-panel-strong flex flex-col overflow-hidden animate-slide-in"
           >
             {/* Panel Header */}
-            <div className="flex items-center justify-between px-4 h-11 border-b border-white/[0.06] shrink-0">
+            <div className="flex items-center justify-between px-4 h-11 border-b border-border shrink-0">
               <div className="flex items-center gap-2">
                 <Info className="w-4 h-4 text-accent" />
-                <span className="text-[13px] font-semibold text-white/90">Process Details</span>
+                <span className="text-[13px] font-semibold text-text-primary">Process Details</span>
               </div>
               <button
                 id="close-process-panel"
                 onClick={() => { setSelectedPid(null); setDetails(null); }}
                 className="flex items-center justify-center w-7 h-7 rounded-md
-                           text-white/30 hover:text-white/70 hover:bg-white/[0.06]
+                           text-text-tertiary hover:text-text-primary hover:bg-surface-hover
                            transition-all duration-200"
                 title="Close panel"
               >
@@ -1018,14 +1038,14 @@ export default function ProcessManager() {
                           className="w-6 h-6 object-contain"
                         />
                       )}
-                      <h3 className="text-[14px] font-semibold text-white/90 leading-tight">
+                      <h3 className="text-[14px] font-semibold text-text-primary leading-tight">
                         {details.name}
                       </h3>
                     </div>
                     {details.description && (
-                      <p className="text-[12px] text-white/50 leading-relaxed mb-2">{details.description}</p>
+                      <p className="text-[12px] text-text-secondary leading-relaxed mb-2">{details.description}</p>
                     )}
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <button
                         onClick={handleWhatIsThis}
                         className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
@@ -1035,13 +1055,53 @@ export default function ProcessManager() {
                         <ExternalLink className="w-3 h-3" />
                         What is this?
                       </button>
+                      {details.path && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => {
+                              if (!vtExpanded && !fileHash) {
+                                setHashLoading(true);
+                                invoke<string>("get_file_hash", { path: details.path })
+                                  .then(setFileHash)
+                                  .catch(() => setFileHash(null))
+                                  .finally(() => setHashLoading(false));
+                              }
+                              setVtExpanded(!vtExpanded);
+                            }}
+                            className={`flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
+                                       transition-all duration-200 border
+                                       ${vtExpanded
+                                         ? "bg-success/15 text-success border-success/25"
+                                         : "bg-surface text-text-secondary border-border hover:text-success hover:border-success/20"
+                                       }`}
+                          >
+                            <Shield className="w-3 h-3" />
+                            VirusTotal
+                          </button>
+                          <div className="relative group">
+                            <button
+                              className="flex items-center justify-center w-5 h-5 rounded-full text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all"
+                              title="About VirusTotal"
+                            >
+                              <Info className="w-3 h-3" />
+                            </button>
+                            <div className="absolute right-0 top-full mt-2 w-[220px] px-3 py-2 rounded-lg
+                                            bg-[#1a1a2e]/95 border border-white/10 shadow-xl text-[11px] text-white/60 leading-relaxed
+                                            opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto
+                                            transition-opacity duration-200 z-50">
+                              VirusTotal scans files against 70+ antivirus engines. Click to compute the SHA256 hash and check if this file has been flagged as malicious.
+                              <div className="absolute right-3 bottom-full w-2 h-2 bg-[#1a1a2e]/95 border-l border-t border-white/10 rotate-45 mb-[-5px]" />
+                            </div>
+                          </div>
+                        </div>
+                      )}
                       <button
                         onClick={() => handleToggleFavorite(details)}
                         className={`flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
                                    transition-all duration-200 border
                                    ${isFavorite(details.name)
                                      ? "bg-warning/10 text-warning border-warning/20"
-                                     : "bg-white/[0.04] text-white/50 border-white/10 hover:text-warning hover:border-warning/20"
+                                     : "bg-surface text-text-secondary border-border hover:text-warning hover:border-warning/20"
                                    }`}
                       >
                         <Star className={`w-3 h-3 ${isFavorite(details.name) ? "fill-warning" : ""}`} />
@@ -1059,7 +1119,22 @@ export default function ProcessManager() {
                     badge={details.status === "Running" ? "success" : "neutral"} />
 
                   {details.path && (
-                    <DetailField icon={<FileText className="w-3.5 h-3.5" />} label="Path" value={details.path} mono />
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center gap-1.5 text-text-tertiary">
+                        <FileText className="w-3.5 h-3.5" />
+                        <span className="text-[10px] font-semibold uppercase tracking-wider">Path</span>
+                        <button
+                          onClick={() => handleOpenFileLocation(details as any)}
+                          className="flex items-center justify-center w-5 h-5 rounded text-text-tertiary hover:text-accent hover:bg-surface-hover transition-all ml-auto"
+                          title="Open containing folder"
+                        >
+                          <FolderOpen className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <span className="font-mono text-[11.5px] text-accent/70 bg-surface px-2.5 py-1.5 rounded-md border border-border break-all">
+                        {details.path}
+                      </span>
+                    </div>
                   )}
                   {details.command_line && (
                     <DetailField icon={<ChevronRight className="w-3.5 h-3.5" />} label="Command Line" value={details.command_line} mono multiline />
@@ -1079,7 +1154,7 @@ export default function ProcessManager() {
 
                   {/* Priority Control */}
                   <div className="flex flex-col gap-1.5">
-                    <div className="flex items-center gap-1.5 text-white/35">
+                    <div className="flex items-center gap-1.5 text-text-tertiary">
                       <ChevronRight className="w-3.5 h-3.5" />
                       <span className="text-[10px] font-semibold uppercase tracking-wider">Priority</span>
                     </div>
@@ -1088,8 +1163,8 @@ export default function ProcessManager() {
                         onClick={() => setPriorityDropdown(!priorityDropdown)}
                         className={`flex items-center justify-between w-full h-7 px-2.5 rounded-md text-[11px] font-medium
                                    transition-all duration-200 border
-                                   ${PRIORITY_COLORS[details.priority || "Normal"] || "text-white/60 bg-white/[0.04]"}
-                                   border-white/10 hover:border-white/20`}
+                                   ${PRIORITY_COLORS[details.priority || "Normal"] || "text-text-secondary bg-surface"}
+                                   border-border hover:border-border`}
                       >
                         <span>{details.priority || "Normal"}</span>
                         <ChevronDown className={`w-3 h-3 transition-transform ${priorityDropdown ? "rotate-180" : ""}`} />
@@ -1111,8 +1186,8 @@ export default function ProcessManager() {
                                 }
                               }}
                               className={`w-full text-left px-3 py-1.5 text-[11px] font-medium
-                                         transition-colors duration-150 hover:bg-white/[0.06]
-                                         ${(details.priority || "Normal") === level ? "text-accent" : "text-white/60"}`}
+                                         transition-colors duration-150 hover:bg-surface-hover
+                                         ${(details.priority || "Normal") === level ? "text-accent" : "text-text-secondary"}`}
                             >
                               {level}
                             </button>
@@ -1153,7 +1228,7 @@ export default function ProcessManager() {
                         setAffinityExpanded(next);
                         if (next && !affinity) loadAffinity(details.pid);
                       }}
-                      className="flex items-center gap-1.5 text-white/35 hover:text-white/60 transition-colors"
+                      className="flex items-center gap-1.5 text-text-tertiary hover:text-text-secondary transition-colors"
                     >
                       <ChevronRight className={`w-3.5 h-3.5 transition-transform ${affinityExpanded ? "rotate-90" : ""}`} />
                       <Cpu className="w-3.5 h-3.5" />
@@ -1181,7 +1256,7 @@ export default function ProcessManager() {
                                                transition-all duration-200 border
                                                ${isSet
                                                  ? "bg-accent/15 text-accent border-accent/30"
-                                                 : "bg-white/[0.03] text-white/25 border-white/[0.06] hover:text-white/50"
+                                                 : "bg-surface text-text-tertiary border-border hover:text-text-secondary"
                                                }`}
                                     title={`Core ${i}`}
                                   >
@@ -1204,8 +1279,8 @@ export default function ProcessManager() {
                               <button
                                 onClick={() => setPendingAffinity(affinity.system_mask)}
                                 className="h-6 px-3 rounded-md text-[10px] font-medium
-                                           bg-white/[0.04] text-white/50 border border-white/10
-                                           hover:text-white/70 transition-all"
+                                           bg-surface text-text-secondary border border-border
+                                           hover:text-text-primary transition-all"
                               >
                                 All Cores
                               </button>
@@ -1213,8 +1288,8 @@ export default function ProcessManager() {
                                 onClick={() => setPendingAffinity(affinity.process_mask)}
                                 disabled={pendingAffinity === affinity.process_mask}
                                 className="h-6 px-3 rounded-md text-[10px] font-medium
-                                           bg-white/[0.04] text-white/50 border border-white/10
-                                           hover:text-white/70 disabled:opacity-30
+                                           bg-surface text-text-secondary border border-border
+                                           hover:text-text-primary disabled:opacity-30
                                            transition-all"
                               >
                                 Reset
@@ -1222,14 +1297,14 @@ export default function ProcessManager() {
                             </div>
                           </>
                         ) : (
-                          <span className="text-[11px] text-white/25">Unable to load affinity data</span>
+                          <span className="text-[11px] text-text-tertiary">Unable to load affinity data</span>
                         )}
                       </div>
                     )}
                   </div>
 
                   {/* DLL Inspector */}
-                  <div className="border-t border-white/[0.04] pt-2 mt-2">
+                  <div className="border-t border-border pt-2 mt-2">
                     <button
                       onClick={() => {
                         if (!dllsExpanded && dlls.length === 0) {
@@ -1241,7 +1316,7 @@ export default function ProcessManager() {
                         }
                         setDllsExpanded(!dllsExpanded);
                       }}
-                      className="flex items-center gap-2 text-white/40 hover:text-white/70 transition-colors w-full"
+                      className="flex items-center gap-2 text-text-tertiary hover:text-text-primary transition-colors w-full"
                     >
                       <Library className="w-3.5 h-3.5" />
                       <span className="text-[10px] font-semibold uppercase tracking-wider">Loaded DLLs</span>
@@ -1257,10 +1332,10 @@ export default function ProcessManager() {
                         {dllsLoading ? (
                           <div className="flex items-center gap-2 py-4 justify-center">
                             <RefreshCw className="w-3.5 h-3.5 text-accent animate-spin" />
-                            <span className="text-[11px] text-white/30">Loading modules...</span>
+                            <span className="text-[11px] text-text-tertiary">Loading modules...</span>
                           </div>
                         ) : dlls.length === 0 ? (
-                          <span className="text-[11px] text-white/25">No modules found (may need admin)</span>
+                          <span className="text-[11px] text-text-tertiary">No modules found (may need admin)</span>
                         ) : (
                           <>
                             <input
@@ -1276,12 +1351,12 @@ export default function ProcessManager() {
                                 .map((dll, i) => (
                                   <div
                                     key={i}
-                                    className="flex items-center gap-2 px-2 py-1 rounded text-[11px] hover:bg-white/[0.04] transition-colors"
+                                    className="flex items-center gap-2 px-2 py-1 rounded text-[11px] hover:bg-surface transition-colors"
                                     title={dll.path}
                                   >
                                     <Library className="w-3 h-3 text-accent/40 shrink-0" />
-                                    <span className="text-white/60 truncate flex-1">{dll.name}</span>
-                                    <span className="text-white/20 text-[10px] font-mono tabular-nums shrink-0">
+                                    <span className="text-text-secondary truncate flex-1">{dll.name}</span>
+                                    <span className="text-text-tertiary text-[10px] font-mono tabular-nums shrink-0">
                                       {dll.size_bytes > 1024 * 1024
                                         ? `${(dll.size_bytes / (1024 * 1024)).toFixed(1)} MB`
                                         : `${(dll.size_bytes / 1024).toFixed(0)} KB`}
@@ -1295,76 +1370,50 @@ export default function ProcessManager() {
                     )}
                   </div>
 
-                  {/* VirusTotal Hash Scanner */}
-                  {details.path && (
-                    <div className="border-t border-white/[0.04] pt-2 mt-2">
-                      <button
-                        onClick={() => {
-                          if (!vtExpanded && !fileHash) {
-                            setHashLoading(true);
-                            invoke<string>("get_file_hash", { path: details.path })
-                              .then(setFileHash)
-                              .catch(() => setFileHash(null))
-                              .finally(() => setHashLoading(false));
-                          }
-                          setVtExpanded(!vtExpanded);
-                        }}
-                        className="flex items-center gap-2 text-white/40 hover:text-white/70 transition-colors w-full"
-                      >
-                        <Shield className="w-3.5 h-3.5" />
-                        <span className="text-[10px] font-semibold uppercase tracking-wider">VirusTotal</span>
-                        {fileHash && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-success/10 text-success/70 font-bold">
-                            SHA256
-                          </span>
-                        )}
-                        <ChevronRight className={`w-3.5 h-3.5 ml-auto transition-transform ${vtExpanded ? "rotate-90" : ""}`} />
-                      </button>
-                      {vtExpanded && (
-                        <div className="mt-2 space-y-2">
-                          {hashLoading ? (
-                            <div className="flex items-center gap-2 py-3 justify-center">
-                              <RefreshCw className="w-3.5 h-3.5 text-accent animate-spin" />
-                              <span className="text-[11px] text-white/30">Computing SHA256 hash...</span>
-                            </div>
-                          ) : fileHash ? (
-                            <>
-                              <div className="flex items-center gap-2 px-2 py-1.5 rounded bg-white/[0.03] border border-white/[0.06]">
-                                <span className="text-[10px] font-mono text-white/40 truncate flex-1">{fileHash}</span>
-                                <button
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(fileHash);
-                                    showToast("Hash copied to clipboard", "success");
-                                  }}
-                                  className="shrink-0 text-white/30 hover:text-white/60 transition-colors"
-                                  title="Copy hash"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                </button>
-                              </div>
-                              <a
-                                href={`https://www.virustotal.com/gui/file/${fileHash}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="flex items-center gap-2 px-3 py-2 rounded-lg text-[11px] font-medium
-                                           bg-accent/10 border border-accent/20 text-accent
-                                           hover:bg-accent/15 transition-all cursor-pointer"
-                              >
-                                <Globe className="w-3.5 h-3.5" />
-                                Check on VirusTotal
-                                <ExternalLink className="w-3 h-3 ml-auto" />
-                              </a>
-                            </>
-                          ) : (
-                            <span className="text-[11px] text-white/25">Unable to compute file hash</span>
-                          )}
+                  {/* VirusTotal Expanded Content */}
+                  {vtExpanded && details.path && (
+                    <div className="space-y-2">
+                      {hashLoading ? (
+                        <div className="flex items-center gap-2 py-3 justify-center">
+                          <RefreshCw className="w-3.5 h-3.5 text-accent animate-spin" />
+                          <span className="text-[11px] text-text-tertiary">Computing SHA256 hash...</span>
                         </div>
+                      ) : fileHash ? (
+                        <>
+                          <div className="flex items-center gap-2 px-2 py-1.5 rounded bg-surface border border-border">
+                            <span className="text-[10px] font-mono text-text-tertiary truncate flex-1">{fileHash}</span>
+                            <button
+                              onClick={() => {
+                                navigator.clipboard.writeText(fileHash);
+                                showToast("Hash copied to clipboard", "success");
+                              }}
+                              className="shrink-0 text-text-tertiary hover:text-text-secondary transition-colors"
+                              title="Copy hash"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <a
+                            href={`https://www.virustotal.com/gui/file/${fileHash}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-2 px-3 py-2 rounded-lg text-[11px] font-medium
+                                       bg-accent/10 border border-accent/20 text-accent
+                                       hover:bg-accent/15 transition-all cursor-pointer"
+                          >
+                            <Globe className="w-3.5 h-3.5" />
+                            Check on VirusTotal
+                            <ExternalLink className="w-3 h-3 ml-auto" />
+                          </a>
+                        </>
+                      ) : (
+                        <span className="text-[11px] text-text-tertiary">Unable to compute file hash</span>
                       )}
                     </div>
                   )}
 
                   {/* Network Connections */}
-                  <div className="border-t border-white/[0.04] pt-2 mt-2">
+                  <div className="border-t border-border pt-2 mt-2">
                     <button
                       onClick={() => {
                         if (!connsExpanded && connections.length === 0) {
@@ -1376,7 +1425,7 @@ export default function ProcessManager() {
                         }
                         setConnsExpanded(!connsExpanded);
                       }}
-                      className="flex items-center gap-2 text-white/40 hover:text-white/70 transition-colors w-full"
+                      className="flex items-center gap-2 text-text-tertiary hover:text-text-primary transition-colors w-full"
                     >
                       <Globe className="w-3.5 h-3.5" />
                       <span className="text-[10px] font-semibold uppercase tracking-wider">Network</span>
@@ -1392,34 +1441,34 @@ export default function ProcessManager() {
                         {connsLoading ? (
                           <div className="flex items-center gap-2 py-3 justify-center">
                             <RefreshCw className="w-3.5 h-3.5 text-accent animate-spin" />
-                            <span className="text-[11px] text-white/30">Loading connections...</span>
+                            <span className="text-[11px] text-text-tertiary">Loading connections...</span>
                           </div>
                         ) : connections.length === 0 ? (
-                          <span className="text-[11px] text-white/25">No active connections</span>
+                          <span className="text-[11px] text-text-tertiary">No active connections</span>
                         ) : (
                           <div className="max-h-[180px] overflow-y-auto space-y-0.5">
                             {connections.map((conn, i) => (
                               <div
                                 key={i}
-                                className="flex items-center gap-2 px-2 py-1.5 rounded text-[10px] hover:bg-white/[0.04] transition-colors"
+                                className="flex items-center gap-2 px-2 py-1.5 rounded text-[10px] hover:bg-surface transition-colors"
                               >
                                 <span className={`shrink-0 px-1 py-0.5 rounded text-[8px] font-bold uppercase ${
                                   conn.protocol === "TCP" ? "bg-accent/10 text-accent" : "bg-warning/10 text-warning"
                                 }`}>
                                   {conn.protocol}
                                 </span>
-                                <span className="font-mono text-white/50 truncate flex-1" title={conn.local_addr}>
+                                <span className="font-mono text-text-secondary truncate flex-1" title={conn.local_addr}>
                                   {conn.local_addr}
                                 </span>
-                                <span className="text-white/15">→</span>
-                                <span className="font-mono text-white/40 truncate flex-1" title={conn.remote_addr}>
+                                <span className="text-text-tertiary">→</span>
+                                <span className="font-mono text-text-tertiary truncate flex-1" title={conn.remote_addr}>
                                   {conn.remote_addr}
                                 </span>
                                 <span className={`shrink-0 px-1.5 py-0.5 rounded text-[8px] font-semibold ${
                                   conn.state === "Established" ? "bg-success/10 text-success"
                                   : conn.state === "Listen" ? "bg-[#38bdf8]/10 text-[#38bdf8]"
                                   : conn.state === "TimeWait" ? "bg-warning/10 text-warning"
-                                  : "bg-white/[0.04] text-white/30"
+                                  : "bg-surface text-text-tertiary"
                                 }`}>
                                   {conn.state}
                                 </span>
@@ -1432,7 +1481,7 @@ export default function ProcessManager() {
                   </div>
                 </div>
               ) : (
-                <div className="text-center text-[12px] text-white/30 py-6">
+                <div className="text-center text-[12px] text-text-tertiary py-6">
                   No details available
                 </div>
               )}
@@ -1440,6 +1489,44 @@ export default function ProcessManager() {
           </div>
         )}
       </div>
+
+      {/* CSV Export Notification */}
+      {csvNotification && (
+        <div className="fixed bottom-4 right-4 z-[90] flex items-center gap-3 px-4 py-3 rounded-xl
+                        backdrop-blur-xl border shadow-lg shadow-black/20
+                        bg-success/10 border-success/25 animate-slide-up"
+             style={{ maxWidth: "420px" }}>
+          <span className="text-success shrink-0 mt-0.5">
+            <CheckCircle2 className="w-4 h-4" />
+          </span>
+          <p className="text-[13px] leading-relaxed flex-1 text-success/90">
+            Exported to {csvNotification.filename}
+          </p>
+          <button
+            onClick={async () => {
+              try {
+                await invoke("open_downloads_folder");
+              } catch {
+                showToast("Check your Downloads folder", "info");
+              }
+            }}
+            className="shrink-0 flex items-center gap-1.5 h-7 px-3 rounded-lg text-[12px] font-semibold
+                       bg-success/20 text-success hover:bg-success/30 border border-success/25
+                       transition-all duration-200"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            Open
+          </button>
+          <button
+            onClick={() => { setCsvNotification(null); if (csvNotifTimerRef.current) clearTimeout(csvNotifTimerRef.current); }}
+            className="shrink-0 flex items-center justify-center w-5 h-5 rounded
+                       text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
+                       transition-all duration-150 mt-0.5"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
 
       {/* Kill Confirmation Modal */}
       {killTarget && (
@@ -1450,15 +1537,15 @@ export default function ProcessManager() {
                 <AlertTriangle className="w-5 h-5 text-danger" />
               </div>
               <div>
-                <h3 className="text-[14px] font-semibold text-white/90">Kill Process</h3>
-                <p className="text-[12px] text-white/50">This action cannot be undone</p>
+                <h3 className="text-[14px] font-semibold text-text-primary">Kill Process</h3>
+                <p className="text-[12px] text-text-secondary">This action cannot be undone</p>
               </div>
             </div>
 
-            <p className="text-[13px] text-white/70 leading-relaxed">
+            <p className="text-[13px] text-text-secondary leading-relaxed">
               Are you sure you want to terminate{" "}
-              <span className="font-semibold text-white/90">{killTarget.name}</span>{" "}
-              <span className="text-white/40 font-mono">(PID {killTarget.pid})</span>?
+              <span className="font-semibold text-text-primary">{killTarget.name}</span>{" "}
+              <span className="text-text-tertiary font-mono">(PID {killTarget.pid})</span>?
             </p>
 
             <div className="flex justify-end gap-2 pt-1">
@@ -1466,8 +1553,8 @@ export default function ProcessManager() {
                 id="kill-cancel"
                 onClick={() => setKillTarget(null)}
                 className="h-8 px-4 rounded-lg text-[12.5px] font-medium
-                           bg-white/[0.06] text-white/70 hover:bg-white/[0.1]
-                           transition-colors duration-200 border border-white/10"
+                           bg-surface-hover text-text-secondary hover:bg-surface-hover
+                           transition-colors duration-200 border border-border"
               >
                 Cancel
               </button>
@@ -1495,15 +1582,15 @@ export default function ProcessManager() {
                 <GitBranch className="w-5 h-5 text-danger" />
               </div>
               <div>
-                <h3 className="text-[14px] font-semibold text-white/90">End Process Tree</h3>
-                <p className="text-[12px] text-white/50">Kill process and all child processes</p>
+                <h3 className="text-[14px] font-semibold text-text-primary">End Process Tree</h3>
+                <p className="text-[12px] text-text-secondary">Kill process and all child processes</p>
               </div>
             </div>
 
-            <p className="text-[13px] text-white/70 leading-relaxed">
+            <p className="text-[13px] text-text-secondary leading-relaxed">
               This will terminate{" "}
-              <span className="font-semibold text-white/90">{killTreeTarget.name}</span>{" "}
-              <span className="text-white/40 font-mono">(PID {killTreeTarget.pid})</span>{" "}
+              <span className="font-semibold text-text-primary">{killTreeTarget.name}</span>{" "}
+              <span className="text-text-tertiary font-mono">(PID {killTreeTarget.pid})</span>{" "}
               and <span className="font-semibold text-warning">all of its child processes</span>.
             </p>
             {childCount.get(killTreeTarget.pid) && (
@@ -1519,8 +1606,8 @@ export default function ProcessManager() {
               <button
                 onClick={() => setKillTreeTarget(null)}
                 className="h-8 px-4 rounded-lg text-[12.5px] font-medium
-                           bg-white/[0.06] text-white/70 hover:bg-white/[0.1]
-                           transition-colors duration-200 border border-white/10"
+                           bg-surface-hover text-text-secondary hover:bg-surface-hover
+                           transition-colors duration-200 border border-border"
               >
                 Cancel
               </button>
@@ -1544,7 +1631,7 @@ export default function ProcessManager() {
         <div
           ref={contextRef}
           className="fixed z-50 glass-panel-strong rounded-lg overflow-hidden py-1 shadow-2xl min-w-[180px]
-                     animate-fade-in border border-white/10"
+                     animate-fade-in border border-border"
           style={{
             left: Math.min(contextMenu.x, window.innerWidth - 200),
             top: Math.min(contextMenu.y, window.innerHeight - 260),
@@ -1552,25 +1639,25 @@ export default function ProcessManager() {
         >
           <button
             onClick={() => { handleRowClick(contextMenu.proc); setContextMenu(null); }}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-white/70
-                       hover:bg-white/[0.06] transition-colors"
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-text-secondary
+                       hover:bg-surface-hover transition-colors"
           >
             <Info className="w-3.5 h-3.5" /> View Details
           </button>
           <button
             onClick={() => { handleToggleFavorite(contextMenu.proc); setContextMenu(null); }}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-white/70
-                       hover:bg-white/[0.06] transition-colors"
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-text-secondary
+                       hover:bg-surface-hover transition-colors"
           >
             <Star className={`w-3.5 h-3.5 ${isFavorite(contextMenu.proc.name) ? "fill-warning text-warning" : ""}`} />
             {isFavorite(contextMenu.proc.name) ? "Remove Favorite" : "Add Favorite"}
           </button>
-          <div className="h-px bg-white/[0.06] my-1" />
+          <div className="h-px bg-border my-1" />
           {contextMenu.proc.path && (
             <button
               onClick={() => { handleOpenFileLocation(contextMenu.proc); setContextMenu(null); }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-white/70
-                         hover:bg-white/[0.06] transition-colors"
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-text-secondary
+                         hover:bg-surface-hover transition-colors"
             >
               <FolderOpen className="w-3.5 h-3.5" /> Open File Location
             </button>
@@ -1582,12 +1669,12 @@ export default function ProcessManager() {
               await open(`https://www.google.com/search?q=${q}`);
               setContextMenu(null);
             }}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-white/70
-                       hover:bg-white/[0.06] transition-colors"
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-text-secondary
+                       hover:bg-surface-hover transition-colors"
           >
             <ExternalLink className="w-3.5 h-3.5" /> What is This?
           </button>
-          <div className="h-px bg-white/[0.06] my-1" />
+          <div className="h-px bg-border my-1" />
           {/* Suspend / Resume */}
           {contextMenu.proc.status === "Stopped" || contextMenu.proc.status === "Suspended" ? (
             <button
@@ -1606,7 +1693,7 @@ export default function ProcessManager() {
               <Pause className="w-3.5 h-3.5" /> Suspend Process
             </button>
           )}
-          <div className="h-px bg-white/[0.06] my-1" />
+          <div className="h-px bg-border my-1" />
           <button
             onClick={() => { setKillTarget(contextMenu.proc); setContextMenu(null); }}
             className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-danger/80
@@ -1621,7 +1708,7 @@ export default function ProcessManager() {
           >
             <GitBranch className="w-3.5 h-3.5" /> End Process Tree
           </button>
-          <div className="h-px bg-white/[0.06] my-1" />
+          <div className="h-px bg-border my-1" />
           {/* Efficiency Mode */}
           <button
             onClick={async () => {
@@ -1660,7 +1747,7 @@ interface DetailFieldProps {
 function DetailField({ icon, label, value, mono, multiline, badge }: DetailFieldProps) {
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-1.5 text-white/35">
+      <div className="flex items-center gap-1.5 text-text-tertiary">
         {icon}
         <span className="text-[10px] font-semibold uppercase tracking-wider">{label}</span>
       </div>
@@ -1673,7 +1760,7 @@ function DetailField({ icon, label, value, mono, multiline, badge }: DetailField
                 ? "bg-danger/15 text-danger"
                 : badge === "warning"
                   ? "bg-warning/15 text-warning"
-                  : "bg-white/[0.06] text-white/60"
+                  : "bg-surface-hover text-text-secondary"
             }`}
         >
           {value}
@@ -1682,8 +1769,8 @@ function DetailField({ icon, label, value, mono, multiline, badge }: DetailField
         <span
           className={`text-[12.5px] leading-relaxed break-all
             ${mono
-              ? "font-mono text-[11.5px] text-accent/70 bg-white/[0.03] px-2.5 py-1.5 rounded-md border border-white/[0.05]"
-              : "text-white/75"
+              ? "font-mono text-[11.5px] text-accent/70 bg-surface px-2.5 py-1.5 rounded-md border border-border"
+              : "text-text-primary"
             }
             ${multiline ? "whitespace-pre-wrap" : ""}
           `}

@@ -126,7 +126,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               <button
                 onClick={() => dismissToast(toast.id)}
                 className="shrink-0 flex items-center justify-center w-5 h-5 rounded
-                           text-white/25 hover:text-white/60 hover:bg-white/[0.06]
+                           text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
                            transition-all duration-150 mt-0.5"
               >
                 <X className="w-3 h-3" />

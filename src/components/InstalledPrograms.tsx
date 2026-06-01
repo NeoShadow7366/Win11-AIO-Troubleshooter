@@ -8,6 +8,9 @@ import {
   X,
   Eye,
   EyeOff,
+  Star,
+  FolderOpen,
+  ExternalLink,
 } from "lucide-react";
 import type { InstalledProgram } from "../types";
 import { useToast } from "./ToastProvider";
@@ -47,7 +50,35 @@ export default function InstalledPrograms() {
   const [showSystem, setShowSystem] = useState(false);
   const [selectedProgram, setSelectedProgram] = useState<InstalledProgram | null>(null);
   const [confirmUninstall, setConfirmUninstall] = useState<InstalledProgram | null>(null);
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("aio-program-favorites") || "[]");
+    } catch { return []; }
+  });
   const { showToast } = useToast();
+
+  const isFavorite = (name: string) => favorites.includes(name);
+
+  const toggleFavorite = (name: string) => {
+    setFavorites((prev) => {
+      const next = prev.includes(name) ? prev.filter((f) => f !== name) : [...prev, name];
+      localStorage.setItem("aio-program-favorites", JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const handleOpenFolder = async (location: string) => {
+    try {
+      await invoke("open_path_in_explorer", { path: location });
+    } catch (err) {
+      showToast(`Failed to open folder: ${err}`, "error");
+    }
+  };
+
+  const handleWhatIsThis = (prog: InstalledProgram) => {
+    const query = encodeURIComponent(`${prog.name} ${prog.publisher || ""} software`);
+    window.open(`https://www.google.com/search?q=${query}`, "_blank");
+  };
 
   const fetchPrograms = useCallback(async () => {
     setLoading(true);
@@ -231,6 +262,44 @@ export default function InstalledPrograms() {
             </div>
 
             <div className="p-4 flex flex-col gap-3 overflow-y-auto flex-1">
+              {/* Action Buttons */}
+              <div className="flex items-center gap-2 flex-wrap mb-1">
+                <button
+                  onClick={() => handleWhatIsThis(selectedProgram)}
+                  className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
+                             bg-accent/10 text-accent/80 hover:bg-accent/20 hover:text-accent
+                             transition-all duration-200 border border-accent/20"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  What is this?
+                </button>
+                {selectedProgram.install_location && (
+                  <button
+                    onClick={() => handleOpenFolder(selectedProgram.install_location!)}
+                    className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
+                               bg-surface text-text-secondary border border-border
+                               hover:text-text-primary hover:bg-surface-hover
+                               transition-all duration-200"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    Open Folder
+                  </button>
+                )}
+                <button
+                  onClick={() => toggleFavorite(selectedProgram.name)}
+                  className={`flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
+                             transition-all duration-200 border
+                             ${isFavorite(selectedProgram.name)
+                               ? "bg-warning/10 text-warning border-warning/20"
+                               : "bg-surface text-text-secondary border-border hover:text-warning hover:border-warning/20"
+                             }`}
+                >
+                  <Star className={`w-3 h-3 ${isFavorite(selectedProgram.name) ? "fill-warning" : ""}`} />
+                  {isFavorite(selectedProgram.name) ? "Favorited" : "Favorite"}
+                </button>
+              </div>
+
+              {/* Info Fields */}
               <DetailRow label="Version" value={selectedProgram.version || "N/A"} />
               <DetailRow label="Publisher" value={selectedProgram.publisher || "N/A"} />
               <DetailRow label="Install Date" value={formatInstallDate(selectedProgram.install_date)} />

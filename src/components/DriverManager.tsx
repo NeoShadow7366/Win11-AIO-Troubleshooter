@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Search,
@@ -13,6 +13,9 @@ import {
   Wifi,
   Usb,
   X,
+  ChevronDown,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import type { DriverInfo } from "../types";
 import { useToast } from "./ToastProvider";
@@ -56,6 +59,78 @@ function StatusBadge({ status, hasProblem }: { status: string; hasProblem: boole
   );
 }
 
+/* ─── Custom Dropdown ─── */
+function FilterDropdown({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { key: string; label: string; count: number }[];
+  onChange: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
+
+  const selected = options.find((o) => o.key === value);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen(!open)}
+        className={`flex items-center gap-2 h-9 px-3 rounded-lg text-[12px] font-medium
+                    border transition-all duration-200 min-w-[120px]
+                    ${open
+                      ? "border-accent/30 bg-accent/[0.06] text-accent"
+                      : "border-border bg-surface text-text-secondary hover:text-text-primary hover:bg-surface-hover"
+                    }`}
+      >
+        <span className="truncate">{selected?.label || label}</span>
+        <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+      </button>
+
+      {open && (
+        <div className="absolute top-full left-0 mt-1 z-50 w-64 max-h-[320px] overflow-y-auto
+                        rounded-xl border border-border shadow-xl shadow-black/30
+                        bg-[var(--color-surface)] backdrop-blur-xl animate-fade-in">
+          {options.map((opt) => (
+            <button
+              key={opt.key}
+              onClick={() => { onChange(opt.key); setOpen(false); }}
+              className={`w-full flex items-center justify-between px-3 py-2 text-[12px] text-left
+                          transition-colors duration-100
+                          ${value === opt.key
+                            ? "bg-accent/10 text-accent font-medium"
+                            : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
+                          }`}
+            >
+              <span className="truncate">{opt.label}</span>
+              <span className={`text-[10px] tabular-nums shrink-0 ml-2 px-1.5 py-0.5 rounded-full
+                               ${value === opt.key ? "bg-accent/15 text-accent" : "bg-surface-hover text-text-tertiary"}`}>
+                {opt.count}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ─── Sort Types ─── */
+type SortKey = "name" | "manufacturer" | "driver_version" | "device_class" | "status";
+type SortDir = "asc" | "desc";
+
 /* ─── Component ─── */
 export default function DriverManager() {
   const [drivers, setDrivers] = useState<DriverInfo[]>([]);
@@ -63,7 +138,11 @@ export default function DriverManager() {
   const [search, setSearch] = useState("");
   const [filterClass, setFilterClass] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<string>("all");
+  const [filterSigned, setFilterSigned] = useState<string>("all");
+  const [filterManufacturer, setFilterManufacturer] = useState<string>("all");
   const [selectedDriver, setSelectedDriver] = useState<DriverInfo | null>(null);
+  const [sortKey, setSortKey] = useState<SortKey>("name");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
   const { showToast } = useToast();
 
   const fetchDrivers = useCallback(async () => {
@@ -88,9 +167,15 @@ export default function DriverManager() {
     return Array.from(classes).sort();
   }, [drivers]);
 
+  // Get unique manufacturers for filter
+  const manufacturers = useMemo(() => {
+    const mfrs = new Set(drivers.map((d) => d.manufacturer).filter(Boolean));
+    return Array.from(mfrs).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  }, [drivers]);
+
   // Filter drivers
   const filtered = useMemo(() => {
-    return drivers.filter((d) => {
+    let result = drivers.filter((d) => {
       if (search) {
         const q = search.toLowerCase();
         if (
@@ -102,21 +187,88 @@ export default function DriverManager() {
           return false;
       }
       if (filterClass !== "all" && d.device_class !== filterClass) return false;
+      if (filterManufacturer !== "all" && d.manufacturer !== filterManufacturer) return false;
       if (filterStatus === "problem" && !d.has_problem) return false;
       if (filterStatus === "ok" && d.has_problem) return false;
+      if (filterSigned === "signed" && !d.is_signed) return false;
+      if (filterSigned === "unsigned" && d.is_signed) return false;
       return true;
     });
-  }, [drivers, search, filterClass, filterStatus]);
+
+    // Sort
+    result.sort((a, b) => {
+      let cmp = 0;
+      switch (sortKey) {
+        case "name":
+          cmp = (a.name || a.device_name).toLowerCase().localeCompare((b.name || b.device_name).toLowerCase());
+          break;
+        case "manufacturer":
+          cmp = a.manufacturer.toLowerCase().localeCompare(b.manufacturer.toLowerCase());
+          break;
+        case "driver_version":
+          cmp = a.driver_version.localeCompare(b.driver_version);
+          break;
+        case "device_class":
+          cmp = a.device_class.toLowerCase().localeCompare(b.device_class.toLowerCase());
+          break;
+        case "status":
+          cmp = (a.has_problem ? 0 : 1) - (b.has_problem ? 0 : 1);
+          break;
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+
+    return result;
+  }, [drivers, search, filterClass, filterManufacturer, filterStatus, filterSigned, sortKey, sortDir]);
 
   // Stats
   const problemCount = drivers.filter((d) => d.has_problem).length;
   const unsignedCount = drivers.filter((d) => !d.is_signed).length;
 
+  // Sort handler
+  const handleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir("asc");
+    }
+  };
+
+  // Column definitions
+  const columns: { key: SortKey; label: string; width: string }[] = [
+    { key: "name", label: "Device", width: "flex-1 min-w-0" },
+    { key: "manufacturer", label: "Manufacturer", width: "w-[150px] shrink-0" },
+    { key: "driver_version", label: "Version", width: "w-[120px] shrink-0" },
+    { key: "device_class", label: "Class", width: "w-[100px] shrink-0" },
+    { key: "status", label: "Status", width: "w-[80px] shrink-0" },
+  ];
+
+  // Class dropdown options
+  const classOptions = useMemo(() => [
+    { key: "all", label: "All Classes", count: drivers.length },
+    ...deviceClasses.map((cls) => ({
+      key: cls,
+      label: cls,
+      count: drivers.filter((d) => d.device_class === cls).length,
+    })),
+  ], [drivers, deviceClasses]);
+
+  // Manufacturer dropdown options
+  const mfrOptions = useMemo(() => [
+    { key: "all", label: "All Manufacturers", count: drivers.length },
+    ...manufacturers.map((mfr) => ({
+      key: mfr,
+      label: mfr,
+      count: drivers.filter((d) => d.manufacturer === mfr).length,
+    })),
+  ], [drivers, manufacturers]);
+
   return (
     <div className="flex flex-col gap-4 h-full animate-fade-in">
       {/* Toolbar */}
-      <div className="flex items-center gap-3">
-        <div className="relative flex-1 max-w-sm">
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="relative flex-1 max-w-sm min-w-[180px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-tertiary" />
           <input
             type="text"
@@ -127,36 +279,58 @@ export default function DriverManager() {
           />
         </div>
 
-        {/* Class filter */}
-        <select
+        {/* Class filter dropdown */}
+        <FilterDropdown
+          label="All Classes"
           value={filterClass}
-          onChange={(e) => setFilterClass(e.target.value)}
-          className="h-9 px-3 rounded-lg text-[12px] bg-surface border border-border
-                     text-text-secondary cursor-pointer"
-        >
-          <option value="all">All Classes ({drivers.length})</option>
-          {deviceClasses.map((cls) => (
-            <option key={cls} value={cls}>
-              {cls} ({drivers.filter((d) => d.device_class === cls).length})
-            </option>
-          ))}
-        </select>
+          options={classOptions}
+          onChange={setFilterClass}
+        />
+
+        {/* Manufacturer filter dropdown */}
+        <FilterDropdown
+          label="All Manufacturers"
+          value={filterManufacturer}
+          options={mfrOptions}
+          onChange={setFilterManufacturer}
+        />
 
         {/* Status filter */}
-        <div className="flex items-center gap-1 bg-surface rounded-lg p-0.5 border border-border">
-          {(
-            [
-              { key: "all", label: "All" },
-              { key: "problem", label: `Problems (${problemCount})` },
-              { key: "ok", label: "OK" },
-            ] as const
-          ).map((tab) => (
+        <div className="flex items-center gap-0.5 bg-surface rounded-lg p-0.5 border border-border">
+          {([
+            { key: "all", label: "All" },
+            { key: "problem", label: `Problems${problemCount > 0 ? ` (${problemCount})` : ""}` },
+            { key: "ok", label: "OK" },
+          ] as const).map((tab) => (
             <button
               key={tab.key}
               onClick={() => setFilterStatus(tab.key)}
-              className={`h-7 px-3 rounded-md text-[12px] font-medium transition-all duration-200
+              className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-all duration-200
                 ${filterStatus === tab.key
                   ? "bg-accent/15 text-accent"
+                  : "text-text-tertiary hover:text-text-secondary"
+                }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Signed filter */}
+        <div className="flex items-center gap-0.5 bg-surface rounded-lg p-0.5 border border-border">
+          {([
+            { key: "all", label: "All" },
+            { key: "signed", label: "Signed" },
+            { key: "unsigned", label: `Unsigned${unsignedCount > 0 ? ` (${unsignedCount})` : ""}` },
+          ] as const).map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setFilterSigned(tab.key)}
+              className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-all duration-200
+                ${filterSigned === tab.key
+                  ? tab.key === "unsigned" && filterSigned === "unsigned"
+                    ? "bg-warning/15 text-warning"
+                    : "bg-accent/15 text-accent"
                   : "text-text-tertiary hover:text-text-secondary"
                 }`}
             >
@@ -204,13 +378,26 @@ export default function DriverManager() {
           selectedDriver ? "flex-1 min-w-0" : "w-full"
         }`}>
           {/* Header */}
-          <div className="grid grid-cols-[1fr_150px_120px_100px_80px] gap-2 px-4 py-2.5 text-[11px]
-                          font-semibold text-text-tertiary uppercase tracking-wider border-b border-border">
-            <span>Device</span>
-            <span>Manufacturer</span>
-            <span>Version</span>
-            <span>Class</span>
-            <span>Status</span>
+          <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border">
+            {columns.map((col) => (
+              <button
+                key={col.key}
+                onClick={() => handleSort(col.key)}
+                className={`flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider
+                            transition-colors duration-150 group
+                            ${col.width}
+                            ${sortKey === col.key ? "text-accent" : "text-text-tertiary hover:text-text-secondary"}`}
+              >
+                {col.label}
+                {sortKey === col.key ? (
+                  sortDir === "asc"
+                    ? <ArrowUp className="w-3 h-3" />
+                    : <ArrowDown className="w-3 h-3" />
+                ) : (
+                  <ArrowUp className="w-3 h-3 opacity-0 group-hover:opacity-30 transition-opacity" />
+                )}
+              </button>
+            ))}
           </div>
 
           {/* Rows */}
@@ -226,12 +413,13 @@ export default function DriverManager() {
             <div className="flex-1 overflow-y-auto">
               {filtered.map((driver, i) => {
                 const isSelected = selectedDriver?.name === driver.name &&
-                  selectedDriver?.device_class === driver.device_class;
+                  selectedDriver?.device_class === driver.device_class &&
+                  selectedDriver?.manufacturer === driver.manufacturer;
                 return (
                   <button
                     key={`${driver.device_class}-${driver.name}-${i}`}
                     onClick={() => setSelectedDriver(isSelected ? null : driver)}
-                    className={`w-full grid grid-cols-[1fr_150px_120px_100px_80px] gap-2 px-4 py-2.5
+                    className={`w-full flex items-center gap-2 px-4 py-2.5
                                text-left text-[12.5px] border-b border-border
                                transition-all duration-150
                                ${isSelected
@@ -239,16 +427,16 @@ export default function DriverManager() {
                                  : "hover:bg-surface-hover"
                                }`}
                   >
-                    <span className="truncate text-text-primary/85 font-medium flex items-center gap-2">
+                    <span className="flex-1 min-w-0 truncate text-text-primary/85 font-medium flex items-center gap-2">
                       <span className="text-text-tertiary shrink-0">{getClassIcon(driver.device_class)}</span>
                       {driver.name || driver.device_name}
                     </span>
-                    <span className="truncate text-text-secondary">{driver.manufacturer}</span>
-                    <span className="truncate text-text-tertiary font-mono text-[11px]">
+                    <span className="w-[150px] shrink-0 truncate text-text-secondary">{driver.manufacturer}</span>
+                    <span className="w-[120px] shrink-0 truncate text-text-tertiary font-mono text-[11px]">
                       {driver.driver_version || "—"}
                     </span>
-                    <span className="truncate text-text-tertiary">{driver.device_class}</span>
-                    <span><StatusBadge status={driver.status} hasProblem={driver.has_problem} /></span>
+                    <span className="w-[100px] shrink-0 truncate text-text-tertiary">{driver.device_class}</span>
+                    <span className="w-[80px] shrink-0"><StatusBadge status={driver.status} hasProblem={driver.has_problem} /></span>
                   </button>
                 );
               })}
@@ -300,13 +488,18 @@ export default function DriverManager() {
                 )}
               </div>
 
-              {/* Problem indicator */}
+              {/* Problem indicator with actual description */}
               {selectedDriver.has_problem && (
-                <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg
+                <div className="flex flex-col gap-1.5 px-3 py-2.5 rounded-lg
                                bg-danger/10 border border-danger/20 mt-1">
-                  <AlertTriangle className="w-4 h-4 text-danger shrink-0" />
-                  <span className="text-[12px] text-danger/80">
-                    This device has reported a problem. It may not be functioning correctly.
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-danger shrink-0" />
+                    <span className="text-[12px] font-semibold text-danger/90">
+                      Device Problem{selectedDriver.problem_code != null ? ` (Code ${selectedDriver.problem_code})` : ""}
+                    </span>
+                  </div>
+                  <span className="text-[11.5px] text-danger/70 leading-relaxed">
+                    {selectedDriver.problem_description || "This device has reported a problem. It may not be functioning correctly."}
                   </span>
                 </div>
               )}

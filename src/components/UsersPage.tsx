@@ -4,19 +4,26 @@ import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
 import {
   LogOut, RefreshCw, Cpu, MemoryStick, Box,
-  AlertTriangle, ChevronDown, ChevronUp,
+  AlertTriangle, ChevronDown, ChevronUp, Shield, Search, Users, UserCheck,
 } from "lucide-react";
-import type { UserSession } from "../types";
+import type { UserSession, LocalUserAccount } from "../types";
+
+type Tab = "sessions" | "accounts";
 
 /* ─── Users Page ─── */
 export default function UsersPage() {
+  const [activeTab, setActiveTab] = useState<Tab>("sessions");
   const [users, setUsers] = useState<UserSession[]>([]);
+  const [allAccounts, setAllAccounts] = useState<LocalUserAccount[]>([]);
   const [loading, setLoading] = useState(true);
+  const [accountsLoading, setAccountsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
   const [signOutTarget, setSignOutTarget] = useState<UserSession | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [sortKey, setSortKey] = useState<"username" | "memory_mb" | "cpu_total" | "process_count">("memory_mb");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [accountSearch, setAccountSearch] = useState("");
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const { showToast } = useToast();
   const isVisible = usePageVisible("users");
@@ -34,15 +41,29 @@ export default function UsersPage() {
     }
   }, []);
 
+  const fetchAccounts = useCallback(async () => {
+    try {
+      const result = await invoke<LocalUserAccount[]>("get_all_local_users");
+      setAllAccounts(result);
+      setAccountsError(null);
+    } catch (err: any) {
+      const msg = typeof err === "string" ? err : err?.message || "Failed to fetch accounts";
+      setAccountsError(msg);
+    } finally {
+      setAccountsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchUsers();
+    fetchAccounts();
     if (isVisible) {
       intervalRef.current = setInterval(fetchUsers, 5000);
     }
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
-  }, [fetchUsers, isVisible]);
+  }, [fetchUsers, fetchAccounts, isVisible]);
 
   const handleSignOut = async () => {
     if (!signOutTarget) return;
@@ -90,201 +111,418 @@ export default function UsersPage() {
   const totalMem = users.reduce((sum, u) => sum + u.memory_mb, 0);
   const totalProcs = users.reduce((sum, u) => sum + u.process_count, 0);
 
+  // Filter accounts by search
+  const filteredAccounts = allAccounts.filter((a) => {
+    if (!accountSearch) return true;
+    const q = accountSearch.toLowerCase();
+    return (
+      a.name.toLowerCase().includes(q) ||
+      a.full_name.toLowerCase().includes(q) ||
+      a.description.toLowerCase().includes(q) ||
+      a.account_source.toLowerCase().includes(q)
+    );
+  });
+
+  const handleRefresh = () => {
+    if (activeTab === "sessions") {
+      fetchUsers();
+    } else {
+      setAccountsLoading(true);
+      fetchAccounts();
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4 animate-fade-in h-full">
       {/* Toolbar */}
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="text-[12px] text-white/40 font-mono tabular-nums">
-            {users.length} user{users.length !== 1 ? "s" : ""} logged in
-          </span>
+        {/* Tabs */}
+        <div className="flex items-center gap-1 p-0.5 rounded-lg bg-surface border border-border">
+          <button
+            onClick={() => setActiveTab("sessions")}
+            className={`flex items-center gap-1.5 h-8 px-3 rounded-md text-[12px] font-medium transition-all duration-200
+              ${activeTab === "sessions"
+                ? "bg-surface-hover text-text-primary shadow-sm"
+                : "text-text-tertiary hover:text-text-secondary"
+              }`}
+          >
+            <UserCheck className="w-3.5 h-3.5" />
+            Active Sessions
+            <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ml-0.5 tabular-nums
+              ${activeTab === "sessions" ? "bg-accent/20 text-accent" : "bg-border text-text-tertiary"}`}>
+              {users.length}
+            </span>
+          </button>
+          <button
+            onClick={() => setActiveTab("accounts")}
+            className={`flex items-center gap-1.5 h-8 px-3 rounded-md text-[12px] font-medium transition-all duration-200
+              ${activeTab === "accounts"
+                ? "bg-surface-hover text-text-primary shadow-sm"
+                : "text-text-tertiary hover:text-text-secondary"
+              }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            All Accounts
+            <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ml-0.5 tabular-nums
+              ${activeTab === "accounts" ? "bg-accent/20 text-accent" : "bg-border text-text-tertiary"}`}>
+              {allAccounts.length}
+            </span>
+          </button>
         </div>
-        <button
-          onClick={fetchUsers}
-          className="flex items-center gap-1.5 h-9 px-3 rounded-lg text-[12px] font-medium
-                     border border-white/10 bg-white/[0.03] text-white/50 hover:text-white/70
-                     transition-all duration-200"
-          title="Refresh"
-        >
-          <RefreshCw className="w-4 h-4" />
-          Refresh
-        </button>
+
+        <div className="flex items-center gap-2">
+          {activeTab === "accounts" && (
+            <div className="relative">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary" />
+              <input
+                type="text"
+                value={accountSearch}
+                onChange={(e) => setAccountSearch(e.target.value)}
+                placeholder="Search accounts..."
+                className="h-9 pl-8 pr-3 w-[200px] rounded-lg text-[12px] font-medium
+                           bg-surface border border-border text-text-primary placeholder:text-text-tertiary
+                           focus:outline-none focus:border-accent/40 focus:bg-surface-hover
+                           transition-all duration-200"
+              />
+            </div>
+          )}
+          <button
+            onClick={handleRefresh}
+            className="flex items-center gap-1.5 h-9 px-3 rounded-lg text-[12px] font-medium
+                       border border-border bg-surface text-text-secondary hover:text-text-primary
+                       transition-all duration-200"
+            title="Refresh"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Refresh
+          </button>
+        </div>
       </div>
 
-      {/* Summary Cards */}
-      {!loading && users.length > 0 && (
-        <div className="grid grid-cols-3 gap-3">
-          <div className="glass-panel p-4 flex items-center gap-3">
-            <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-[#60CDFF]/10">
-              <Cpu className="w-4 h-4 text-[#60CDFF]" />
+      {/* ─── ACTIVE SESSIONS TAB ─── */}
+      {activeTab === "sessions" && (
+        <>
+          {/* Summary Cards */}
+          {!loading && users.length > 0 && (
+            <div className="grid grid-cols-3 gap-3">
+              <div className="glass-panel p-4 flex items-center gap-3">
+                <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-[#60CDFF]/10">
+                  <Cpu className="w-4 h-4 text-[#60CDFF]" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[10px] text-text-tertiary font-semibold uppercase tracking-wider">Total CPU</span>
+                  <span className="text-[15px] font-bold text-text-primary tabular-nums">{totalCpu.toFixed(1)}s</span>
+                </div>
+              </div>
+              <div className="glass-panel p-4 flex items-center gap-3">
+                <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-[#2ed573]/10">
+                  <MemoryStick className="w-4 h-4 text-[#2ed573]" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[10px] text-text-tertiary font-semibold uppercase tracking-wider">Total Memory</span>
+                  <span className="text-[15px] font-bold text-text-primary tabular-nums">
+                    {totalMem >= 1024 ? `${(totalMem / 1024).toFixed(1)} GB` : `${totalMem.toFixed(0)} MB`}
+                  </span>
+                </div>
+              </div>
+              <div className="glass-panel p-4 flex items-center gap-3">
+                <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-[#a855f7]/10">
+                  <Box className="w-4 h-4 text-[#a855f7]" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[10px] text-text-tertiary font-semibold uppercase tracking-wider">Total Processes</span>
+                  <span className="text-[15px] font-bold text-text-primary tabular-nums">{totalProcs}</span>
+                </div>
+              </div>
             </div>
-            <div className="flex flex-col">
-              <span className="text-[10px] text-white/35 font-semibold uppercase tracking-wider">Total CPU</span>
-              <span className="text-[15px] font-bold text-white/85 tabular-nums">{totalCpu.toFixed(1)}s</span>
+          )}
+
+          {/* Users Table */}
+          <div className="glass-panel flex-1 flex flex-col overflow-hidden">
+            {/* Header */}
+            <div className="flex items-center px-4 h-[40px] text-[11px] font-semibold text-text-tertiary uppercase
+                            tracking-wider border-b border-border bg-surface shrink-0">
+              <div className="w-[36px]" />
+              <button className="flex-1 flex items-center gap-1 text-left hover:text-text-secondary transition-colors"
+                      onClick={() => handleSort("username")}>
+                User <SortIcon column="username" />
+              </button>
+              <span className="w-[90px] text-center">Status</span>
+              <span className="w-[140px] text-right">Logon Time</span>
+              <button className="w-[100px] flex items-center justify-end gap-1 hover:text-text-secondary transition-colors"
+                      onClick={() => handleSort("cpu_total")}>
+                CPU (s) <SortIcon column="cpu_total" />
+              </button>
+              <button className="w-[100px] flex items-center justify-end gap-1 hover:text-text-secondary transition-colors"
+                      onClick={() => handleSort("memory_mb")}>
+                Memory <SortIcon column="memory_mb" />
+              </button>
+              <button className="w-[80px] flex items-center justify-end gap-1 hover:text-text-secondary transition-colors"
+                      onClick={() => handleSort("process_count")}>
+                Procs <SortIcon column="process_count" />
+              </button>
+              <div className="w-[60px]" />
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto">
+              {loading ? (
+                <div className="flex flex-col gap-0">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <div key={i} className="flex items-center px-4 h-[52px] gap-4">
+                      <div className="w-8 h-8 shimmer rounded-full" />
+                      <div className="flex-1 h-3 shimmer" />
+                      <div className="w-16 h-3 shimmer" />
+                      <div className="w-24 h-3 shimmer" />
+                    </div>
+                  ))}
+                </div>
+              ) : error ? (
+                <div className="flex flex-col items-center justify-center h-32 gap-2">
+                  <AlertTriangle className="w-5 h-5 text-danger/60" />
+                  <span className="text-[13px] text-text-tertiary">{error}</span>
+                  <button onClick={fetchUsers} className="text-[11px] text-accent hover:text-accent/80 transition-colors">
+                    Try again
+                  </button>
+                </div>
+              ) : sorted.length === 0 ? (
+                <div className="flex items-center justify-center h-32 text-text-tertiary text-[13px]">
+                  No active user sessions found
+                </div>
+              ) : (
+                sorted.map((user, idx) => {
+                  const isActive = user.status === "Active";
+                  return (
+                    <div
+                      key={`${user.username}-${user.session_id}`}
+                      className={`flex items-center px-4 h-[52px] text-[13px]
+                                 transition-colors duration-150 border-b border-border
+                                 ${idx % 2 === 0
+                                   ? "bg-transparent hover:bg-surface-hover"
+                                   : "bg-surface hover:bg-surface-hover"
+                                 }`}
+                    >
+                      {/* Avatar */}
+                      <div className="w-[36px] flex items-center justify-center shrink-0">
+                        <div className={`relative w-8 h-8 rounded-full flex items-center justify-center text-[12px] font-bold
+                                        ${isActive
+                                          ? "bg-accent/15 text-accent"
+                                          : "bg-surface-hover text-text-tertiary"
+                                        }`}>
+                          {user.username.charAt(0).toUpperCase()}
+                          {user.is_admin && (
+                            <div className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-surface flex items-center justify-center">
+                              <Shield className="w-2.5 h-2.5 text-amber-400" />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Username */}
+                      <span className="flex-1 text-text-primary font-medium truncate flex items-center gap-2">
+                        {user.username}
+                        {user.is_admin && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-400/10 text-amber-400 font-semibold border border-amber-400/20">
+                            Admin
+                          </span>
+                        )}
+                        {!user.is_admin && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-surface-hover text-text-tertiary font-semibold">
+                            Standard
+                          </span>
+                        )}
+                        {isActive && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-success/15 text-success font-semibold">
+                            Active
+                          </span>
+                        )}
+                      </span>
+
+                      {/* Status */}
+                      <span className="w-[90px] text-center">
+                        <span className={`inline-flex items-center h-5 px-2 rounded-full text-[10px] font-semibold
+                          ${isActive
+                            ? "bg-success/15 text-success"
+                            : "bg-border text-text-tertiary"
+                          }`}>
+                          {user.status}
+                        </span>
+                      </span>
+
+                      {/* Logon Time */}
+                      <span className="w-[140px] text-right text-[11px] text-text-tertiary font-mono tabular-nums">
+                        {user.logon_time || "—"}
+                      </span>
+
+                      {/* CPU */}
+                      <span className={`w-[100px] text-right font-mono text-[12px] tabular-nums
+                        ${user.cpu_total > 100 ? "text-danger" : user.cpu_total > 30 ? "text-warning" : "text-text-secondary"}`}>
+                        {user.cpu_total.toFixed(1)}
+                      </span>
+
+                      {/* Memory */}
+                      <span className="w-[100px] text-right font-mono text-[12px] tabular-nums text-text-secondary">
+                        {user.memory_mb >= 1024
+                          ? `${(user.memory_mb / 1024).toFixed(1)} GB`
+                          : `${user.memory_mb.toFixed(0)} MB`
+                        }
+                      </span>
+
+                      {/* Process Count */}
+                      <span className="w-[80px] text-right font-mono text-[12px] tabular-nums text-text-tertiary">
+                        {user.process_count}
+                      </span>
+
+                      {/* Actions */}
+                      <div className="w-[60px] flex justify-end">
+                        <button
+                          onClick={() => setSignOutTarget(user)}
+                          className="flex items-center justify-center w-8 h-8 rounded-md
+                                     text-text-tertiary hover:text-danger hover:bg-danger/10
+                                     transition-all duration-200"
+                          title={`Sign out ${user.username}`}
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
-          <div className="glass-panel p-4 flex items-center gap-3">
-            <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-[#2ed573]/10">
-              <MemoryStick className="w-4 h-4 text-[#2ed573]" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-[10px] text-white/35 font-semibold uppercase tracking-wider">Total Memory</span>
-              <span className="text-[15px] font-bold text-white/85 tabular-nums">
-                {totalMem >= 1024 ? `${(totalMem / 1024).toFixed(1)} GB` : `${totalMem.toFixed(0)} MB`}
-              </span>
-            </div>
-          </div>
-          <div className="glass-panel p-4 flex items-center gap-3">
-            <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-[#a855f7]/10">
-              <Box className="w-4 h-4 text-[#a855f7]" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-[10px] text-white/35 font-semibold uppercase tracking-wider">Total Processes</span>
-              <span className="text-[15px] font-bold text-white/85 tabular-nums">{totalProcs}</span>
-            </div>
-          </div>
-        </div>
+        </>
       )}
 
-      {/* Users Table */}
-      <div className="glass-panel flex-1 flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center px-4 h-[40px] text-[11px] font-semibold text-white/40 uppercase
-                        tracking-wider border-b border-white/[0.06] bg-white/[0.02] shrink-0">
-          <div className="w-[36px]" />
-          <button className="flex-1 flex items-center gap-1 text-left hover:text-white/60 transition-colors"
-                  onClick={() => handleSort("username")}>
-            User <SortIcon column="username" />
-          </button>
-          <span className="w-[90px] text-center">Status</span>
-          <span className="w-[140px] text-right">Logon Time</span>
-          <button className="w-[100px] flex items-center justify-end gap-1 hover:text-white/60 transition-colors"
-                  onClick={() => handleSort("cpu_total")}>
-            CPU (s) <SortIcon column="cpu_total" />
-          </button>
-          <button className="w-[100px] flex items-center justify-end gap-1 hover:text-white/60 transition-colors"
-                  onClick={() => handleSort("memory_mb")}>
-            Memory <SortIcon column="memory_mb" />
-          </button>
-          <button className="w-[80px] flex items-center justify-end gap-1 hover:text-white/60 transition-colors"
-                  onClick={() => handleSort("process_count")}>
-            Procs <SortIcon column="process_count" />
-          </button>
-          <div className="w-[60px]" />
-        </div>
+      {/* ─── ALL ACCOUNTS TAB ─── */}
+      {activeTab === "accounts" && (
+        <div className="glass-panel flex-1 flex flex-col overflow-hidden">
+          {/* Header */}
+          <div className="flex items-center px-4 h-[40px] text-[11px] font-semibold text-text-tertiary uppercase
+                          tracking-wider border-b border-border bg-surface shrink-0">
+            <div className="w-[36px]" />
+            <span className="flex-1">User</span>
+            <span className="w-[150px]">Full Name</span>
+            <span className="w-[100px] text-center">Type</span>
+            <span className="w-[90px] text-center">Status</span>
+            <span className="w-[130px] text-right">Last Logon</span>
+            <span className="w-[130px] text-right">Password Set</span>
+            <span className="w-[90px] text-right">Source</span>
+          </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto">
-          {loading ? (
-            <div className="flex flex-col gap-0">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="flex items-center px-4 h-[52px] gap-4">
-                  <div className="w-8 h-8 shimmer rounded-full" />
-                  <div className="flex-1 h-3 shimmer" />
-                  <div className="w-16 h-3 shimmer" />
-                  <div className="w-24 h-3 shimmer" />
-                </div>
-              ))}
-            </div>
-          ) : error ? (
-            <div className="flex flex-col items-center justify-center h-32 gap-2">
-              <AlertTriangle className="w-5 h-5 text-danger/60" />
-              <span className="text-[13px] text-white/40">{error}</span>
-              <button onClick={fetchUsers} className="text-[11px] text-accent hover:text-accent/80 transition-colors">
-                Try again
-              </button>
-            </div>
-          ) : sorted.length === 0 ? (
-            <div className="flex items-center justify-center h-32 text-white/30 text-[13px]">
-              No active user sessions found
-            </div>
-          ) : (
-            sorted.map((user, idx) => {
-              const isActive = user.status === "Active";
-              return (
+          {/* Body */}
+          <div className="flex-1 overflow-y-auto">
+            {accountsLoading ? (
+              <div className="flex flex-col gap-0">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="flex items-center px-4 h-[48px] gap-4">
+                    <div className="w-7 h-7 shimmer rounded-full" />
+                    <div className="flex-1 h-3 shimmer" />
+                    <div className="w-20 h-3 shimmer" />
+                    <div className="w-16 h-3 shimmer" />
+                    <div className="w-24 h-3 shimmer" />
+                  </div>
+                ))}
+              </div>
+            ) : accountsError ? (
+              <div className="flex flex-col items-center justify-center h-32 gap-2">
+                <AlertTriangle className="w-5 h-5 text-danger/60" />
+                <span className="text-[13px] text-text-tertiary">{accountsError}</span>
+                <button onClick={() => { setAccountsLoading(true); fetchAccounts(); }}
+                        className="text-[11px] text-accent hover:text-accent/80 transition-colors">
+                  Try again
+                </button>
+              </div>
+            ) : filteredAccounts.length === 0 ? (
+              <div className="flex items-center justify-center h-32 text-text-tertiary text-[13px]">
+                {accountSearch ? "No accounts match your search" : "No local accounts found"}
+              </div>
+            ) : (
+              filteredAccounts.map((account, idx) => (
                 <div
-                  key={`${user.username}-${user.session_id}`}
-                  className={`flex items-center px-4 h-[52px] text-[13px]
-                             transition-colors duration-150 border-b border-white/[0.03]
+                  key={account.name}
+                  className={`flex items-center px-4 h-[48px] text-[13px]
+                             transition-colors duration-150 border-b border-border
                              ${idx % 2 === 0
-                               ? "bg-transparent hover:bg-white/[0.04]"
-                               : "bg-white/[0.015] hover:bg-white/[0.04]"
+                               ? "bg-transparent hover:bg-surface-hover"
+                               : "bg-surface hover:bg-surface-hover"
                              }`}
                 >
                   {/* Avatar */}
                   <div className="w-[36px] flex items-center justify-center shrink-0">
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center text-[12px] font-bold
-                                    ${isActive
-                                      ? "bg-accent/15 text-accent"
-                                      : "bg-white/[0.06] text-white/30"
+                    <div className={`relative w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold
+                                    ${account.enabled
+                                      ? account.is_admin
+                                        ? "bg-amber-400/15 text-amber-400"
+                                        : "bg-accent/15 text-accent"
+                                      : "bg-surface-hover text-text-tertiary"
                                     }`}>
-                      {user.username.charAt(0).toUpperCase()}
+                      {account.name.charAt(0).toUpperCase()}
+                      {account.is_admin && (
+                        <div className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#1a1a2e] flex items-center justify-center">
+                          <Shield className="w-2 h-2 text-amber-400" />
+                        </div>
+                      )}
                     </div>
                   </div>
 
                   {/* Username */}
-                  <span className="flex-1 text-white/85 font-medium truncate flex items-center gap-2">
-                    {user.username}
-                    {isActive && (
-                      <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-success/15 text-success font-semibold">
-                        Active
+                  <span className="flex-1 text-text-primary font-medium truncate">
+                    {account.name}
+                  </span>
+
+                  {/* Full Name */}
+                  <span className="w-[150px] text-text-secondary text-[12px] truncate">
+                    {account.full_name || "—"}
+                  </span>
+
+                  {/* Type */}
+                  <span className="w-[100px] flex justify-center">
+                    {account.is_admin ? (
+                      <span className="inline-flex items-center gap-1 h-5 px-2 rounded-full text-[10px] font-semibold
+                                       bg-amber-400/10 text-amber-400 border border-amber-400/20">
+                        <Shield className="w-2.5 h-2.5" />
+                        Admin
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center h-5 px-2 rounded-full text-[10px] font-semibold
+                                       bg-surface-hover text-text-tertiary">
+                        Standard
                       </span>
                     )}
                   </span>
 
                   {/* Status */}
-                  <span className="w-[90px] text-center">
+                  <span className="w-[90px] flex justify-center">
                     <span className={`inline-flex items-center h-5 px-2 rounded-full text-[10px] font-semibold
-                      ${isActive
+                      ${account.enabled
                         ? "bg-success/15 text-success"
-                        : "bg-white/10 text-white/40"
+                        : "bg-danger/15 text-danger"
                       }`}>
-                      {user.status}
+                      {account.enabled ? "Enabled" : "Disabled"}
                     </span>
                   </span>
 
-                  {/* Logon Time */}
-                  <span className="w-[140px] text-right text-[11px] text-white/40 font-mono tabular-nums">
-                    {user.logon_time || "—"}
+                  {/* Last Logon */}
+                  <span className="w-[130px] text-right text-[11px] text-text-tertiary font-mono tabular-nums">
+                    {account.last_logon || "—"}
                   </span>
 
-                  {/* CPU */}
-                  <span className={`w-[100px] text-right font-mono text-[12px] tabular-nums
-                    ${user.cpu_total > 100 ? "text-danger" : user.cpu_total > 30 ? "text-warning" : "text-white/60"}`}>
-                    {user.cpu_total.toFixed(1)}
+                  {/* Password Set */}
+                  <span className="w-[130px] text-right text-[11px] text-text-tertiary font-mono tabular-nums">
+                    {account.password_last_set || "—"}
                   </span>
 
-                  {/* Memory */}
-                  <span className="w-[100px] text-right font-mono text-[12px] tabular-nums text-white/60">
-                    {user.memory_mb >= 1024
-                      ? `${(user.memory_mb / 1024).toFixed(1)} GB`
-                      : `${user.memory_mb.toFixed(0)} MB`
-                    }
+                  {/* Source */}
+                  <span className="w-[90px] text-right text-[11px] text-text-tertiary">
+                    {account.account_source || "—"}
                   </span>
-
-                  {/* Process Count */}
-                  <span className="w-[80px] text-right font-mono text-[12px] tabular-nums text-white/40">
-                    {user.process_count}
-                  </span>
-
-                  {/* Actions */}
-                  <div className="w-[60px] flex justify-end">
-                    <button
-                      onClick={() => setSignOutTarget(user)}
-                      className="flex items-center justify-center w-8 h-8 rounded-md
-                                 text-white/15 hover:text-danger hover:bg-danger/10
-                                 transition-all duration-200"
-                      title={`Sign out ${user.username}`}
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
                 </div>
-              );
-            })
-          )}
+              ))
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Sign Out Confirmation Modal */}
       {signOutTarget && (
@@ -295,14 +533,14 @@ export default function UsersPage() {
                 <LogOut className="w-5 h-5 text-danger" />
               </div>
               <div>
-                <h3 className="text-[14px] font-semibold text-white/90">Sign Out User</h3>
-                <p className="text-[12px] text-white/50">This will end their session</p>
+                <h3 className="text-[14px] font-semibold text-text-primary">Sign Out User</h3>
+                <p className="text-[12px] text-text-secondary">This will end their session</p>
               </div>
             </div>
 
-            <p className="text-[13px] text-white/70 leading-relaxed">
+            <p className="text-[13px] text-text-secondary leading-relaxed">
               Are you sure you want to sign out{" "}
-              <span className="font-semibold text-white/90">{signOutTarget.username}</span>?
+              <span className="font-semibold text-text-primary">{signOutTarget.username}</span>?
               Any unsaved work in their session will be lost.
             </p>
 
@@ -317,8 +555,8 @@ export default function UsersPage() {
               <button
                 onClick={() => setSignOutTarget(null)}
                 className="h-8 px-4 rounded-lg text-[12.5px] font-medium
-                           bg-white/[0.06] text-white/70 hover:bg-white/[0.1]
-                           transition-colors duration-200 border border-white/10"
+                           bg-surface-hover text-text-secondary hover:bg-surface-hover
+                           transition-colors duration-200 border border-border"
               >
                 Cancel
               </button>

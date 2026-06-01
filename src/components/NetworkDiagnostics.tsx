@@ -15,6 +15,11 @@ import {
   Network,
   Route,
   Radar,
+  Cable,
+  Power,
+  PowerOff,
+  RotateCw,
+  ArrowDownUp,
 } from "lucide-react";
 
 // ─── Types ───
@@ -61,7 +66,34 @@ interface WifiInfo {
   raw_interface: string;
 }
 
-type Tab = "connections" | "ping" | "traceroute" | "dns" | "wifi";
+interface NetworkInterface {
+  name: string;
+  description: string;
+  status: string;
+  mac_address: string | null;
+  link_speed: string | null;
+  interface_type: string | null;
+  ipv4_address: string | null;
+  subnet_prefix: number | null;
+  ipv6_address: string | null;
+  gateway: string | null;
+  dns_servers: string | null;
+  dhcp_enabled: boolean | null;
+  interface_index: number | null;
+}
+
+interface AdapterStatistics {
+  bytes_sent: number;
+  bytes_received: number;
+  unicast_packets_sent: number;
+  unicast_packets_received: number;
+  outbound_discarded: number;
+  inbound_discarded: number;
+  outbound_errors: number;
+  inbound_errors: number;
+}
+
+type Tab = "adapters" | "connections" | "ping" | "traceroute" | "dns" | "wifi";
 
 interface OutputLine {
   type: "stdout" | "stderr" | "info";
@@ -77,7 +109,7 @@ function stateColor(state: string): string {
     case "TimeWait": return "bg-warning/15 text-warning border-warning/30";
     case "CloseWait": return "bg-warning/15 text-warning border-warning/30";
     case "SynSent": return "bg-accent/15 text-accent border-accent/30";
-    default: return "bg-white/[0.06] text-white/50 border-white/10";
+    default: return "bg-surface-hover text-text-secondary border-border";
   }
 }
 
@@ -87,21 +119,30 @@ function dnsTypeLabel(typeNum: number | null): { label: string; color: string } 
     case 28: return { label: "AAAA", color: "bg-success/15 text-success border-success/30" };
     case 5: return { label: "CNAME", color: "bg-warning/15 text-warning border-warning/30" };
     case 15: return { label: "MX", color: "bg-danger/15 text-danger border-danger/30" };
-    case 16: return { label: "TXT", color: "bg-white/[0.06] text-white/50 border-white/10" };
-    case 6: return { label: "SOA", color: "bg-white/[0.06] text-white/50 border-white/10" };
+    case 16: return { label: "TXT", color: "bg-surface-hover text-text-secondary border-border" };
+    case 6: return { label: "SOA", color: "bg-surface-hover text-text-secondary border-border" };
     case 2: return { label: "NS", color: "bg-accent/15 text-accent border-accent/30" };
-    default: return { label: String(typeNum || "?"), color: "bg-white/[0.06] text-white/50 border-white/10" };
+    default: return { label: String(typeNum || "?"), color: "bg-surface-hover text-text-secondary border-border" };
   }
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes === 0) return "0 B";
+  const k = 1024;
+  const sizes = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
 }
 
 // ─── Tab Definitions ───
 
 const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
+  { key: "adapters", label: "Adapters", icon: <Cable className="w-3.5 h-3.5" /> },
+  { key: "wifi", label: "WiFi", icon: <Wifi className="w-3.5 h-3.5" /> },
   { key: "connections", label: "Connections", icon: <Network className="w-3.5 h-3.5" /> },
   { key: "ping", label: "Ping", icon: <Radar className="w-3.5 h-3.5" /> },
   { key: "traceroute", label: "Traceroute", icon: <Route className="w-3.5 h-3.5" /> },
   { key: "dns", label: "DNS Lookup", icon: <Globe className="w-3.5 h-3.5" /> },
-  { key: "wifi", label: "WiFi", icon: <Wifi className="w-3.5 h-3.5" /> },
 ];
 
 // ─── Signal Bars ───
@@ -114,7 +155,7 @@ function SignalBars({ strength }: { strength: number }) {
         <div
           key={i}
           className={`w-1.5 rounded-sm transition-all duration-300
-                       ${i <= bars ? "bg-success" : "bg-white/[0.1]"}`}
+                       ${i <= bars ? "bg-success" : "bg-border"}`}
           style={{ height: `${(i / 4) * 100}%` }}
         />
       ))}
@@ -125,13 +166,21 @@ function SignalBars({ strength }: { strength: number }) {
 // ─── Component ───
 
 export default function NetworkDiagnostics() {
-  const [activeTab, setActiveTab] = useState<Tab>("connections");
+  const [activeTab, setActiveTab] = useState<Tab>("adapters");
   const { showToast } = useToast();
 
   // Connections state
   const [connections, setConnections] = useState<NetworkConnection[]>([]);
   const [connLoading, setConnLoading] = useState(true);
   const [connSearch, setConnSearch] = useState("");
+
+  // Adapters state
+  const [interfaces, setInterfaces] = useState<NetworkInterface[]>([]);
+  const [ifLoading, setIfLoading] = useState(true);
+  const [selectedAdapter, setSelectedAdapter] = useState<NetworkInterface | null>(null);
+  const [adapterStats, setAdapterStats] = useState<AdapterStatistics | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [adapterActionLoading, setAdapterActionLoading] = useState(false);
 
   // Ping/Traceroute state
   const [host, setHost] = useState("8.8.8.8");
@@ -170,6 +219,75 @@ export default function NetworkDiagnostics() {
     }
   }, []);
 
+  // Load network interfaces
+  const loadInterfaces = useCallback(async () => {
+    setIfLoading(true);
+    try {
+      const result = await invoke<NetworkInterface[]>("get_network_interfaces");
+      setInterfaces(result);
+    } catch (err) {
+      showToast("Failed to load network interfaces", "error");
+    } finally {
+      setIfLoading(false);
+    }
+  }, []);
+
+  // Load adapter statistics
+  const loadAdapterStats = useCallback(async (ifIndex: number) => {
+    setStatsLoading(true);
+    try {
+      const stats = await invoke<AdapterStatistics>("get_adapter_statistics", { interfaceIndex: ifIndex });
+      setAdapterStats(stats);
+    } catch {
+      setAdapterStats(null);
+    } finally {
+      setStatsLoading(false);
+    }
+  }, []);
+
+  const handleSelectAdapter = (iface: NetworkInterface) => {
+    if (selectedAdapter?.interface_index === iface.interface_index) {
+      setSelectedAdapter(null);
+      setAdapterStats(null);
+    } else {
+      setSelectedAdapter(iface);
+      if (iface.interface_index != null && iface.status === "Up") {
+        loadAdapterStats(iface.interface_index);
+      } else {
+        setAdapterStats(null);
+      }
+    }
+  };
+
+  const handleAdapterAction = async (action: string) => {
+    if (!selectedAdapter?.interface_index) return;
+    setAdapterActionLoading(true);
+    try {
+      if (action === "enable") {
+        await invoke("enable_adapter", { interfaceIndex: selectedAdapter.interface_index });
+        showToast(`Enabled ${selectedAdapter.name}`, "success");
+      } else if (action === "disable") {
+        await invoke("disable_adapter", { interfaceIndex: selectedAdapter.interface_index });
+        showToast(`Disabled ${selectedAdapter.name}`, "success");
+      } else if (action === "restart") {
+        await invoke("restart_adapter", { interfaceIndex: selectedAdapter.interface_index });
+        showToast(`Restarted ${selectedAdapter.name}`, "success");
+      } else if (action === "renew") {
+        await invoke("renew_adapter_dhcp", { adapterName: selectedAdapter.name });
+        showToast(`DHCP renewed for ${selectedAdapter.name}`, "success");
+      }
+      // Refresh interfaces after action
+      await loadInterfaces();
+      // Deselect since the adapter state changed
+      setSelectedAdapter(null);
+      setAdapterStats(null);
+    } catch (err) {
+      showToast(`Failed to ${action} adapter: ${err}`, "error");
+    } finally {
+      setAdapterActionLoading(false);
+    }
+  };
+
   // Load WiFi
   const loadWifi = useCallback(async () => {
     setWifiLoading(true);
@@ -185,9 +303,10 @@ export default function NetworkDiagnostics() {
 
   // Load data on tab change
   useEffect(() => {
+    if (activeTab === "adapters") loadInterfaces();
     if (activeTab === "connections") loadConnections();
     if (activeTab === "wifi") loadWifi();
-  }, [activeTab, loadConnections, loadWifi]);
+  }, [activeTab, loadConnections, loadWifi, loadInterfaces]);
 
   const runPing = async () => {
     if (running || !host.trim()) return;
@@ -340,7 +459,7 @@ export default function NetworkDiagnostics() {
                          transition-all duration-200 border
                          ${activeTab === key
                            ? "border-accent/30 bg-accent/15 text-accent"
-                           : "border-white/10 bg-white/[0.03] text-white/50 hover:text-white/75 hover:bg-white/[0.05]"
+                           : "border-border bg-surface text-text-secondary hover:text-text-primary hover:bg-surface-hover"
                          }`}
           >
             {icon}
@@ -349,17 +468,301 @@ export default function NetworkDiagnostics() {
         ))}
       </div>
 
+      {/* ── Adapters Tab ── */}
+      {activeTab === "adapters" && (
+        <div className="flex flex-col gap-3 flex-1 min-h-0">
+          {/* Controls */}
+          <div className="flex items-center gap-3">
+            <span className="text-[12px] text-text-tertiary font-medium">
+              {interfaces.filter(i => i.status === "Up").length} of {interfaces.length} adapter{interfaces.length !== 1 ? "s" : ""} active
+            </span>
+            <div className="flex-1" />
+            <button
+              onClick={loadInterfaces}
+              disabled={ifLoading}
+              className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium
+                         border border-border bg-surface text-text-secondary
+                         hover:text-text-primary hover:bg-surface-hover transition-all disabled:opacity-40"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${ifLoading ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
+          </div>
+
+          {/* Content: Cards + Detail Panel */}
+          <div className="flex gap-4 flex-1 min-h-0">
+            {/* Adapter Cards */}
+            <div className="flex-1 overflow-y-auto space-y-3 pr-1 min-w-0">
+              {ifLoading ? (
+                Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="glass-panel p-5">
+                    <div className="flex items-center gap-4 mb-4">
+                      <div className="w-11 h-11 rounded-xl shimmer" />
+                      <div className="flex-1 space-y-2">
+                        <div className="w-32 h-4 shimmer" />
+                        <div className="w-48 h-3 shimmer" />
+                      </div>
+                      <div className="w-20 h-6 shimmer rounded-full" />
+                    </div>
+                    <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
+                      {Array.from({ length: 6 }).map((_, j) => (
+                        <div key={j} className="h-14 shimmer rounded-lg" />
+                      ))}
+                    </div>
+                  </div>
+                ))
+              ) : interfaces.length === 0 ? (
+                <div className="glass-panel p-8 flex flex-col items-center gap-3">
+                  <WifiOff className="w-8 h-8 text-text-tertiary" />
+                  <span className="text-[13px] text-text-tertiary">No network adapters found</span>
+                </div>
+              ) : (
+                interfaces.map((iface) => {
+                  const isUp = iface.status === "Up";
+                  const isWifi = iface.interface_type?.toLowerCase().includes("wireless") ||
+                                 iface.interface_type?.toLowerCase().includes("native 802.11") ||
+                                 iface.name.toLowerCase().includes("wi-fi") ||
+                                 iface.name.toLowerCase().includes("wifi");
+                  const isSelected = selectedAdapter?.interface_index === iface.interface_index;
+                  return (
+                    <div
+                      key={iface.interface_index ?? iface.name}
+                      onClick={() => handleSelectAdapter(iface)}
+                      className={`glass-panel p-5 transition-all duration-300 cursor-pointer
+                                  ${isSelected
+                                    ? "ring-1 ring-accent/40 bg-accent/[0.04]"
+                                    : !isUp ? "opacity-50" : "hover:bg-surface"}`}
+                    >
+                      {/* Header */}
+                      <div className="flex items-center gap-4 mb-4">
+                        <div className={`flex items-center justify-center w-11 h-11 rounded-xl
+                                         ${isUp
+                                           ? isWifi ? "bg-accent/10" : "bg-success/10"
+                                           : "bg-surface"}`}>
+                          {isWifi
+                            ? <Wifi className={`w-5 h-5 ${isUp ? "text-accent" : "text-text-tertiary"}`} />
+                            : <Cable className={`w-5 h-5 ${isUp ? "text-success" : "text-text-tertiary"}`} />}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <span className="text-[14px] font-bold text-text-primary block truncate">
+                            {iface.name}
+                          </span>
+                          <span className="text-[11px] text-text-tertiary block truncate">
+                            {iface.description}
+                          </span>
+                        </div>
+                        <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border
+                                          ${isUp
+                                            ? "bg-success/15 text-success border-success/30"
+                                            : "bg-surface-hover text-text-tertiary border-border"}`}>
+                          {isUp ? "Connected" : "Disconnected"}
+                        </span>
+                      </div>
+
+                      {/* Properties Grid */}
+                      {isUp && (
+                        <div className="grid grid-cols-2 xl:grid-cols-3 gap-2.5">
+                          {iface.ipv4_address && <AdapterField label="IPv4 Address" value={iface.ipv4_address} highlight />}
+                          {iface.subnet_prefix != null && <AdapterField label="Subnet Prefix" value={`/${iface.subnet_prefix}`} />}
+                          {iface.gateway && <AdapterField label="Default Gateway" value={iface.gateway} />}
+                          {iface.dns_servers && iface.dns_servers.length > 0 && <AdapterField label="DNS Servers" value={iface.dns_servers} />}
+                          {iface.link_speed && <AdapterField label="Link Speed" value={iface.link_speed} />}
+                          {iface.mac_address && <AdapterField label="MAC Address" value={iface.mac_address} />}
+                        </div>
+                      )}
+
+                      {/* Disconnected hint */}
+                      {!isUp && (
+                        <div className="flex items-center gap-2 text-[11px] text-text-tertiary mt-1">
+                          {iface.mac_address && <span className="font-mono">{iface.mac_address}</span>}
+                          {iface.interface_type && (
+                            <>
+                              <span>·</span>
+                              <span>{iface.interface_type}</span>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* ── Adapter Detail Panel ── */}
+            {selectedAdapter && (() => {
+              const isSelectedWifi = selectedAdapter.interface_type?.toLowerCase().includes("wireless") ||
+                                     selectedAdapter.interface_type?.toLowerCase().includes("native 802.11") ||
+                                     selectedAdapter.name.toLowerCase().includes("wi-fi") ||
+                                     selectedAdapter.name.toLowerCase().includes("wifi");
+              return (
+                <div className="w-[340px] shrink-0 glass-panel flex flex-col overflow-hidden animate-fade-in">
+                  {/* Panel Header */}
+                  <div className="flex items-center justify-between px-4 h-11 border-b border-border shrink-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isSelectedWifi
+                        ? <Wifi className="w-4 h-4 text-accent" />
+                        : <Cable className="w-4 h-4 text-success" />}
+                      <span className="text-[13px] font-semibold text-text-primary truncate">{selectedAdapter.name}</span>
+                    </div>
+                    <button
+                      onClick={() => { setSelectedAdapter(null); setAdapterStats(null); }}
+                      className="flex items-center justify-center w-7 h-7 rounded-md
+                                 text-text-tertiary hover:text-text-primary hover:bg-surface-hover
+                                 transition-all duration-200"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                    {/* Adapter Info */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] text-text-tertiary uppercase font-semibold tracking-wider">Description</span>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border
+                                          ${selectedAdapter.status === "Up"
+                                            ? "bg-success/15 text-success border-success/30"
+                                            : "bg-surface-hover text-text-tertiary border-border"}`}>
+                          {selectedAdapter.status === "Up" ? "Connected" : "Disconnected"}
+                        </span>
+                      </div>
+                      <span className="text-[12px] text-text-secondary block">{selectedAdapter.description}</span>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {selectedAdapter.status === "Up" ? (
+                        <>
+                          <button
+                            onClick={() => handleAdapterAction("disable")}
+                            disabled={adapterActionLoading}
+                            className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
+                                       bg-danger/10 text-danger/80 hover:bg-danger/20 hover:text-danger
+                                       disabled:opacity-40 transition-all duration-200 border border-danger/20"
+                          >
+                            {adapterActionLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <PowerOff className="w-3 h-3" />}
+                            Disable
+                          </button>
+                          <button
+                            onClick={() => handleAdapterAction("restart")}
+                            disabled={adapterActionLoading}
+                            className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
+                                       bg-accent/10 text-accent/80 hover:bg-accent/20 hover:text-accent
+                                       disabled:opacity-40 transition-all duration-200 border border-accent/20"
+                          >
+                            {adapterActionLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCw className="w-3 h-3" />}
+                            Restart
+                          </button>
+                          {selectedAdapter.dhcp_enabled && (
+                            <button
+                              onClick={() => handleAdapterAction("renew")}
+                              disabled={adapterActionLoading}
+                              className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
+                                         bg-surface text-text-secondary hover:text-text-primary hover:bg-surface-hover
+                                         disabled:opacity-40 transition-all duration-200 border border-border"
+                            >
+                              {adapterActionLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <ArrowDownUp className="w-3 h-3" />}
+                              Renew DHCP
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <button
+                          onClick={() => handleAdapterAction("enable")}
+                          disabled={adapterActionLoading}
+                          className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
+                                     bg-success/10 text-success/80 hover:bg-success/20 hover:text-success
+                                     disabled:opacity-40 transition-all duration-200 border border-success/20"
+                        >
+                          {adapterActionLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Power className="w-3 h-3" />}
+                          Enable
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Properties */}
+                    {selectedAdapter.status === "Up" && (
+                      <div className="space-y-2">
+                        <span className="text-[10px] text-text-tertiary uppercase font-semibold tracking-wider block">Configuration</span>
+                        <div className="grid grid-cols-1 gap-2">
+                          {selectedAdapter.ipv4_address && <AdapterField label="IPv4 Address" value={selectedAdapter.ipv4_address} highlight />}
+                          {selectedAdapter.subnet_prefix != null && <AdapterField label="Subnet Prefix" value={`/${selectedAdapter.subnet_prefix}`} />}
+                          {selectedAdapter.gateway && <AdapterField label="Default Gateway" value={selectedAdapter.gateway} />}
+                          {selectedAdapter.dns_servers && <AdapterField label="DNS Servers" value={selectedAdapter.dns_servers} />}
+                          {selectedAdapter.ipv6_address && <AdapterField label="IPv6 Address" value={selectedAdapter.ipv6_address} small />}
+                          {selectedAdapter.link_speed && <AdapterField label="Link Speed" value={selectedAdapter.link_speed} />}
+                          {selectedAdapter.mac_address && <AdapterField label="MAC Address" value={selectedAdapter.mac_address} />}
+                          {selectedAdapter.dhcp_enabled != null && <AdapterField label="DHCP" value={selectedAdapter.dhcp_enabled ? "Enabled" : "Disabled"} />}
+                          {selectedAdapter.interface_type && <AdapterField label="Media Type" value={selectedAdapter.interface_type} />}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Traffic Statistics */}
+                    {selectedAdapter.status === "Up" && (
+                      <div className="space-y-2">
+                        <span className="text-[10px] text-text-tertiary uppercase font-semibold tracking-wider block">Traffic Statistics</span>
+                        {statsLoading ? (
+                          <div className="flex items-center gap-2 py-3 justify-center">
+                            <Loader2 className="w-3.5 h-3.5 text-accent animate-spin" />
+                            <span className="text-[11px] text-text-tertiary">Loading statistics...</span>
+                          </div>
+                        ) : adapterStats ? (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="bg-surface rounded-lg px-3 py-2.5 border border-border">
+                              <span className="text-[10px] text-text-tertiary uppercase font-semibold tracking-wider block mb-1">Sent</span>
+                              <span className="text-[13px] font-mono font-bold text-accent block">{formatBytes(adapterStats.bytes_sent)}</span>
+                              <span className="text-[10px] text-text-tertiary font-mono">{adapterStats.unicast_packets_sent.toLocaleString()} pkts</span>
+                            </div>
+                            <div className="bg-surface rounded-lg px-3 py-2.5 border border-border">
+                              <span className="text-[10px] text-text-tertiary uppercase font-semibold tracking-wider block mb-1">Received</span>
+                              <span className="text-[13px] font-mono font-bold text-success block">{formatBytes(adapterStats.bytes_received)}</span>
+                              <span className="text-[10px] text-text-tertiary font-mono">{adapterStats.unicast_packets_received.toLocaleString()} pkts</span>
+                            </div>
+                            {(adapterStats.outbound_errors > 0 || adapterStats.inbound_errors > 0) && (
+                              <div className="col-span-2 bg-danger/5 rounded-lg px-3 py-2 border border-danger/10">
+                                <span className="text-[10px] text-danger/60 font-medium">
+                                  Errors: {adapterStats.outbound_errors + adapterStats.inbound_errors} | Discarded: {adapterStats.outbound_discarded + adapterStats.inbound_discarded}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-text-tertiary">No statistics available</span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Disconnected info */}
+                    {selectedAdapter.status !== "Up" && (
+                      <div className="space-y-2">
+                        <span className="text-[10px] text-text-tertiary uppercase font-semibold tracking-wider block">Details</span>
+                        <div className="grid grid-cols-1 gap-2">
+                          {selectedAdapter.mac_address && <AdapterField label="MAC Address" value={selectedAdapter.mac_address} />}
+                          {selectedAdapter.interface_type && <AdapterField label="Media Type" value={selectedAdapter.interface_type} />}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
       {/* ── Connections Tab ── */}
       {activeTab === "connections" && (
         <div className="flex flex-col gap-3 flex-1 min-h-0">
           {/* Controls */}
           <div className="flex items-center gap-3">
-            <span className="text-[12px] text-white/40 font-medium">
+            <span className="text-[12px] text-text-tertiary font-medium">
               {filteredConns.length} active connection{filteredConns.length !== 1 ? "s" : ""}
             </span>
             <div className="flex-1" />
             <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/25" />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary" />
               <input
                 type="text"
                 value={connSearch}
@@ -372,8 +775,8 @@ export default function NetworkDiagnostics() {
               onClick={loadConnections}
               disabled={connLoading}
               className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium
-                         border border-white/10 bg-white/[0.03] text-white/50
-                         hover:text-white/75 hover:bg-white/[0.05] transition-all disabled:opacity-40"
+                         border border-border bg-surface text-text-secondary
+                         hover:text-text-primary hover:bg-surface-hover transition-all disabled:opacity-40"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${connLoading ? "animate-spin" : ""}`} />
               Refresh
@@ -382,8 +785,8 @@ export default function NetworkDiagnostics() {
 
           {/* Table */}
           <div className="glass-panel flex-1 overflow-hidden flex flex-col min-h-0">
-            <div className="flex items-center gap-3 px-4 h-9 border-b border-white/[0.06]
-                             bg-white/[0.02] text-[10px] font-semibold text-white/30 uppercase tracking-wider shrink-0">
+            <div className="flex items-center gap-3 px-4 h-9 border-b border-border
+                             bg-surface text-[10px] font-semibold text-text-tertiary uppercase tracking-wider shrink-0">
               <div className="w-28">Process</div>
               <div className="w-12">PID</div>
               <div className="flex-1">Local</div>
@@ -403,30 +806,30 @@ export default function NetworkDiagnostics() {
                 ))
               ) : filteredConns.length === 0 ? (
                 <div className="flex items-center justify-center h-32">
-                  <span className="text-[13px] text-white/20">No connections found</span>
+                  <span className="text-[13px] text-text-tertiary">No connections found</span>
                 </div>
               ) : (
                 filteredConns.map((conn, i) => (
                   <div
                     key={`${conn.local_port}-${conn.remote_port}-${conn.process_id}-${i}`}
-                    className="flex items-center gap-3 px-4 py-2 border-b border-white/[0.03]
-                               hover:bg-white/[0.03] transition-colors"
+                    className="flex items-center gap-3 px-4 py-2 border-b border-border
+                               hover:bg-surface transition-colors"
                   >
                     <div className="w-28 shrink-0">
-                      <span className="text-[12px] text-white/70 font-medium truncate block">
+                      <span className="text-[12px] text-text-secondary font-medium truncate block">
                         {conn.process_name || "—"}
                       </span>
                     </div>
                     <div className="w-12 shrink-0">
-                      <span className="text-[11px] text-white/30 font-mono">{conn.process_id}</span>
+                      <span className="text-[11px] text-text-tertiary font-mono">{conn.process_id}</span>
                     </div>
                     <div className="flex-1 min-w-0">
-                      <span className="text-[11px] text-white/50 font-mono truncate block">
+                      <span className="text-[11px] text-text-secondary font-mono truncate block">
                         {conn.local_address}:{conn.local_port}
                       </span>
                     </div>
                     <div className="flex-1 min-w-0">
-                      <span className="text-[11px] text-white/50 font-mono truncate block">
+                      <span className="text-[11px] text-text-secondary font-mono truncate block">
                         {conn.remote_address}:{conn.remote_port}
                       </span>
                     </div>
@@ -449,7 +852,7 @@ export default function NetworkDiagnostics() {
         <div className="flex flex-col gap-3 flex-1 min-h-0">
           <div className="flex items-center gap-3">
             <div className="relative flex-1 max-w-xs">
-              <Globe className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/25" />
+              <Globe className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary" />
               <input
                 type="text"
                 value={host}
@@ -467,7 +870,7 @@ export default function NetworkDiagnostics() {
                   className={`h-8 px-3 rounded-lg text-[12px] font-medium border transition-all
                               ${pingCount === n
                                 ? "border-accent/30 bg-accent/15 text-accent"
-                                : "border-white/10 bg-white/[0.03] text-white/50 hover:text-white/75"
+                                : "border-border bg-surface text-text-secondary hover:text-text-primary"
                               }`}
                 >
                   {n}×
@@ -497,7 +900,7 @@ export default function NetworkDiagnostics() {
         <div className="flex flex-col gap-3 flex-1 min-h-0">
           <div className="flex items-center gap-3">
             <div className="relative flex-1 max-w-xs">
-              <Route className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/25" />
+              <Route className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary" />
               <input
                 type="text"
                 value={host}
@@ -529,7 +932,7 @@ export default function NetworkDiagnostics() {
         <div className="flex flex-col gap-3 flex-1 min-h-0">
           <div className="flex items-center gap-3">
             <div className="relative flex-1 max-w-xs">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/25" />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary" />
               <input
                 type="text"
                 value={dnsDomain}
@@ -556,29 +959,29 @@ export default function NetworkDiagnostics() {
             <div className="glass-panel p-4 flex-1 overflow-y-auto animate-fade-in">
               <div className="flex items-center gap-2 mb-4">
                 <Globe className="w-4 h-4 text-accent" />
-                <span className="text-[13px] font-semibold text-white/80">
+                <span className="text-[13px] font-semibold text-text-primary">
                   Results for <span className="text-accent font-mono">{dnsResult.query}</span>
                 </span>
-                <span className="text-[11px] text-white/30 ml-auto">{dnsResult.records.length} records</span>
+                <span className="text-[11px] text-text-tertiary ml-auto">{dnsResult.records.length} records</span>
               </div>
               {dnsResult.records.length === 0 ? (
-                <span className="text-[12px] text-white/30">No records found</span>
+                <span className="text-[12px] text-text-tertiary">No records found</span>
               ) : (
                 <div className="flex flex-col gap-2">
                   {dnsResult.records.map((record, i) => {
                     const typeInfo = dnsTypeLabel(record.record_type);
                     return (
-                      <div key={i} className="flex items-center gap-3 bg-white/[0.02] rounded-lg px-3 py-2.5
-                                               border border-white/[0.05]">
+                      <div key={i} className="flex items-center gap-3 bg-surface rounded-lg px-3 py-2.5
+                                               border border-border">
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${typeInfo.color} shrink-0 w-12 text-center`}>
                           {typeInfo.label}
                         </span>
-                        <span className="text-[12px] text-white/50 font-mono truncate flex-1">{record.name}</span>
-                        <span className="text-[12px] text-white/70 font-mono font-semibold truncate flex-1">
+                        <span className="text-[12px] text-text-secondary font-mono truncate flex-1">{record.name}</span>
+                        <span className="text-[12px] text-text-secondary font-mono font-semibold truncate flex-1">
                           {record.data || "—"}
                         </span>
                         {record.ttl !== null && (
-                          <span className="text-[10px] text-white/25 font-mono shrink-0">TTL {record.ttl}</span>
+                          <span className="text-[10px] text-text-tertiary font-mono shrink-0">TTL {record.ttl}</span>
                         )}
                       </div>
                     );
@@ -598,8 +1001,8 @@ export default function NetworkDiagnostics() {
               onClick={loadWifi}
               disabled={wifiLoading}
               className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium
-                         border border-white/10 bg-white/[0.03] text-white/50
-                         hover:text-white/75 hover:bg-white/[0.05] transition-all disabled:opacity-40"
+                         border border-border bg-surface text-text-secondary
+                         hover:text-text-primary hover:bg-surface-hover transition-all disabled:opacity-40"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${wifiLoading ? "animate-spin" : ""}`} />
               Refresh
@@ -617,13 +1020,13 @@ export default function NetworkDiagnostics() {
                   <Wifi className="w-6 h-6 text-success" />
                 </div>
                 <div className="flex-1">
-                  <span className="text-[16px] font-bold text-white/90 block">{wifiInfo.ssid || "Connected"}</span>
+                  <span className="text-[16px] font-bold text-text-primary block">{wifiInfo.ssid || "Connected"}</span>
                   <span className="text-[12px] text-success/60 font-medium">Connected</span>
                 </div>
                 {wifiInfo.signal_strength !== null && (
                   <div className="flex items-center gap-3">
                     <SignalBars strength={wifiInfo.signal_strength} />
-                    <span className="text-[18px] font-bold text-white/80 tabular-nums">
+                    <span className="text-[18px] font-bold text-text-primary tabular-nums">
                       {wifiInfo.signal_strength}%
                     </span>
                   </div>
@@ -632,54 +1035,54 @@ export default function NetworkDiagnostics() {
 
               <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
                 {wifiInfo.channel !== null && (
-                  <div className="bg-white/[0.03] rounded-lg p-3 border border-white/[0.05]">
-                    <span className="text-[10px] text-white/30 uppercase font-semibold block mb-1">Channel</span>
-                    <span className="text-[14px] font-bold text-white/70">{wifiInfo.channel}</span>
+                  <div className="bg-surface rounded-lg p-3 border border-border">
+                    <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">Channel</span>
+                    <span className="text-[14px] font-bold text-text-secondary">{wifiInfo.channel}</span>
                   </div>
                 )}
                 {wifiInfo.band && (
-                  <div className="bg-white/[0.03] rounded-lg p-3 border border-white/[0.05]">
-                    <span className="text-[10px] text-white/30 uppercase font-semibold block mb-1">Band</span>
-                    <span className="text-[14px] font-bold text-white/70">{wifiInfo.band}</span>
+                  <div className="bg-surface rounded-lg p-3 border border-border">
+                    <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">Band</span>
+                    <span className="text-[14px] font-bold text-text-secondary">{wifiInfo.band}</span>
                   </div>
                 )}
                 {wifiInfo.radio_type && (
-                  <div className="bg-white/[0.03] rounded-lg p-3 border border-white/[0.05]">
-                    <span className="text-[10px] text-white/30 uppercase font-semibold block mb-1">Radio</span>
-                    <span className="text-[14px] font-bold text-white/70">{wifiInfo.radio_type}</span>
+                  <div className="bg-surface rounded-lg p-3 border border-border">
+                    <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">Radio</span>
+                    <span className="text-[14px] font-bold text-text-secondary">{wifiInfo.radio_type}</span>
                   </div>
                 )}
                 {wifiInfo.auth_type && (
-                  <div className="bg-white/[0.03] rounded-lg p-3 border border-white/[0.05]">
-                    <span className="text-[10px] text-white/30 uppercase font-semibold block mb-1">Security</span>
-                    <span className="text-[14px] font-bold text-white/70">{wifiInfo.auth_type}</span>
+                  <div className="bg-surface rounded-lg p-3 border border-border">
+                    <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">Security</span>
+                    <span className="text-[14px] font-bold text-text-secondary">{wifiInfo.auth_type}</span>
                   </div>
                 )}
                 {wifiInfo.receive_rate_mbps !== null && (
-                  <div className="bg-white/[0.03] rounded-lg p-3 border border-white/[0.05]">
-                    <span className="text-[10px] text-white/30 uppercase font-semibold block mb-1">Download</span>
+                  <div className="bg-surface rounded-lg p-3 border border-border">
+                    <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">Download</span>
                     <span className="text-[14px] font-bold text-accent">{wifiInfo.receive_rate_mbps} Mbps</span>
                   </div>
                 )}
                 {wifiInfo.transmit_rate_mbps !== null && (
-                  <div className="bg-white/[0.03] rounded-lg p-3 border border-white/[0.05]">
-                    <span className="text-[10px] text-white/30 uppercase font-semibold block mb-1">Upload</span>
+                  <div className="bg-surface rounded-lg p-3 border border-border">
+                    <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">Upload</span>
                     <span className="text-[14px] font-bold text-accent">{wifiInfo.transmit_rate_mbps} Mbps</span>
                   </div>
                 )}
                 {wifiInfo.bssid && (
-                  <div className="bg-white/[0.03] rounded-lg p-3 border border-white/[0.05] col-span-2">
-                    <span className="text-[10px] text-white/30 uppercase font-semibold block mb-1">BSSID</span>
-                    <span className="text-[13px] font-mono text-white/50">{wifiInfo.bssid}</span>
+                  <div className="bg-surface rounded-lg p-3 border border-border col-span-2">
+                    <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">BSSID</span>
+                    <span className="text-[13px] font-mono text-text-secondary">{wifiInfo.bssid}</span>
                   </div>
                 )}
               </div>
             </div>
           ) : (
             <div className="glass-panel p-6 flex flex-col items-center gap-3 animate-fade-in">
-              <WifiOff className="w-8 h-8 text-white/15" />
-              <span className="text-[13px] text-white/30">Not connected to WiFi</span>
-              <span className="text-[11px] text-white/15">WiFi adapter may be disabled or not present</span>
+              <WifiOff className="w-8 h-8 text-text-tertiary" />
+              <span className="text-[13px] text-text-tertiary">Not connected to WiFi</span>
+              <span className="text-[11px] text-text-tertiary">WiFi adapter may be disabled or not present</span>
             </div>
           )}
         </div>
@@ -705,25 +1108,25 @@ function TerminalPanel({
 }) {
   return (
     <div className="flex flex-col flex-1 glass-panel overflow-hidden min-h-[180px]">
-      <div className="flex items-center justify-between px-4 h-9 border-b border-white/[0.06]
-                       bg-white/[0.02] shrink-0">
+      <div className="flex items-center justify-between px-4 h-9 border-b border-border
+                       bg-surface shrink-0">
         <div className="flex items-center gap-2">
           <div className="flex gap-1.5">
             <div className="w-2.5 h-2.5 rounded-full bg-danger/60" />
             <div className="w-2.5 h-2.5 rounded-full bg-warning/60" />
             <div className="w-2.5 h-2.5 rounded-full bg-success/60" />
           </div>
-          <span className="text-[11px] text-white/30 font-mono ml-2">Output</span>
+          <span className="text-[11px] text-text-tertiary font-mono ml-2">Output</span>
         </div>
         <div className="flex items-center gap-1">
           <button onClick={onCopy}
             className="flex items-center gap-1 h-6 px-2 rounded text-[10px] font-medium
-                       text-white/30 hover:text-white/60 hover:bg-white/[0.05] transition-all">
+                       text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all">
             {copied ? <><Check className="w-3 h-3 text-success" /><span className="text-success">Copied</span></> : <><Copy className="w-3 h-3" />Copy</>}
           </button>
           <button onClick={onClear}
             className="flex items-center gap-1 h-6 px-2 rounded text-[10px] font-medium
-                       text-white/30 hover:text-white/60 hover:bg-white/[0.05] transition-all">
+                       text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all">
             <X className="w-3 h-3" />Clear
           </button>
         </div>
@@ -732,7 +1135,7 @@ function TerminalPanel({
       <div ref={terminalRef as React.RefObject<HTMLDivElement>} className="flex-1 overflow-y-auto p-4 bg-[var(--color-terminal-bg)]">
         {output.length === 0 ? (
           <div className="flex items-center justify-center h-full">
-            <span className="text-[12px] text-white/15 font-mono">
+            <span className="text-[12px] text-text-tertiary font-mono">
               Enter a host and click Run to begin...
             </span>
           </div>
@@ -746,6 +1149,28 @@ function TerminalPanel({
           </pre>
         )}
       </div>
+    </div>
+  );
+}
+
+// ─── Adapter Field ───
+
+function AdapterField({ label, value, highlight, small }: {
+  label: string;
+  value: string;
+  highlight?: boolean;
+  small?: boolean;
+}) {
+  return (
+    <div className="bg-surface rounded-lg px-3 py-2.5 border border-border">
+      <span className="text-[10px] text-text-tertiary uppercase font-semibold tracking-wider block mb-1">
+        {label}
+      </span>
+      <span className={`font-mono block truncate
+                        ${highlight ? "text-accent font-bold text-[13px]" : small ? "text-[10px] text-text-secondary" : "text-[12px] text-text-secondary"}`}
+             title={value}>
+        {value}
+      </span>
     </div>
   );
 }
