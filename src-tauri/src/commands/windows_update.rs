@@ -1,5 +1,5 @@
 use serde::Serialize;
-use crate::utils::powershell::run_powershell;
+use crate::utils::powershell::{run_powershell, run_powershell_with_timeout};
 
 #[derive(Debug, Serialize, Clone)]
 pub struct WindowsUpdateInfo {
@@ -142,7 +142,7 @@ pub async fn check_pending_updates() -> Result<Vec<PendingUpdate>, String> {
             }
         "#;
 
-        let output = run_powershell(script)
+        let output = run_powershell_with_timeout(script, std::time::Duration::from_secs(45))
             .map_err(|e| format!("Failed to check updates: {}", e))?;
         let trimmed = output.trim();
 

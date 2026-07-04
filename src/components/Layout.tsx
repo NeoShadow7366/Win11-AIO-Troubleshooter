@@ -8,6 +8,7 @@ import TitleBar from "./TitleBar";
 import Sidebar from "./Sidebar";
 import Dashboard from "./Dashboard";
 import ExportButton from "./ExportButton";
+import CommandPalette from "./CommandPalette";
 
 /* ─── Lazy-loaded page components ─── */
 const ProcessManager = React.lazy(() => import("./ProcessManager"));
@@ -30,6 +31,17 @@ const FirewallViewer = React.lazy(() => import("./FirewallViewer"));
 const WindowsUpdate = React.lazy(() => import("./WindowsUpdate"));
 const UsersPage = React.lazy(() => import("./UsersPage"));
 const AppHistory = React.lazy(() => import("./AppHistory"));
+const EnvironmentVars = React.lazy(() => import("./EnvironmentVars"));
+const HostsFileEditor = React.lazy(() => import("./HostsFileEditor"));
+const PowerPlanManager = React.lazy(() => import("./PowerPlanManager"));
+const PerformanceMonitor = React.lazy(() => import("./PerformanceMonitor"));
+const RegistryBrowser = React.lazy(() => import("./RegistryBrowser"));
+const ReliabilityHistory = React.lazy(() => import("./ReliabilityHistory"));
+const OsTools = React.lazy(() => import("./OsTools"));
+const SystemSnapshots = React.lazy(() => import("./SystemSnapshots"));
+const SecurityDashboard = React.lazy(() => import("./SecurityDashboard"));
+const SmartAlerts = React.lazy(() => import("./SmartAlerts"));
+const CrashTimeline = React.lazy(() => import("./CrashTimeline"));
 
 /* ─── Admin Context ─── */
 interface AdminContextType {
@@ -214,6 +226,17 @@ const PAGE_TITLES: Record<string, string> = {
   windowsupdate:   "Windows Update",
   users:           "Users",
   apphistory:      "App History",
+  envvars:         "Environment Variables",
+  hostsfile:       "Hosts File Editor",
+  powerplans:      "Power Plans",
+  perfmon:         "Performance Monitor",
+  registry:        "Registry Browser",
+  reliability:     "Reliability History",
+  ostools:         "OS Tools",
+  snapshots:       "System Snapshots",
+  security:        "Security Dashboard",
+  smartalerts:     "Smart Alerts",
+  crashtimeline:   "Crash Timeline",
 };
 
 const PAGE_DESCRIPTIONS: Record<string, string> = {
@@ -233,11 +256,22 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   drivers:         "View all installed device drivers. Filter by device class or status. See driver version, signing status, and identify problem devices. Click any driver for detailed information.",
   taskscheduler:   "Browse and manage all Windows scheduled tasks. Filter by state and trigger type. Enable/disable tasks, run them on demand, and view last run results. Requires administrator for modifications.",
   programs:        "View all installed programs with version, publisher, and size. Search and filter the list. Uninstall programs with confirmation. Toggle system component visibility.",
-  diskanalyzer:    "Analyze disk space usage across your drives. Visual treemap shows space distribution. Drill down into folders to find large files. Navigate with breadcrumbs.",
+  diskanalyzer:    "Analyze and manage disk space, partitions, and volumes. Visual partition layout per physical disk like Disk Management. Drill into folders with treemap, find largest files, and view file type breakdown (full drive or Users only). Disk cleanup to reclaim temp files and Recycle Bin space. Optimize drives (defrag HDD / TRIM SSD) and run error checks. Mount and eject ISO/VHD images. View BitLocker encryption status, Storage Sense configuration, and disk quotas. Change drive letters and format volumes (admin required). Browse shadow copy snapshots.",
   firewall:        "Manage Windows Firewall rules. Create custom rules or use presets for gaming, development, and services. Toggle rules on/off, delete rules, and filter by direction, action, and state. Click a rule for full details. Add Rule opens a side panel with a form and categorized presets that pre-fill the form.",
   windowsupdate:   "View Windows Update history and check for pending updates. See installation status, KB articles, and support links. Filter by status.",
   users:           "View all logged-in user sessions with their CPU, memory, and process usage. See session status, logon times, and sign out users. Auto-refreshes every 5 seconds.",
   apphistory:      "View per-application resource usage aggregated from all running processes. Summary stat cards for total apps, CPU, memory, and disk I/O. Sortable table with search filter and auto-refresh every 10 seconds.",
+  envvars:         "Manage user and system environment variables. Edit values inline, add new variables, delete existing ones. Special PATH editor with drag-to-reorder and arrow buttons. Export variables as JSON backup. System variable changes require administrator privileges.",
+  hostsfile:       "Edit the Windows hosts file to map hostnames to IP addresses. Toggle entries on/off, add new entries, import popular ad-blocking and malware blocklists (StevenBlack, OISD). Preview imports before merging. Saving requires administrator privileges.",
+  powerplans:      "View and switch between Windows power plans. See active plan details, power settings (display timeout, sleep), and delete custom plans. Quick-switch between Balanced, High Performance, and Power Saver profiles.",
+  perfmon:         "Full-page performance monitoring with live-updating charts for CPU, Memory, GPU, Network (up/down), and Disk I/O (read/write). Configurable time windows (1m to 1h). Per-core CPU breakdown. Export performance data to CSV.",
+  registry:        "Browse Windows Registry keys and values in a tree view. Navigate HKCU and HKLM hives. Search for keys and values. Read-only by default with opt-in edit mode for advanced users. Common registry tweaks available as presets. HKLM writes require administrator.",
+  reliability:     "View Windows Reliability History with a daily stability index chart (1–10), event category icon rows (App Failures, Windows Failures, Misc Failures, Warnings, Info), and a filterable event timeline. Click any day on the chart to drill into that day's events. Toggle between daily and weekly aggregation views. Click any event row to open a structured detail panel with full message, source, and a 'Search Web for Fix' button. Export to CSV or JSON.",
+  ostools:         "A searchable, categorized catalog of Windows 11's built-in diagnostic and reporting tools. Filter by category (System Info, Repair, Network, Security, Events, Administration) or search by name. Click any card to expand its detailed description. Click Launch to open the tool in its own native window — Windows handles UAC elevation automatically for tools that require it.",
+  snapshots:       "Take point-in-time snapshots of your system's software configuration (installed programs, services, startup items, drivers, environment variables). Compare any two snapshots to see exactly what changed — installations, service modifications, driver updates, and more. Essential for tracking changes before and after updates or troubleshooting.",
+  security:        "One-page security health check: Windows Defender status, firewall profiles, BitLocker encryption, UAC level, open/suspicious listening ports, and pending security updates. Computes an overall security score with a prioritized issue list.",
+  smartalerts:     "Proactive background monitoring with configurable thresholds. Set alerts for high CPU/RAM, low disk space, critical event log errors, and BSOD minidumps. Polls automatically on a configurable interval and fires in-app notifications when conditions are met. Alert history is persisted locally.",
+  crashtimeline:   "Unified crash investigation timeline correlating BSOD minidumps, Kernel-Power unexpected shutdowns (ID 41), Windows Error Reporting app crashes, Reliability Monitor failures, driver events, and critical system log errors into a single chronological view. Events occurring within 5 minutes of a crash are highlighted as correlated. Filter by event type, search by keyword, or toggle 'near crashes only' to focus on the most relevant pre-crash activity.",
 };
 
 const PAGE_COMPONENTS: Record<string, React.ComponentType> = {
@@ -262,6 +296,17 @@ const PAGE_COMPONENTS: Record<string, React.ComponentType> = {
   windowsupdate: WindowsUpdate,
   users: UsersPage,
   apphistory: AppHistory,
+  envvars: EnvironmentVars,
+  hostsfile: HostsFileEditor,
+  powerplans: PowerPlanManager,
+  perfmon: PerformanceMonitor,
+  registry: RegistryBrowser,
+  reliability: ReliabilityHistory,
+  ostools:    OsTools,
+  snapshots:  SystemSnapshots,
+  security:   SecurityDashboard,
+  smartalerts: SmartAlerts,
+  crashtimeline: CrashTimeline,
 };
 
 /* ─── Page Loading Fallback ─── */
@@ -280,25 +325,30 @@ function PageFallback() {
 }
 
 /**
- * Keep-alive page container. Pages are mounted on first visit and kept alive
- * (hidden via display:none) so that running processes, terminal output,
- * and scroll positions are preserved across tab switches.
+ * Keep-alive page container with LRU eviction.
+ * Keeps the N most recently visited pages mounted (hidden via display:none)
+ * to preserve scroll position and running state. Evicts oldest pages beyond
+ * the limit to prevent memory accumulation from 29+ mounted components.
  */
+const MAX_ALIVE_PAGES = 6;
+
 function KeepAlivePages({ activePage }: { activePage: string }) {
-  const [visitedPages, setVisitedPages] = useState<Set<string>>(new Set(["dashboard"]));
+  // Ordered list of visited pages — most recent last
+  const [pageOrder, setPageOrder] = useState<string[]>(["dashboard"]);
 
   useEffect(() => {
-    setVisitedPages((prev) => {
-      if (prev.has(activePage)) return prev;
-      const next = new Set(prev);
-      next.add(activePage);
-      return next;
+    setPageOrder((prev) => {
+      // Move page to end (most recently visited)
+      const without = prev.filter((p) => p !== activePage);
+      const next = [...without, activePage];
+      // Evict oldest pages beyond the limit
+      return next.length > MAX_ALIVE_PAGES ? next.slice(next.length - MAX_ALIVE_PAGES) : next;
     });
   }, [activePage]);
 
   return (
     <>
-      {Array.from(visitedPages).map((pageId) => {
+      {pageOrder.map((pageId) => {
         const Component = PAGE_COMPONENTS[pageId] || Dashboard;
         const isActive = pageId === activePage;
         return (
@@ -323,11 +373,12 @@ const SHORTCUT_PAGES = [
 ];
 
 export default function Layout({ activePage, onNavigate }: LayoutProps) {
-  const [isAdmin, setIsAdmin] = useState(true); // Assume admin until checked
+  const [isAdmin, setIsAdmin] = useState(false); // Default to non-admin until confirmed
   const [adminChecked, setAdminChecked] = useState(false);
   const [showAdminPrompt, setShowAdminPrompt] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [showPageInfo, setShowPageInfo] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const { showToast } = useToast();
 
@@ -383,7 +434,14 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore if user is typing in an input
+      // Ctrl+K → open command palette (works even in inputs)
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen(prev => !prev);
+        return;
+      }
+
+      // Ignore other shortcuts if user is typing in an input
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
@@ -405,6 +463,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
 
       // Escape → close modals/panels/popovers
       if (e.key === "Escape") {
+        if (commandPaletteOpen) { setCommandPaletteOpen(false); return; }
         if (showPageInfo) { setShowPageInfo(false); return; }
         if (showAdminPrompt) { setShowAdminPrompt(false); return; }
       }
@@ -412,7 +471,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onNavigate, showPageInfo, showAdminPrompt]);
+  }, [onNavigate, showPageInfo, showAdminPrompt, commandPaletteOpen]);
 
   const adminValue = useMemo(() => ({ isAdmin, promptAdmin }), [isAdmin, promptAdmin]);
   const themeValue = useMemo(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
@@ -553,6 +612,14 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
             onClose={() => setShowAdminPrompt(false)}
           />
         )}
+
+        {/* Command Palette */}
+        <CommandPalette
+          open={commandPaletteOpen}
+          onClose={() => setCommandPaletteOpen(false)}
+          onNavigate={onNavigate}
+          activePage={activePage}
+        />
       </div>
       </AdminContext.Provider>
     </NavigateContext.Provider>

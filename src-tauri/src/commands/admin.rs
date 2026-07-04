@@ -94,3 +94,80 @@ pub async fn open_services_msc() -> Result<(), String> {
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
+
+/// Maps an OS tool ID to the Start-Process target string.
+fn get_os_tool_command(tool_id: &str) -> Option<&'static str> {
+    match tool_id {
+        // ─── System Information ───
+        "msinfo32"          => Some("msinfo32.exe"),
+        "dxdiag"            => Some("dxdiag.exe"),
+        "msconfig"          => Some("msconfig.exe"),
+        "resmon"            => Some("resmon.exe"),
+        "perfmon"           => Some("perfmon.exe"),
+        "taskmgr"           => Some("taskmgr.exe"),
+        "devmgmt"           => Some("devmgmt.msc"),
+        // ─── System Repair & Maintenance ───
+        "cleanmgr"          => Some("cleanmgr.exe"),
+        "dfrgui"            => Some("dfrgui.exe"),
+        "mdsched"           => Some("mdsched.exe"),
+        "perfmon_rel"       => Some("perfmon"),
+        "rstrui"            => Some("rstrui.exe"),
+        "winupdate"         => Some("ms-settings:windowsupdate"),
+        // ─── Network ───
+        "ncpa"              => Some("ncpa.cpl"),
+        "wf_msc"            => Some("wf.msc"),
+        "inetcpl"           => Some("inetcpl.cpl"),
+        "net_diag"          => Some("msdt.exe"),
+        // ─── Security & Policy ───
+        "secpol"            => Some("secpol.msc"),
+        "gpedit"            => Some("gpedit.msc"),
+        "certmgr"           => Some("certmgr.msc"),
+        "windefender"       => Some("windowsdefender:"),
+        "uac_settings"      => Some("UserAccountControlSettings.exe"),
+        "credmgr"           => Some("control"),
+        "bitlocker"         => Some("control"),
+        // ─── Events & Diagnostics ───
+        "eventvwr"          => Some("eventvwr.msc"),
+        "psr"               => Some("psr.exe"),
+        "wercon"            => Some("wercon.exe"),
+        // ─── Administration ───
+        "compmgmt"          => Some("compmgmt.msc"),
+        "services_msc"      => Some("services.msc"),
+        "taskschd"          => Some("taskschd.msc"),
+        "regedit"           => Some("regedit.exe"),
+        "diskmgmt"          => Some("diskmgmt.msc"),
+        "dcomcnfg"          => Some("dcomcnfg.exe"),
+        "lusrmgr"           => Some("lusrmgr.msc"),
+        _                   => None,
+    }
+}
+
+/// Launch a built-in Windows OS tool by ID.
+/// The tool opens in its own window (fire-and-forget).
+/// Windows handles UAC elevation automatically for tools that require it.
+#[tauri::command]
+pub async fn launch_os_tool(tool_id: String) -> Result<(), String> {
+    let target = get_os_tool_command(&tool_id)
+        .ok_or_else(|| format!("Unknown OS tool ID: '{}'", tool_id))?;
+
+    let script = match tool_id.as_str() {
+        // credmgr needs an argument
+        "credmgr" => "Start-Process 'control' -ArgumentList '/name Microsoft.CredentialManager'".to_string(),
+        // BitLocker control panel
+        "bitlocker" => "Start-Process 'control' -ArgumentList '/name Microsoft.BitLockerDriveEncryption'".to_string(),
+        // perfmon /rel for Reliability Monitor
+        "perfmon_rel" => "Start-Process 'perfmon' -ArgumentList '/rel'".to_string(),
+        // msdt for network diagnostics
+        "net_diag" => "Start-Process 'msdt.exe' -ArgumentList '-id NetworkDiagnosticsNetworkAdapter'".to_string(),
+        // URI schemes (ms-settings, windowsdefender)
+        "winupdate" | "windefender" => format!("Start-Process '{}'", target),
+        _ => format!("Start-Process '{}'", target),
+    };
+
+    tokio::task::spawn_blocking(move || {
+        run_powershell(&script)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}

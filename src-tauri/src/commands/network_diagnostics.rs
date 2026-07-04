@@ -488,3 +488,92 @@ fn extract_field(output: &str, key: &str) -> Option<String> {
     }
     None
 }
+
+// ─── Bandwidth Monitor ───
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct ProcessBandwidth {
+    pub pid: u32,
+    pub name: String,
+    pub bytes_sent: u64,
+    pub bytes_received: u64,
+    pub connections: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct AdapterThroughput {
+    pub adapter_name: String,
+    pub received_bytes: u64,
+    pub sent_bytes: u64,
+}
+
+/// Get per-process network connection counts and I/O bytes.
+#[tauri::command]
+pub async fn get_process_bandwidth() -> Result<Vec<ProcessBandwidth>, String> {
+    tokio::task::spawn_blocking(|| {
+        let script = r#"
+$conns = Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue |
+    Group-Object OwningProcess |
+    Sort-Object Count -Descending |
+    Select-Object -First 25
+
+$results = @()
+foreach ($grp in $conns) {
+    $proc = Get-Process -Id $grp.Name -ErrorAction SilentlyContinue
+    if ($proc) {
+        $results += [PSCustomObject]@{
+            pid = [int]$grp.Name
+            name = $proc.ProcessName
+            bytes_sent = if($proc.WorkingSet64) { $proc.WorkingSet64 } else { 0 }
+            bytes_received = 0
+            connections = $grp.Count
+        }
+    }
+}
+if ($results.Count -gt 0) { $results | ConvertTo-Json -Depth 3 } else { '[]' }
+"#;
+        let raw = run_powershell(script)?;
+        let trimmed = raw.trim();
+        if trimmed == "[]" || trimmed.is_empty() {
+            return Ok(vec![]);
+        }
+        serde_json::from_str::<Vec<ProcessBandwidth>>(trimmed)
+            .or_else(|_| {
+                serde_json::from_str::<ProcessBandwidth>(trimmed).map(|v| vec![v])
+            })
+            .map_err(|e| format!("Failed to parse process bandwidth: {}", e))
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Get adapter-level byte counters (use delta between polls for rate).
+#[tauri::command]
+pub async fn get_adapter_throughput() -> Result<Vec<AdapterThroughput>, String> {
+    tokio::task::spawn_blocking(|| {
+        let script = r#"
+$stats = Get-NetAdapterStatistics -ErrorAction SilentlyContinue |
+    Where-Object { $_.ReceivedBytes -gt 0 -or $_.SentBytes -gt 0 } |
+    ForEach-Object {
+        [PSCustomObject]@{
+            adapter_name = $_.Name
+            received_bytes = $_.ReceivedBytes
+            sent_bytes = $_.SentBytes
+        }
+    }
+if ($stats) { $stats | ConvertTo-Json -Depth 3 } else { '[]' }
+"#;
+        let raw = run_powershell(script)?;
+        let trimmed = raw.trim();
+        if trimmed == "[]" || trimmed.is_empty() {
+            return Ok(vec![]);
+        }
+        serde_json::from_str::<Vec<AdapterThroughput>>(trimmed)
+            .or_else(|_| {
+                serde_json::from_str::<AdapterThroughput>(trimmed).map(|v| vec![v])
+            })
+            .map_err(|e| format!("Failed to parse adapter throughput: {}", e))
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}

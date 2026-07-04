@@ -1,16 +1,24 @@
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+use std::time::Duration;
 
 use crate::utils::powershell::{run_powershell, run_powershell_json};
+use crate::utils::cache::TtlCache;
+
+static HW_CACHE: OnceLock<TtlCache<HardwareHealth>> = OnceLock::new();
+fn get_hw_cache() -> &'static TtlCache<HardwareHealth> {
+    HW_CACHE.get_or_init(|| TtlCache::new(Duration::from_secs(5)))
+}
 
 // ─── Public Structs ───
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct CpuTempInfo {
     pub zone: String,
     pub temperature_c: f64,
 }
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct GpuHealthInfo {
     pub name: String,
     pub temperature_c: f64,
@@ -18,7 +26,7 @@ pub struct GpuHealthInfo {
     pub fan_speed_pct: Option<f64>,
 }
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct DiskHealthInfo {
     pub name: String,
     pub media_type: String,
@@ -32,21 +40,21 @@ pub struct DiskHealthInfo {
     pub wear_percentage: Option<f64>,
 }
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RamModule {
     pub manufacturer: String,
     pub speed_mhz: u64,
     pub capacity_bytes: u64,
 }
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RamHealthInfo {
     pub modules: Vec<RamModule>,
     pub total_capacity_bytes: u64,
     pub speed_mhz: u64,
 }
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct HardwareHealth {
     pub cpu_temps: Vec<CpuTempInfo>,
     pub gpu_info: Option<GpuHealthInfo>,
@@ -114,22 +122,27 @@ struct PsCombinedRam {
 
 #[tauri::command]
 pub async fn get_hardware_health() -> Result<HardwareHealth, String> {
+    // Return cached result if fresh (5s TTL)
+    if let Some(cached) = get_hw_cache().get() {
+        return Ok(cached);
+    }
+
     tokio::task::spawn_blocking(|| {
-        // Batch disk health + RAM info into a single PowerShell call
         let (disk_health, ram_info) = get_disk_and_ram();
-
-        // CPU temps use fallback logic (3 methods), keep separate
         let cpu_temps = get_cpu_temps();
-
-        // GPU info uses nvidia-smi, keep separate
         let gpu_info = get_gpu_info();
 
-        Ok(HardwareHealth {
+        let result = HardwareHealth {
             cpu_temps,
             gpu_info,
             disk_health,
             ram_info,
-        })
+        };
+
+        // Cache the fresh data
+        get_hw_cache().set(result.clone());
+
+        Ok(result)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -333,7 +346,7 @@ fn get_cpu_temps() -> Vec<CpuTempInfo> {
 // ─── GPU Info ───
 
 fn get_gpu_info() -> Option<GpuHealthInfo> {
-    // Try nvidia-smi
+    // Try nvidia-smi first (best data for NVIDIA GPUs)
     let result = run_powershell(
         r#"$paths = @(
             'C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe',
@@ -354,6 +367,59 @@ fn get_gpu_info() -> Option<GpuHealthInfo> {
                 let name = parts[2].to_string();
                 let fan = parts.get(3).and_then(|s| s.parse::<f64>().ok());
 
+                return Some(GpuHealthInfo {
+                    name,
+                    temperature_c: temp,
+                    utilization_pct: util,
+                    fan_speed_pct: fan,
+                });
+            }
+        }
+    }
+
+    // Fallback: WMI Win32_VideoController for AMD/Intel GPUs
+    // Gets GPU name; tries LibreHardwareMonitor WMI for temp if available
+    let wmi_result = run_powershell(
+        r#"$gpu = Get-CimInstance Win32_VideoController | Where-Object { $_.Status -eq 'OK' } | Select-Object -First 1
+if ($gpu) {
+    $temp = $null
+    $util = $null
+    $fan = $null
+    # Try LibreHardwareMonitor WMI namespace for detailed sensor data
+    try {
+        $sensors = Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -ErrorAction Stop
+        $gpuSensors = $sensors | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -match 'GPU' }
+        if ($gpuSensors) { $temp = ($gpuSensors | Select-Object -First 1).Value }
+        $gpuUtil = $sensors | Where-Object { $_.SensorType -eq 'Load' -and $_.Name -match 'GPU Core' }
+        if ($gpuUtil) { $util = ($gpuUtil | Select-Object -First 1).Value }
+        $gpuFan = $sensors | Where-Object { $_.SensorType -eq 'Fan' -and $_.Name -match 'GPU' }
+        if ($gpuFan) { $fan = ($gpuFan | Select-Object -First 1).Value }
+    } catch {}
+    # Try OpenHardwareMonitor as another fallback
+    if (-not $temp) {
+        try {
+            $sensors = Get-CimInstance -Namespace root/OpenHardwareMonitor -ClassName Sensor -ErrorAction Stop
+            $gpuSensors = $sensors | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -match 'GPU' }
+            if ($gpuSensors) { $temp = ($gpuSensors | Select-Object -First 1).Value }
+        } catch {}
+    }
+    [PSCustomObject]@{
+        Name = $gpu.Name
+        Temperature = $temp
+        Utilization = $util
+        FanSpeed = $fan
+    } | ConvertTo-Json
+} else { Write-Error 'no gpu' }"#,
+    );
+
+    if let Ok(output) = wmi_result {
+        let trimmed = output.trim();
+        if !trimmed.is_empty() {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+                let name = val.get("Name").and_then(|v| v.as_str()).unwrap_or("Unknown GPU").to_string();
+                let temp = val.get("Temperature").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let util = val.get("Utilization").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let fan = val.get("FanSpeed").and_then(|v| v.as_f64());
                 return Some(GpuHealthInfo {
                     name,
                     temperature_c: temp,

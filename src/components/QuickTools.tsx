@@ -322,7 +322,7 @@ export default function QuickTools() {
     }
   }, [output]);
 
-  const runTool = useCallback(async (toolId: string, onComplete?: () => void) => {
+  const runTool = useCallback(async (toolId: string, onComplete?: () => void, skipConfirm = false) => {
     if (runningTool) return;
 
     const tool = TOOLS.find((t) => t.id === toolId);
@@ -331,9 +331,9 @@ export default function QuickTools() {
       return;
     }
 
-    // Check if tool needs confirmation
+    // Check if tool needs confirmation (skip when called from onConfirm handler)
     const destructiveConfig = DESTRUCTIVE_TOOLS[toolId];
-    if (destructiveConfig && !confirmTool) {
+    if (destructiveConfig && !skipConfirm) {
       setConfirmTool({ tool: tool!, onComplete });
       return;
     }
@@ -494,7 +494,7 @@ export default function QuickTools() {
                 <p className="text-[11px] text-text-tertiary">
                   {healthcareActive
                     ? `Step ${healthcareStep + 1} of ${HEALTHCARE_ROUTINE.length}`
-                    : "A guided 9-step system health checkup in best-practice order"
+                    : "A guided 10-step system health checkup in best-practice order"
                   }
                 </p>
               </div>
@@ -696,7 +696,7 @@ export default function QuickTools() {
         onConfirm={() => {
           const { tool, onComplete } = confirmTool;
           setConfirmTool(null);
-          runTool(tool.id, onComplete);
+          runTool(tool.id, onComplete, true);
         }}
       />
     )}

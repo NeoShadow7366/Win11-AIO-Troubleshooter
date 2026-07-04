@@ -25,6 +25,16 @@ import {
   CloudDownload,
   Users,
   BarChart3,
+  Activity,
+  Terminal,
+  FileEdit,
+  Battery,
+  BookKey,
+  HeartPulse,
+  MonitorCheck,
+  Camera,
+  Bell,
+  Layers,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import FeatureGuide from "./FeatureGuide";
@@ -59,6 +69,7 @@ const NAV_SECTIONS: NavSection[] = [
       { id: "processes",   label: "Processes",        icon: <Cpu className="w-[18px] h-[18px]" /> },
       { id: "services",    label: "Services",         icon: <Settings className="w-[18px] h-[18px]" /> },
       { id: "hardware",    label: "Hardware Health",   icon: <Thermometer className="w-[18px] h-[18px]" /> },
+      { id: "perfmon",     label: "Performance",       icon: <Activity className="w-[18px] h-[18px]" /> },
       { id: "network",     label: "Network Diag.",     icon: <Network className="w-[18px] h-[18px]" /> },
       { id: "drivers",     label: "Driver Manager",    icon: <CircuitBoard className="w-[18px] h-[18px]" /> },
       { id: "diskanalyzer", label: "Disk Analyzer",     icon: <PieChart className="w-[18px] h-[18px]" /> },
@@ -74,7 +85,13 @@ const NAV_SECTIONS: NavSection[] = [
       { id: "restorepoints",  label: "Restore Points",   icon: <History className="w-[18px] h-[18px]" /> },
       { id: "taskscheduler",   label: "Task Scheduler",   icon: <CalendarClock className="w-[18px] h-[18px]" /> },
       { id: "programs",         label: "Programs",         icon: <Package className="w-[18px] h-[18px]" /> },
+      { id: "envvars",          label: "Environment",      icon: <Terminal className="w-[18px] h-[18px]" /> },
+      { id: "hostsfile",        label: "Hosts File",       icon: <FileEdit className="w-[18px] h-[18px]" /> },
+      { id: "powerplans",       label: "Power Plans",      icon: <Battery className="w-[18px] h-[18px]" /> },
+      { id: "registry",         label: "Registry",         icon: <BookKey className="w-[18px] h-[18px]" /> },
       { id: "windowsupdate",     label: "Windows Update",   icon: <CloudDownload className="w-[18px] h-[18px]" /> },
+      { id: "ostools",            label: "OS Tools",          icon: <MonitorCheck className="w-[18px] h-[18px]" /> },
+      { id: "snapshots",           label: "Snapshots",         icon: <Camera className="w-[18px] h-[18px]" /> },
     ],
   },
   {
@@ -84,7 +101,11 @@ const NAV_SECTIONS: NavSection[] = [
       { id: "appinsights",      label: "App Insights",     icon: <Search className="w-[18px] h-[18px]" /> },
       { id: "serviceinsights",  label: "Service Insights", icon: <Zap className="w-[18px] h-[18px]" /> },
       { id: "bsod",             label: "BSOD Analyzer",    icon: <Skull className="w-[18px] h-[18px]" /> },
+      { id: "crashtimeline",     label: "Crash Timeline",    icon: <Layers className="w-[18px] h-[18px]" /> },
       { id: "apphistory",        label: "App History",       icon: <BarChart3 className="w-[18px] h-[18px]" /> },
+      { id: "reliability",       label: "Reliability",       icon: <HeartPulse className="w-[18px] h-[18px]" /> },
+      { id: "security",           label: "Security",           icon: <ShieldCheck className="w-[18px] h-[18px]" /> },
+      { id: "smartalerts",         label: "Smart Alerts",       icon: <Bell className="w-[18px] h-[18px]" /> },
     ],
   },
 ];
@@ -93,6 +114,12 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const { theme, toggleTheme } = useTheme();
+  const [appVersion, setAppVersion] = useState("...");
+  useEffect(() => {
+    import("@tauri-apps/api/app").then(({ getVersion }) =>
+      getVersion().then((v) => setAppVersion(v))
+    ).catch(() => setAppVersion("2.3.0"));
+  }, []);
 
   // Keyboard shortcut labels (matching SHORTCUT_PAGES in Layout)
   const SHORTCUT_MAP: Record<string, string> = {
@@ -106,6 +133,8 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
     const checkWidth = () => {
       if (window.innerWidth < 900) {
         setCollapsed(true);
+      } else if (window.innerWidth >= 1000) {
+        setCollapsed(false);
       }
     };
     checkWidth();
@@ -198,7 +227,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
 
         {/* Footer */}
         <div className={`flex items-center ${collapsed ? "flex-col gap-2" : "justify-between"} px-3 pt-3 border-t border-border`}>
-          {!collapsed && <span className="text-[11px] text-text-tertiary font-mono tracking-wider">v2.2.0</span>}
+          {!collapsed && <span className="text-[11px] text-text-tertiary font-mono tracking-wider">v{appVersion}</span>}
           <div className={`flex items-center ${collapsed ? "flex-col" : ""} gap-1`}>
             <button
               id="settings-btn"

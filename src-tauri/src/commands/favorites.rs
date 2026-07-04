@@ -18,12 +18,24 @@ struct FavoritesStore {
 fn get_favorites_path() -> Result<PathBuf, String> {
     let appdata = std::env::var("APPDATA")
         .map_err(|_| "Could not resolve %APPDATA%".to_string())?;
-    let dir = PathBuf::from(appdata).join("com.aio-troubleshooter.app");
+    let dir = PathBuf::from(&appdata).join("com.tools.aiotroubleshooter");
     if !dir.exists() {
         fs::create_dir_all(&dir)
             .map_err(|e| format!("Failed to create favorites directory: {}", e))?;
     }
-    Ok(dir.join("favorites.json"))
+    let new_path = dir.join("favorites.json");
+
+    // Migrate from old identifier path if new file doesn't exist yet
+    if !new_path.exists() {
+        let old_path = PathBuf::from(&appdata)
+            .join("com.aio-troubleshooter.app")
+            .join("favorites.json");
+        if old_path.exists() {
+            let _ = fs::copy(&old_path, &new_path);
+        }
+    }
+
+    Ok(new_path)
 }
 
 fn load_store() -> Result<FavoritesStore, String> {

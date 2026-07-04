@@ -7,6 +7,7 @@ use crate::utils::powershell::run_powershell;
 pub async fn generate_system_report() -> Result<String, String> {
     tokio::task::spawn_blocking(|| {
         let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+        let version = env!("CARGO_PKG_VERSION");
 
         // Gather system info via PowerShell
         let sys_script = r#"
@@ -89,6 +90,94 @@ try {
             })
             .unwrap_or_default();
 
+        // Gather running services (top 30)
+        let services_script = r#"
+Get-Service | Where-Object { $_.Status -eq 'Running' } | Select-Object -First 30 | ForEach-Object {
+  [PSCustomObject]@{
+    Name = $_.ServiceName
+    Display = $_.DisplayName
+    Status = $_.Status.ToString()
+    StartType = $_.StartType.ToString()
+  }
+} | ConvertTo-Json
+"#;
+        let services: Vec<serde_json::Value> = run_powershell(services_script)
+            .ok()
+            .and_then(|s| {
+                let t = s.trim();
+                serde_json::from_str::<Vec<serde_json::Value>>(t).ok()
+                    .or_else(|| serde_json::from_str::<serde_json::Value>(t).ok().map(|v| vec![v]))
+            })
+            .unwrap_or_default();
+
+        // Gather startup items
+        let startup_script = r#"
+Get-CimInstance Win32_StartupCommand | ForEach-Object {
+  [PSCustomObject]@{
+    Name = $_.Name
+    Command = if($_.Command.Length -gt 100) { $_.Command.Substring(0,100)+'...' } else { $_.Command }
+    Location = $_.Location
+    User = $_.User
+  }
+} | ConvertTo-Json
+"#;
+        let startup_items: Vec<serde_json::Value> = run_powershell(startup_script)
+            .ok()
+            .and_then(|s| {
+                let t = s.trim();
+                serde_json::from_str::<Vec<serde_json::Value>>(t).ok()
+                    .or_else(|| serde_json::from_str::<serde_json::Value>(t).ok().map(|v| vec![v]))
+            })
+            .unwrap_or_default();
+
+        // Gather network adapters
+        let net_script = r#"
+Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | ForEach-Object {
+  $ip = (Get-NetIPAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select -First 1).IPAddress
+  $gw = (Get-NetRoute -InterfaceIndex $_.InterfaceIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Select -First 1).NextHop
+  [PSCustomObject]@{
+    Name = $_.Name
+    Description = $_.InterfaceDescription
+    Speed = if($_.LinkSpeed) { $_.LinkSpeed } else { 'N/A' }
+    IP = if($ip) { $ip } else { 'N/A' }
+    Gateway = if($gw) { $gw } else { 'N/A' }
+    MAC = $_.MacAddress
+  }
+} | ConvertTo-Json
+"#;
+        let net_adapters: Vec<serde_json::Value> = run_powershell(net_script)
+            .ok()
+            .and_then(|s| {
+                let t = s.trim();
+                serde_json::from_str::<Vec<serde_json::Value>>(t).ok()
+                    .or_else(|| serde_json::from_str::<serde_json::Value>(t).ok().map(|v| vec![v]))
+            })
+            .unwrap_or_default();
+
+        // Gather recent critical/error events (last 10)
+        let events_script = r#"
+try {
+  Get-WinEvent -FilterHashtable @{LogName='System'; Level=@(1,2); StartTime=(Get-Date).AddDays(-7)} -MaxEvents 10 -ErrorAction Stop | ForEach-Object {
+    [PSCustomObject]@{
+      Date = $_.TimeCreated.ToString('yyyy-MM-dd HH:mm')
+      Level = $_.LevelDisplayName
+      Source = $_.ProviderName
+      Id = $_.Id
+      Msg = if($_.Message.Length -gt 150) { $_.Message.Substring(0,150)+'...' } else { $_.Message }
+    }
+  } | ConvertTo-Json
+} catch { '[]' }
+"#;
+        let recent_errors: Vec<serde_json::Value> = run_powershell(events_script)
+            .ok()
+            .and_then(|s| {
+                let t = s.trim();
+                if t == "[]" || t.is_empty() { return Some(vec![]); }
+                serde_json::from_str::<Vec<serde_json::Value>>(t).ok()
+                    .or_else(|| serde_json::from_str::<serde_json::Value>(t).ok().map(|v| vec![v]))
+            })
+            .unwrap_or_default();
+
         // Build HTML report
         let hostname = sys_info.get("Hostname").and_then(|v| v.as_str()).unwrap_or("Unknown");
         let os = sys_info.get("OS").and_then(|v| v.as_str()).unwrap_or("Unknown");
@@ -133,6 +222,95 @@ try {
                 r#"<p style="color:#ffa502">⚠️ {} BSOD event(s) found</p>
                 <table><thead><tr><th>Date</th><th>Bug Check</th><th>Description</th></tr></thead><tbody>{}</tbody></table>"#,
                 bsod_entries.len(), bsod_rows
+            )
+        };
+
+        // Build services rows
+        let mut services_rows = String::new();
+        for s in &services {
+            let name = s.get("Name").and_then(|v| v.as_str()).unwrap_or("");
+            let display = s.get("Display").and_then(|v| v.as_str()).unwrap_or("");
+            let start_type = s.get("StartType").and_then(|v| v.as_str()).unwrap_or("");
+            services_rows.push_str(&format!(
+                "<tr><td>{}</td><td>{}</td><td>{}</td></tr>", name, display, start_type
+            ));
+        }
+
+        // Build startup rows
+        let mut startup_rows = String::new();
+        for s in &startup_items {
+            let name = s.get("Name").and_then(|v| v.as_str()).unwrap_or("");
+            let cmd = s.get("Command").and_then(|v| v.as_str()).unwrap_or("");
+            let loc = s.get("Location").and_then(|v| v.as_str()).unwrap_or("");
+            startup_rows.push_str(&format!(
+                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td></tr>", name, cmd, loc
+            ));
+        }
+
+        // Build network rows
+        let mut net_rows = String::new();
+        for n in &net_adapters {
+            let name = n.get("Name").and_then(|v| v.as_str()).unwrap_or("");
+            let desc = n.get("Description").and_then(|v| v.as_str()).unwrap_or("");
+            let ip = n.get("IP").and_then(|v| v.as_str()).unwrap_or("N/A");
+            let gw = n.get("Gateway").and_then(|v| v.as_str()).unwrap_or("N/A");
+            let speed = n.get("Speed").and_then(|v| v.as_str()).unwrap_or("N/A");
+            net_rows.push_str(&format!(
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                name, desc, ip, gw, speed
+            ));
+        }
+
+        // Build recent errors rows
+        let mut error_rows = String::new();
+        for e in &recent_errors {
+            let date = e.get("Date").and_then(|v| v.as_str()).unwrap_or("");
+            let level = e.get("Level").and_then(|v| v.as_str()).unwrap_or("Error");
+            let source = e.get("Source").and_then(|v| v.as_str()).unwrap_or("");
+            let id = e.get("Id").and_then(|v| v.as_u64()).unwrap_or(0);
+            let msg = e.get("Msg").and_then(|v| v.as_str()).unwrap_or("");
+            let color = if level == "Critical" { "#ff4757" } else { "#ffa502" };
+            error_rows.push_str(&format!(
+                "<tr><td>{}</td><td><span style=\"color:{}\">{}</span></td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                date, color, level, source, id, msg
+            ));
+        }
+
+        let services_section = if services.is_empty() {
+            "<p style=\"color:rgba(255,255,255,0.4)\">No running services found.</p>".to_string()
+        } else {
+            format!(
+                r#"<p>{} running services (showing top 30)</p>
+                <table><thead><tr><th>Name</th><th>Display Name</th><th>Start Type</th></tr></thead><tbody>{}</tbody></table>"#,
+                services.len(), services_rows
+            )
+        };
+
+        let startup_section = if startup_items.is_empty() {
+            "<p style=\"color:rgba(255,255,255,0.4)\">No startup items found.</p>".to_string()
+        } else {
+            format!(
+                r#"<table><thead><tr><th>Name</th><th>Command</th><th>Location</th></tr></thead><tbody>{}</tbody></table>"#,
+                startup_rows
+            )
+        };
+
+        let net_section = if net_adapters.is_empty() {
+            "<p style=\"color:rgba(255,255,255,0.4)\">No active adapters found.</p>".to_string()
+        } else {
+            format!(
+                r#"<table><thead><tr><th>Adapter</th><th>Description</th><th>IP</th><th>Gateway</th><th>Speed</th></tr></thead><tbody>{}</tbody></table>"#,
+                net_rows
+            )
+        };
+
+        let errors_section = if recent_errors.is_empty() {
+            "<p style=\"color:#2ed573\">✅ No critical or error events in the last 7 days.</p>".to_string()
+        } else {
+            format!(
+                r#"<p style="color:#ffa502">⚠️ {} error(s) in the last 7 days</p>
+                <table><thead><tr><th>Date</th><th>Level</th><th>Source</th><th>ID</th><th>Message</th></tr></thead><tbody>{}</tbody></table>"#,
+                recent_errors.len(), error_rows
             )
         };
 
@@ -189,12 +367,25 @@ try {
   <h2>Blue Screen (BSOD) History</h2>
   {bsod_section}
 
-  <div class="footer">Generated by AIO Troubleshooter v2.2.0</div>
+  <h2>Network Adapters</h2>
+  {net_section}
+
+  <h2>Running Services</h2>
+  {services_section}
+
+  <h2>Startup Items</h2>
+  {startup_section}
+
+  <h2>Recent System Errors (7 days)</h2>
+  {errors_section}
+
+  <div class="footer">Generated by AIO Troubleshooter v{version}</div>
 </div>
 </body>
 </html>"#,
             hostname = hostname,
             now = now,
+            version = version,
             os = os,
             cpu = cpu,
             gpu = gpu,
@@ -207,6 +398,10 @@ try {
             ram_color = ram_color,
             disk_rows = disk_rows,
             bsod_section = bsod_section,
+            net_section = net_section,
+            services_section = services_section,
+            startup_section = startup_section,
+            errors_section = errors_section,
         );
 
         Ok(html)

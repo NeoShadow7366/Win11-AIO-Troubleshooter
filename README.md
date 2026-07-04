@@ -27,12 +27,22 @@ A modern, beautiful desktop application for diagnosing, repairing, and maintaini
 | 📋 **Event Viewer** | Unified log browser with preset date ranges and advanced filtering |
 | 🔍 **App Insights** | Search apps, view related processes/events, open file paths in Explorer |
 | ⚡ **Service Insights** | Favorite services grid with detailed WMI data and event correlation |
-| 🛠️ **Quick Tools** | 24 system tools across 5 categories in best-practice order |
-| 💚 **PC Healthcare** | Guided 9-step system health routine with Run/Skip controls |
+| 🛠️ **Quick Tools** | 25 system tools across 5 categories in best-practice order |
+| 💚 **PC Healthcare** | Guided 10-step system health routine with Run/Skip controls |
 | 💀 **BSOD Analyzer** | Minidump crash analysis with structured data and web search |
 | 🌡️ **Hardware Health** | CPU temps, GPU stats, memory modules, disk S.M.A.R.T. data |
 | 🚀 **Startup Manager** | Toggle startup items with color-coded impact ratings |
 | 🌐 **Network Diagnostics** | Active connections, ping, traceroute, DNS lookup, WiFi info |
+| 💾 **Disk Analyzer** | Treemap space analysis, partition layout, cleanup, optimize, BitLocker, format |
+| 🛡️ **Firewall Manager** | Browse, create, toggle, and delete Windows Firewall rules with presets |
+| 🔌 **Driver Manager** | View installed device drivers with version, signing, and status info |
+| 📦 **Installed Programs** | View, search, and uninstall programs with system component toggle |
+| ⏰ **Task Scheduler** | Browse, enable/disable, and run scheduled tasks on demand |
+| 🔄 **Restore Points** | View, create, and restore System Restore points |
+| ☁️ **Windows Update** | View update history and check for pending Windows Updates |
+| 👥 **Users** | View logged-in user sessions with resource usage and sign-out |
+| 📊 **App History** | Per-application resource usage with sortable table and stat cards |
+| ⚙️ **Settings** | Configure refresh intervals, system tray, notification alerts, network defaults |
 | 📖 **Feature Guide** | Interactive help panel with step-by-step instructions for every feature |
 | 🔐 **Admin Detection** | Auto-detects privileges, one-click UAC elevation when needed |
 | 🌓 **Theme Toggle** | Dark/light mode with smooth transitions |
@@ -119,7 +129,7 @@ Dedicated service analysis page:
 
 ## 🛠️ Quick Tools
 
-**24 system tools** organized into **5 categories**, ordered by best practice:
+**25 system tools** organized into **5 categories**, ordered by best practice:
 
 ### Categories
 
@@ -127,7 +137,7 @@ Dedicated service analysis page:
 |----------|-------|-------------|
 | **System Repair** | 5 tools | Restore Point → DISM → SFC → Check Disk → Component Cleanup |
 | **Network** | 6 tools | Flush DNS → Display DNS → Release/Renew → Reset IP → Winsock → Restart Adapters |
-| **Performance** | 5 tools | Clear Temp → Disk Cleanup → Update Cache → Defrag → Energy Report |
+| **Performance** | 6 tools | Clear Temp → Disk Cleanup → Empty Recycle Bin → Update Cache → Defrag → Energy Report |
 | **Security & Policy** | 3 tools | Defender Scan → GP Update → View Credentials |
 | **Diagnostics** | 5 tools | System Info → DxDiag → Battery → WiFi Report → Memory Diagnostic |
 
@@ -141,7 +151,7 @@ Dedicated service analysis page:
 
 ## 💚 PC Healthcare Routine
 
-A guided **9-step system health checkup** that walks you through the most important maintenance tools in the correct order:
+A guided **10-step system health checkup** that walks you through the most important maintenance tools in the correct order:
 
 | Step | Tool | Why |
 |------|------|-----|
@@ -149,11 +159,12 @@ A guided **9-step system health checkup** that walks you through the most import
 | 2 | Defender Quick Scan | Check for malware that could cause issues |
 | 3 | Clear Temp Files | Free up disk space quickly |
 | 4 | Disk Cleanup | Deep clean system caches |
-| 5 | DISM Repair | Repair the Windows component store |
-| 6 | SFC Scan | Fix system files using the repaired store |
-| 7 | Flush DNS | Clear stale DNS entries |
-| 8 | Clear Update Cache | Fix stuck Windows Updates |
-| 9 | Check Disk | Verify disk integrity |
+| 5 | Empty Recycle Bin | Free up space by emptying the Recycle Bin |
+| 6 | DISM Repair | Repair the Windows component store |
+| 7 | SFC Scan | Fix system files using the repaired store |
+| 8 | Flush DNS | Clear stale DNS entries |
+| 9 | Clear Update Cache | Fix stuck Windows Updates |
+| 10 | Check Disk | Verify disk integrity |
 
 - **Run / Skip** controls on each step
 - **Progress tracking** with ✓ completed, ⏭ skipped, and ▸ current indicators
@@ -172,11 +183,134 @@ Investigate blue screen crashes:
 
 ---
 
+## 💾 Disk Analyzer
+
+Comprehensive disk management suite:
+
+- **Space Analysis** — Treemap visualization of folder sizes with drill-down navigation
+- **Largest Files** — Find and locate the biggest files on any drive
+- **File Types** — Categorize disk usage by file type, with full-drive vs user-files toggle
+- **Partition Layout** — Visual partition bars per physical disk (like Disk Management)
+- **Disk Cleanup** — Clean temp files, Recycle Bin, thumbnails, and Windows Update cache
+- **Optimize Drives** — Defrag HDD or TRIM SSD per drive
+- **Error Check** — Quick scan or scan-and-fix for file system errors
+- **Mount/Eject** — Mount ISO, VHD, and VHDX images
+- **BitLocker** — View encryption status, method, progress, and key protectors
+- **Drive Letters** — Reassign drive letters (admin required)
+- **Format Volumes** — Format non-system volumes with double confirmation safety
+- **Storage Sense** — Toggle automatic cleanup on/off
+- **Disk Quotas** — View per-user quota usage and limits
+- **Shadow Copies** — Browse VSS snapshots
+
+---
+
+## 🛡️ Firewall Manager
+
+Manage Windows Firewall rules:
+
+- **Rule Browser** — All inbound/outbound rules with direction, action, and state filters
+- **Create Rules** — Custom rules with port, protocol, and profile targeting
+- **Presets** — Categorized presets for Gaming, Development, and Services
+- **Toggle/Delete** — Enable/disable or remove rules with confirmation
+- **Detail Panel** — Full rule details including port ranges, protocols, and profiles
+
+---
+
+## 🔌 Driver Manager
+
+View all installed device drivers:
+
+- **Driver List** — Version, provider, signing status, and current state
+- **Class Filter** — Filter by device category (Display, Network, etc.)
+- **Status Filter** — Filter by OK, Error, or Degraded status
+- **Detail Panel** — Full driver info including INF name and driver date
+
+---
+
+## 📦 Installed Programs
+
+Manage installed software:
+
+- **Program List** — All installed programs with version, publisher, install date, and size
+- **Search & Filter** — Filter by name or publisher
+- **Uninstall** — Remove programs with confirmation dialog
+- **System Components** — Toggle visibility of minor components
+
+---
+
+## ⏰ Task Scheduler
+
+Browse and manage scheduled tasks:
+
+- **Task List** — All tasks with state, trigger type, last run result, and next run time
+- **Enable/Disable** — Toggle tasks on or off
+- **Run on Demand** — Execute tasks immediately
+- **Filters** — Filter by state (Ready, Running, Disabled) and trigger type
+
+---
+
+## 🔄 Restore Points
+
+Manage Windows System Restore:
+
+- **Restore Point List** — Existing points with creation dates and types
+- **Create** — Make new restore points before system changes
+- **Restore** — Roll back to a previous state
+- **Admin Required** — All operations need administrator privileges
+
+---
+
+## ☁️ Windows Update
+
+Monitor Windows Updates:
+
+- **Update History** — Recent installations with status and KB articles
+- **Check for Updates** — Scan for pending updates
+- **Status Filter** — Filter by Installed, Failed, or Pending
+- **KB Links** — Click to open Microsoft support articles
+
+---
+
+## 👥 Users
+
+View logged-in user sessions:
+
+- **Session Cards** — User name, session ID, type (Console/RDP), and logon time
+- **Resource Usage** — Per-user CPU, memory, and process count
+- **Sign Out** — Disconnect user sessions (requires admin)
+- **Auto-Refresh** — Data updates every 5 seconds
+
+---
+
+## 📊 App History
+
+Per-application resource usage:
+
+- **Summary Cards** — Total apps, CPU usage, memory, and disk I/O
+- **Sortable Table** — Instance count, CPU%, current and peak memory, disk R/W
+- **Search Filter** — Filter by application name
+- **Auto-Refresh** — Updates every 10 seconds
+
+---
+
+## ⚙️ Settings
+
+Configure application preferences:
+
+- **Appearance** — Dark/light theme toggle
+- **Performance** — Dashboard and hardware refresh intervals, process auto-refresh
+- **System Tray** — Minimize to tray on close, live CPU/RAM tooltip
+- **Notification Alerts** — Desktop notifications with configurable CPU/RAM thresholds
+- **Network Defaults** — Default ping count and traceroute max hops
+- **Reset Defaults** — Restore all settings to original values
+
+---
+
 ## 📖 Feature Guide
 
 Built-in interactive documentation:
 
-- **Access** — Click the `?` icon next to `v2.1.0` in the sidebar footer
+- **Access** — Click the `?` icon in the sidebar footer
 - **Categorized Features** — Monitoring, Analysis, and Tools categories
 - **Detail Cards** — Description, numbered how-to steps, and pro tips for every feature
 - **Searchable** — Filter by category to find what you need
@@ -272,10 +406,10 @@ Smart privilege management:
 ## 🚀 Installation
 
 ### Option 1: MSI Installer (Recommended)
-Download `AIO Troubleshooter_2.1.0_x64_en-US.msi` from the [latest release](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest) and run the installer.
+Download `AIO Troubleshooter_2.3.0_x64_en-US.msi` from the [latest release](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest) and run the installer.
 
 ### Option 2: NSIS Setup
-Download `AIO Troubleshooter_2.1.0_x64-setup.exe` for a compact installer.
+Download `AIO Troubleshooter_2.3.0_x64-setup.exe` for a compact installer.
 
 ### Option 3: Portable
 Download `aio-troubleshooter.exe` and run it directly — no installation required.
@@ -321,54 +455,79 @@ The release build outputs to:
 
 ```
 Win11-AIO-Troubleshooter/
-├── src/                          # React frontend (TypeScript)
+├── src/                            # React frontend (TypeScript)
 │   ├── components/
-│   │   ├── Dashboard.tsx         # System gauges, disks, IPs, specs
-│   │   ├── ProcessManager.tsx    # Process list, icons, info panel, priority
-│   │   ├── ServicesManager.tsx   # Service control, insights
-│   │   ├── EventViewer.tsx       # Unified event log browser
-│   │   ├── AppInsights.tsx       # App search, processes, events
-│   │   ├── ServiceInsights.tsx   # Favorite services deep-dive
-│   │   ├── QuickTools.tsx        # 24 tools + PC Healthcare Routine
-│   │   ├── BsodAnalyzer.tsx      # Minidump crash analysis
-│   │   ├── HardwareHealth.tsx    # CPU/GPU temps, SMART data
-│   │   ├── StartupManager.tsx    # Boot item management
-│   │   ├── NetworkDiagnostics.tsx # Ping, traceroute, DNS, WiFi
-│   │   ├── FeatureGuide.tsx      # Interactive help panel
-│   │   ├── ExportButton.tsx      # System report export
-│   │   ├── ToastProvider.tsx     # Toast notification system
-│   │   ├── Layout.tsx            # Admin detection, routing, themes
-│   │   ├── Sidebar.tsx           # Navigation + theme toggle
-│   │   └── TitleBar.tsx          # Custom window controls
-│   ├── types/index.ts            # TypeScript type definitions
-│   └── main.tsx                  # App entry point
-├── src-tauri/                    # Rust backend (Tauri)
+│   │   ├── Dashboard.tsx           # System gauges, disks, IPs, specs
+│   │   ├── ProcessManager.tsx      # Process list, icons, info panel, priority
+│   │   ├── ServicesManager.tsx     # Service control, insights
+│   │   ├── EventViewer.tsx         # Unified event log browser
+│   │   ├── AppInsights.tsx         # App search, processes, events
+│   │   ├── ServiceInsights.tsx     # Favorite services deep-dive
+│   │   ├── QuickTools.tsx          # 25 tools + PC Healthcare Routine
+│   │   ├── BsodAnalyzer.tsx        # Minidump crash analysis
+│   │   ├── HardwareHealth.tsx      # CPU/GPU temps, SMART data
+│   │   ├── StartupManager.tsx      # Boot item management
+│   │   ├── NetworkDiagnostics.tsx   # Ping, traceroute, DNS, WiFi
+│   │   ├── DiskAnalyzer.tsx        # Space analysis, partitions, cleanup
+│   │   ├── DiskMaintenanceTab.tsx  # Cleanup, optimize, error check, mount
+│   │   ├── DiskPartitionsTab.tsx   # Visual partition layout
+│   │   ├── DiskVolumesTab.tsx      # BitLocker, drive letters, format, quotas
+│   │   ├── FirewallViewer.tsx      # Firewall rule management
+│   │   ├── DriverManager.tsx       # Device driver listing
+│   │   ├── InstalledPrograms.tsx   # Program list + uninstall
+│   │   ├── TaskScheduler.tsx       # Scheduled task management
+│   │   ├── RestorePoints.tsx       # System Restore management
+│   │   ├── WindowsUpdate.tsx       # Update history + pending
+│   │   ├── UsersPage.tsx           # User sessions + sign-out
+│   │   ├── AppHistory.tsx          # Per-app resource usage
+│   │   ├── SettingsPage.tsx        # App configuration
+│   │   ├── FeatureGuide.tsx        # Interactive help panel
+│   │   ├── ExportButton.tsx        # System report export
+│   │   ├── ConfirmDialog.tsx       # Reusable confirmation modal
+│   │   ├── ToastProvider.tsx       # Toast notification system
+│   │   ├── Layout.tsx              # Admin detection, routing, themes
+│   │   ├── Sidebar.tsx             # Navigation + theme toggle
+│   │   └── TitleBar.tsx            # Custom window controls
+│   ├── utils/updateChecker.ts      # GitHub release update checker
+│   ├── types/index.ts              # TypeScript type definitions
+│   └── main.tsx                    # App entry point
+├── src-tauri/                      # Rust backend (Tauri)
 │   └── src/
 │       ├── commands/
-│       │   ├── system_info.rs    # CPU, RAM, disk, IP queries
-│       │   ├── processes.rs      # Process listing, details, icons, priority
-│       │   ├── services.rs       # Service control, WMI queries
-│       │   ├── event_logs.rs     # Windows Event Log access
-│       │   ├── crash_logs.rs     # Multi-source log querying
-│       │   ├── app_insights.rs   # App search + event correlation
-│       │   ├── bsod_analyzer.rs  # Minidump + WER analysis
-│       │   ├── cli_tools.rs      # 24 CLI tool streaming executor
-│       │   ├── favorites.rs      # Persistent favorites (JSON)
-│       │   ├── hardware_health.rs # Hardware monitoring
-│       │   ├── health_score.rs   # System health scoring
-│       │   ├── startup_manager.rs # Startup item management
+│       │   ├── system_info.rs      # CPU, RAM, disk, IP queries
+│       │   ├── processes.rs        # Process listing, details, icons, priority
+│       │   ├── services.rs         # Service control, WMI queries
+│       │   ├── event_logs.rs       # Windows Event Log access
+│       │   ├── crash_logs.rs       # Multi-source log querying
+│       │   ├── app_insights.rs     # App search + event correlation
+│       │   ├── bsod_analyzer.rs    # Minidump + WER analysis
+│       │   ├── cli_tools.rs        # 25 CLI tool streaming executor
+│       │   ├── favorites.rs        # Persistent favorites (JSON)
+│       │   ├── hardware_health.rs  # Hardware monitoring
+│       │   ├── health_score.rs     # System health scoring
+│       │   ├── startup_manager.rs  # Startup item management
 │       │   ├── network_diagnostics.rs # Network tools
-│       │   ├── export.rs         # HTML report generation
-│       │   └── admin.rs          # Admin check, UAC relaunch
-│       ├── utils/powershell.rs   # PowerShell execution wrapper
-│       └── lib.rs                # Command registration
-└── package.json                  # Frontend dependencies
+│       │   ├── disk_analyzer.rs    # Disk space analysis
+│       │   ├── disk_management.rs  # Partitions, volumes, cleanup
+│       │   ├── firewall.rs         # Firewall rule CRUD
+│       │   ├── driver_manager.rs   # Device driver queries
+│       │   ├── installed_programs.rs # Registry program listing
+│       │   ├── task_scheduler.rs   # Scheduled task management
+│       │   ├── restore_points.rs   # System Restore operations
+│       │   ├── windows_update.rs   # Windows Update queries
+│       │   ├── users.rs            # User session management
+│       │   ├── app_history.rs      # Per-app resource aggregation
+│       │   ├── export.rs           # HTML report generation
+│       │   └── admin.rs            # Admin check, UAC relaunch
+│       ├── utils/powershell.rs     # PowerShell execution wrapper
+│       └── lib.rs                  # Command registration
+└── package.json                    # Frontend dependencies
 ```
 
 ### Tech Stack
 | Layer | Technology |
 |-------|-----------|
-| **Frontend** | React 19, TypeScript, Tailwind CSS v4, Lucide Icons |
+| **Frontend** | React 18, TypeScript, Tailwind CSS v4, Lucide Icons |
 | **Backend** | Rust, Tauri v2, Tokio (async), Serde (serialization) |
 | **System Queries** | PowerShell (Get-WinEvent, Get-Service, WMI/CIM), Win32 APIs |
 | **Data** | JSON file storage in `%APPDATA%/com.aio-troubleshooter.app/` |

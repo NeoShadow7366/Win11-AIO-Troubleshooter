@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
+import { useSettings } from "../hooks/useSettings";
 import {
   Thermometer,
   Cpu,
@@ -121,6 +122,7 @@ export default function HardwareHealth() {
   const { showToast } = useToast();
   const errorShownRef = useRef(false);
   const isVisible = usePageVisible('hardware');
+  const { hardwareRefreshMs } = useSettings();
 
   const fetchData = useCallback(async () => {
     try {
@@ -140,12 +142,12 @@ export default function HardwareHealth() {
   useEffect(() => {
     fetchData();
     if (isVisible) {
-      intervalRef.current = setInterval(fetchData, 5000);
+      intervalRef.current = setInterval(fetchData, hardwareRefreshMs);
     }
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
-  }, [fetchData, isVisible]);
+  }, [fetchData, isVisible, hardwareRefreshMs]);
 
   return (
     <div className="flex flex-col gap-6 animate-fade-in">
@@ -247,7 +249,7 @@ export default function HardwareHealth() {
                 </div>
                 <div>
                   <span className="text-[13px] font-semibold text-text-primary block">{data.gpu_info.name}</span>
-                  <span className="text-[11px] text-text-tertiary">NVIDIA GPU</span>
+                  <span className="text-[11px] text-text-tertiary">Graphics Processor</span>
                 </div>
               </div>
               <div className={`text-xl font-bold tabular-nums ${tempStatus(data.gpu_info.temperature_c)}`}>

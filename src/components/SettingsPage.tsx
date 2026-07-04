@@ -62,6 +62,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     saveSettings(settings);
+    window.dispatchEvent(new Event("aio-settings-changed"));
   }, [settings]);
 
   const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
@@ -73,7 +74,14 @@ export default function SettingsPage() {
     showToast("Settings reset to defaults", "success");
   };
 
-  const appVersion = "2.2.0";
+  const [appVersion, setAppVersion] = useState("...");
+
+  // Read version dynamically from Tauri config
+  useEffect(() => {
+    import("@tauri-apps/api/app").then(({ getVersion }) => {
+      getVersion().then(setAppVersion).catch(() => setAppVersion("2.3.0"));
+    });
+  }, []);
 
   // Sync close-to-tray with Rust backend
   useEffect(() => {

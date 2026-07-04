@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
+import { useSettings } from "../hooks/useSettings";
 import {
   Monitor, Cpu, HardDrive, Server, Clock, Globe, Wifi, Copy, Check,
   Heart, Shield, AlertTriangle, RefreshCw, MemoryStick, Rocket, ChevronRight,
@@ -557,6 +558,7 @@ export default function Dashboard() {
   const { showToast } = useToast();
   const errorShownRef = useRef(false);
   const isVisible = usePageVisible('dashboard');
+  const { dashboardRefreshMs } = useSettings();
 
   // Performance history (120-second rolling window — extended)
   const MAX_POINTS = 60;
@@ -644,7 +646,7 @@ export default function Dashboard() {
   useEffect(() => {
     invoke<SystemSpecs>("get_system_specs")
       .then(setSpecs)
-      .catch(() => {});
+      .catch(() => showToast("Failed to load system specs", "error"));
   }, []);
 
   // Fetch health score once on mount (it's expensive)
@@ -657,12 +659,12 @@ export default function Dashboard() {
   useEffect(() => {
     fetchStats();
     if (isVisible) {
-      intervalRef.current = setInterval(fetchStats, 2000);
+      intervalRef.current = setInterval(fetchStats, dashboardRefreshMs);
     }
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
-  }, [fetchStats, isVisible]);
+  }, [fetchStats, isVisible, dashboardRefreshMs]);
 
   return (
     <div className="flex flex-col gap-6 animate-fade-in">

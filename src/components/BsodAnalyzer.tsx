@@ -21,6 +21,9 @@ import {
 } from "lucide-react";
 import type { MinidumpInfo, BsodRecord, DumpAnalysis } from "../types";
 import { useAdmin } from "./Layout";
+import CrashInvestigation from "./CrashInvestigation";
+
+type BsodTab = "analysis" | "investigation";
 
 export default function BsodAnalyzer() {
   const [dumps, setDumps] = useState<MinidumpInfo[]>([]);
@@ -28,6 +31,7 @@ export default function BsodAnalyzer() {
   const [loading, setLoading] = useState(true);
   const { isAdmin, promptAdmin } = useAdmin();
   const { showToast } = useToast();
+  const [activeTab, setActiveTab] = useState<BsodTab>("analysis");
 
   // Selected dump analysis
   const [selectedDump, setSelectedDump] = useState<MinidumpInfo | null>(null);
@@ -121,6 +125,35 @@ export default function BsodAnalyzer() {
 
   return (
     <div className="flex flex-col gap-5 h-full animate-fade-in">
+      {/* Tab Navigation */}
+      <div className="flex items-center gap-1 bg-surface rounded-lg p-1 border border-border w-fit">
+        <button
+          onClick={() => setActiveTab("analysis")}
+          className={`px-4 py-2 rounded-md text-xs font-medium transition-all duration-200 ${
+            activeTab === "analysis"
+              ? "bg-accent/10 text-accent shadow-sm"
+              : "text-text-secondary hover:text-text-primary hover:bg-surface-hover"
+          }`}
+        >
+          BSOD Analysis
+        </button>
+        <button
+          onClick={() => setActiveTab("investigation")}
+          className={`px-4 py-2 rounded-md text-xs font-medium transition-all duration-200 ${
+            activeTab === "investigation"
+              ? "bg-accent/10 text-accent shadow-sm"
+              : "text-text-secondary hover:text-text-primary hover:bg-surface-hover"
+          }`}
+        >
+          🔍 Crash Investigation
+        </button>
+      </div>
+
+      {/* Crash Investigation Tab */}
+      {activeTab === "investigation" && <CrashInvestigation />}
+
+      {/* BSOD Analysis Tab */}
+      {activeTab === "analysis" && <>
       {/* Toolbar */}
       <div className="flex items-center justify-between">
         <span className="text-[12px] text-text-tertiary">
@@ -613,6 +646,7 @@ export default function BsodAnalyzer() {
           )}
         </div>
       )}
+      </>}
     </div>
   );
 }

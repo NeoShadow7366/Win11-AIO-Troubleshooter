@@ -20,7 +20,11 @@ import {
   PowerOff,
   RotateCw,
   ArrowDownUp,
+  BarChart3,
+  ArrowDown,
+  ArrowUp,
 } from "lucide-react";
+import type { ProcessBandwidth, AdapterThroughput } from "../types";
 
 // ─── Types ───
 
@@ -93,7 +97,7 @@ interface AdapterStatistics {
   inbound_errors: number;
 }
 
-type Tab = "adapters" | "connections" | "ping" | "traceroute" | "dns" | "wifi";
+type Tab = "adapters" | "connections" | "ping" | "traceroute" | "dns" | "wifi" | "bandwidth";
 
 interface OutputLine {
   type: "stdout" | "stderr" | "info";
@@ -143,6 +147,7 @@ const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
   { key: "ping", label: "Ping", icon: <Radar className="w-3.5 h-3.5" /> },
   { key: "traceroute", label: "Traceroute", icon: <Route className="w-3.5 h-3.5" /> },
   { key: "dns", label: "DNS Lookup", icon: <Globe className="w-3.5 h-3.5" /> },
+  { key: "bandwidth", label: "Bandwidth", icon: <BarChart3 className="w-3.5 h-3.5" /> },
 ];
 
 // ─── Signal Bars ───
@@ -198,6 +203,15 @@ export default function NetworkDiagnostics() {
   // WiFi state
   const [wifiInfo, setWifiInfo] = useState<WifiInfo | null>(null);
   const [wifiLoading, setWifiLoading] = useState(true);
+
+  // Bandwidth state
+  const [processBw, setProcessBw] = useState<ProcessBandwidth[]>([]);
+  const [bwLoading, setBwLoading] = useState(true);
+  const [adapterThroughput, setAdapterThroughput] = useState<AdapterThroughput[]>([]);
+  const [dlRate, setDlRate] = useState(0);
+  const [ulRate, setUlRate] = useState(0);
+  const [dlHistory, setDlHistory] = useState<number[]>([]);
+  const [ulHistory, setUlHistory] = useState<number[]>([]);
 
   // Auto-scroll terminal
   useEffect(() => {
@@ -306,7 +320,52 @@ export default function NetworkDiagnostics() {
     if (activeTab === "adapters") loadInterfaces();
     if (activeTab === "connections") loadConnections();
     if (activeTab === "wifi") loadWifi();
+    if (activeTab === "bandwidth") {
+      setBwLoading(true);
+      Promise.all([
+        invoke<ProcessBandwidth[]>("get_process_bandwidth").catch(() => []),
+        invoke<AdapterThroughput[]>("get_adapter_throughput").catch(() => []),
+      ]).then(([procs, adapters]) => {
+        setProcessBw(procs);
+        setAdapterThroughput(adapters);
+        setBwLoading(false);
+      });
+    }
   }, [activeTab, loadConnections, loadWifi, loadInterfaces]);
+
+  // Bandwidth polling
+  useEffect(() => {
+    if (activeTab !== "bandwidth") return;
+    const interval = setInterval(async () => {
+      try {
+        const [procs, adapters] = await Promise.all([
+          invoke<ProcessBandwidth[]>("get_process_bandwidth").catch(() => []),
+          invoke<AdapterThroughput[]>("get_adapter_throughput").catch(() => []),
+        ]);
+        setProcessBw(procs);
+
+        // Calculate rates from delta
+        if (adapterThroughput.length > 0 && adapters.length > 0) {
+          let totalDl = 0, totalUl = 0;
+          for (const curr of adapters) {
+            const prev = adapterThroughput.find(a => a.adapter_name === curr.adapter_name);
+            if (prev) {
+              totalDl += Math.max(0, curr.received_bytes - prev.received_bytes);
+              totalUl += Math.max(0, curr.sent_bytes - prev.sent_bytes);
+            }
+          }
+          const dlPerSec = totalDl / 3;
+          const ulPerSec = totalUl / 3;
+          setDlRate(dlPerSec);
+          setUlRate(ulPerSec);
+          setDlHistory(h => [...h.slice(-29), dlPerSec]);
+          setUlHistory(h => [...h.slice(-29), ulPerSec]);
+        }
+        setAdapterThroughput(adapters);
+      } catch { /* ignore */ }
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [activeTab, adapterThroughput]);
 
   const runPing = async () => {
     if (running || !host.trim()) return;
@@ -1085,6 +1144,104 @@ export default function NetworkDiagnostics() {
               <span className="text-[11px] text-text-tertiary">WiFi adapter may be disabled or not present</span>
             </div>
           )}
+        </div>
+      )}
+
+      {/* ── Bandwidth Tab ── */}
+      {activeTab === "bandwidth" && (
+        <div className="flex flex-col gap-3 flex-1 min-h-0">
+          {/* Throughput Cards */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="glass-panel p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <ArrowDown className="w-4 h-4 text-success" />
+                <span className="text-[11px] text-text-tertiary uppercase font-semibold tracking-wider">Download</span>
+              </div>
+              <span className="text-[20px] font-bold text-success font-mono">{formatBytes(dlRate)}/s</span>
+              {dlHistory.length > 1 && (
+                <svg viewBox={`0 0 ${dlHistory.length - 1} 30`} className="w-full h-8 mt-2" preserveAspectRatio="none">
+                  <polyline
+                    fill="none"
+                    stroke="#2ed573"
+                    strokeWidth="1.5"
+                    points={dlHistory.map((v, i) => {
+                      const max = Math.max(...dlHistory, 1);
+                      return `${i},${30 - (v / max) * 28}`;
+                    }).join(" ")}
+                  />
+                </svg>
+              )}
+            </div>
+            <div className="glass-panel p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <ArrowUp className="w-4 h-4 text-warning" />
+                <span className="text-[11px] text-text-tertiary uppercase font-semibold tracking-wider">Upload</span>
+              </div>
+              <span className="text-[20px] font-bold text-warning font-mono">{formatBytes(ulRate)}/s</span>
+              {ulHistory.length > 1 && (
+                <svg viewBox={`0 0 ${ulHistory.length - 1} 30`} className="w-full h-8 mt-2" preserveAspectRatio="none">
+                  <polyline
+                    fill="none"
+                    stroke="#ffa502"
+                    strokeWidth="1.5"
+                    points={ulHistory.map((v, i) => {
+                      const max = Math.max(...ulHistory, 1);
+                      return `${i},${30 - (v / max) * 28}`;
+                    }).join(" ")}
+                  />
+                </svg>
+              )}
+            </div>
+          </div>
+
+          {/* Per-process table */}
+          <div className="glass-panel flex-1 overflow-hidden flex flex-col min-h-0">
+            <div className="flex items-center gap-3 px-4 h-9 border-b border-border
+                             bg-surface text-[10px] font-semibold text-text-tertiary uppercase tracking-wider shrink-0">
+              <div className="flex-1">Process</div>
+              <div className="w-16 text-right">PID</div>
+              <div className="w-24 text-right">Connections</div>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              {bwLoading ? (
+                Array.from({ length: 8 }).map((_, i) => (
+                  <div key={i} className="flex items-center gap-3 px-4 py-2.5">
+                    <div className="flex-1 h-3 shimmer" />
+                    <div className="w-16 h-3 shimmer" />
+                    <div className="w-24 h-3 shimmer" />
+                  </div>
+                ))
+              ) : processBw.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-12 gap-2">
+                  <Network className="w-6 h-6 text-text-tertiary" />
+                  <span className="text-[12px] text-text-tertiary">No processes with active connections</span>
+                </div>
+              ) : (
+                processBw.map((p, i) => (
+                  <div
+                    key={`${p.pid}-${i}`}
+                    className="flex items-center gap-3 px-4 py-2.5 border-b border-border/50
+                               hover:bg-surface-hover transition-colors duration-100"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <span className={`text-[12px] font-medium truncate block ${i < 3 ? "text-accent" : "text-text-primary"}`}>
+                        {p.name}
+                      </span>
+                    </div>
+                    <div className="w-16 text-right">
+                      <span className="text-[11px] text-text-tertiary font-mono">{p.pid}</span>
+                    </div>
+                    <div className="w-24 text-right">
+                      <span className={`text-[11px] font-mono font-medium
+                                        ${p.connections > 10 ? "text-warning" : p.connections > 5 ? "text-accent" : "text-text-secondary"}`}>
+                        {p.connections}
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

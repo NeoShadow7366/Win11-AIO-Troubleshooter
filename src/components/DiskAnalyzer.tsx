@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Folder,
@@ -23,6 +23,10 @@ import {
   Activity,
   Layers,
   Shield,
+  Database,
+  Wrench,
+  Settings2,
+  ToggleLeft,
 } from "lucide-react";
 import type {
   DiskSpaceEntry,
@@ -30,8 +34,15 @@ import type {
   LargeFileEntry,
   FileTypeCategoryBreakdown,
   DiskHealthInfo,
+  StorageBreakdownCategory,
 } from "../types";
 import { useToast } from "./ToastProvider";
+import { useAdmin } from "./Layout";
+
+/* ─── Lazy-loaded new tabs ─── */
+const DiskPartitionsTab = lazy(() => import("./DiskPartitionsTab"));
+const DiskMaintenanceTab = lazy(() => import("./DiskMaintenanceTab"));
+const DiskVolumesTab = lazy(() => import("./DiskVolumesTab"));
 
 /* ─── Format Helpers ─── */
 function formatBytes(bytes: number): string {
@@ -69,7 +80,7 @@ const CATEGORY_CONFIG: Record<string, { icon: React.ElementType; color: string }
 };
 
 /* ─── Sub-tab Type ─── */
-type SubTab = "overview" | "largest" | "filetypes" | "health";
+type SubTab = "overview" | "largest" | "filetypes" | "health" | "partitions" | "maintenance" | "volumes";
 
 /* ─── Shimmer Rows ─── */
 function ShimmerRows({ rows = 8 }: { rows?: number }) {
@@ -102,6 +113,7 @@ export default function DiskAnalyzer() {
   const [breadcrumbs, setBreadcrumbs] = useState<{ name: string; path: string }[]>([]);
   const [activeTab, setActiveTab] = useState<SubTab>("overview");
   const { showToast } = useToast();
+  const { isAdmin, promptAdmin } = useAdmin();
 
   // Largest files state
   const [largestFiles, setLargestFiles] = useState<LargeFileEntry[]>([]);
@@ -278,6 +290,9 @@ export default function DiskAnalyzer() {
     { id: "largest", label: "Largest Files", icon: ArrowUpDown },
     { id: "filetypes", label: "File Types", icon: Archive },
     { id: "health", label: "Health", icon: Activity },
+    { id: "partitions", label: "Partitions", icon: Database },
+    { id: "maintenance", label: "Maintenance", icon: Wrench },
+    { id: "volumes", label: "Volumes", icon: Settings2 },
   ];
 
   const openFolder = async (filePath: string) => {
@@ -394,11 +409,38 @@ export default function DiskAnalyzer() {
           fileTypes={fileTypes}
           totalBytes={totalFileTypeBytes}
           loading={fileTypesLoading}
+          selectedDrive={selectedDrive}
         />
       )}
 
       {activeTab === "health" && (
         <HealthTab health={health} loading={healthLoading} error={healthError} />
+      )}
+
+      {activeTab === "partitions" && (
+        <Suspense fallback={<ShimmerRows />}>
+          <DiskPartitionsTab isAdmin={isAdmin} onAdminRequired={promptAdmin} />
+        </Suspense>
+      )}
+
+      {activeTab === "maintenance" && (
+        <Suspense fallback={<ShimmerRows />}>
+          <DiskMaintenanceTab
+            selectedDrive={selectedDrive}
+            isAdmin={isAdmin}
+            onAdminRequired={promptAdmin}
+          />
+        </Suspense>
+      )}
+
+      {activeTab === "volumes" && (
+        <Suspense fallback={<ShimmerRows />}>
+          <DiskVolumesTab
+            selectedDrive={selectedDrive}
+            isAdmin={isAdmin}
+            onAdminRequired={promptAdmin}
+          />
+        </Suspense>
       )}
     </div>
   );
@@ -651,18 +693,60 @@ function LargestFilesTab({
 }
 
 /* ═══════════════════════════════════════════════════════
-   FILE TYPES TAB
+   FILE TYPES TAB — with Full Drive toggle
    ═══════════════════════════════════════════════════════ */
+const FULL_DRIVE_CATEGORY_CONFIG: Record<string, { icon: React.ElementType; color: string }> = {
+  System: { icon: Shield, color: "#ff4757" },
+  Apps: { icon: Archive, color: "#a29bfe" },
+  Temporary: { icon: FileQuestion, color: "#ffa502" },
+  Documents: { icon: FileText, color: "#60CDFF" },
+  Media: { icon: Film, color: "#2ed573" },
+  Other: { icon: Code, color: "#636e72" },
+};
+
 function FileTypesTab({
   fileTypes,
-  totalBytes,
+  totalBytes: _totalBytes,
   loading,
+  selectedDrive,
 }: {
   fileTypes: FileTypeCategoryBreakdown[];
   totalBytes: number;
   loading: boolean;
+  selectedDrive: string;
 }) {
-  if (loading) {
+  const [fullDriveMode, setFullDriveMode] = useState(false);
+  const [fullBreakdown, setFullBreakdown] = useState<StorageBreakdownCategory[]>([]);
+  const [fullLoading, setFullLoading] = useState(false);
+  const { showToast } = useToast();
+
+  const loadFullBreakdown = async () => {
+    setFullLoading(true);
+    try {
+      const data = await invoke<StorageBreakdownCategory[]>("get_full_storage_breakdown", { drive: selectedDrive });
+      setFullBreakdown(data);
+    } catch (err) {
+      showToast(`Failed to scan full drive: ${err}`, "error");
+    } finally {
+      setFullLoading(false);
+    }
+  };
+
+  const handleToggle = () => {
+    const next = !fullDriveMode;
+    setFullDriveMode(next);
+    if (next && fullBreakdown.length === 0 && !fullLoading) {
+      loadFullBreakdown();
+    }
+  };
+
+  const isLoading = fullDriveMode ? fullLoading : loading;
+  const activeConfig = fullDriveMode ? FULL_DRIVE_CATEGORY_CONFIG : CATEGORY_CONFIG;
+  const activeData = fullDriveMode
+    ? fullBreakdown.map(fb => ({ category: fb.category, total_size_bytes: fb.size_bytes, file_count: fb.file_count }))
+    : fileTypes;
+  const activeTotalBytes = activeData.reduce((s, e) => s + e.total_size_bytes, 0);
+  if (isLoading) {
     return (
       <div className="glass-panel flex-1 overflow-hidden animate-fade-in">
         <ShimmerRows rows={8} />
@@ -670,89 +754,114 @@ function FileTypesTab({
     );
   }
 
-  if (fileTypes.length === 0) {
-    return (
-      <div className="glass-panel flex-1 flex items-center justify-center text-[13px] text-text-tertiary animate-fade-in">
-        No file type data available
-      </div>
-    );
-  }
-
   return (
     <div className="flex flex-col gap-4 flex-1 overflow-y-auto animate-fade-in">
-      {/* Stacked horizontal bar */}
-      <div className="glass-panel p-4">
-        <div className="flex h-10 rounded-lg overflow-hidden gap-px">
-          {fileTypes.map((ft) => {
-            const pct = sizePercent(ft.total_size_bytes, totalBytes);
-            if (pct < 0.5) return null;
-            const config = CATEGORY_CONFIG[ft.category] || CATEGORY_CONFIG.Other;
-            return (
-              <div
-                key={ft.category}
-                className="h-full relative group transition-all duration-300 hover:opacity-80"
-                style={{
-                  width: `${pct}%`,
-                  backgroundColor: config.color,
-                  minWidth: pct > 1 ? undefined : "4px",
-                }}
-                title={`${ft.category}: ${formatBytes(ft.total_size_bytes)} (${ft.file_count.toLocaleString()} files)`}
-              >
-                {pct > 6 && (
-                  <span className="absolute inset-0 flex items-center justify-center
-                                   text-[10px] font-semibold text-white/90 truncate px-1">
-                    {ft.category}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
+      {/* Mode toggle */}
+      <div className="flex items-center gap-2">
+        <button
+          onClick={handleToggle}
+          className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-[11.5px] font-medium
+                     transition-all duration-200
+                     ${!fullDriveMode ? "bg-accent/10 text-accent" : "text-text-tertiary hover:text-text-secondary hover:bg-surface"}`}
+        >
+          <ToggleLeft className="w-3.5 h-3.5" />
+          User Files
+        </button>
+        <button
+          onClick={handleToggle}
+          className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-[11.5px] font-medium
+                     transition-all duration-200
+                     ${fullDriveMode ? "bg-accent/10 text-accent" : "text-text-tertiary hover:text-text-secondary hover:bg-surface"}`}
+        >
+          <HardDrive className="w-3.5 h-3.5" />
+          Full Drive
+        </button>
+        <span className="text-[10.5px] text-text-tertiary ml-2">
+          {fullDriveMode ? "Scanning entire drive by category" : "Scanning Users folder by file type"}
+        </span>
       </div>
 
-      {/* Category cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-        {fileTypes.map((ft) => {
-          const config = CATEGORY_CONFIG[ft.category] || CATEGORY_CONFIG.Other;
-          const Icon = config.icon;
-          const pct = sizePercent(ft.total_size_bytes, totalBytes);
-          return (
-            <div
-              key={ft.category}
-              className="glass-panel p-4 flex flex-col gap-3 group hover:border-border transition-all"
-            >
-              <div className="flex items-center gap-2.5">
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center"
-                  style={{ backgroundColor: `${config.color}15` }}
-                >
-                  <Icon className="w-[18px] h-[18px]" style={{ color: config.color }} />
-                </div>
-                <div>
-                  <div className="text-[13px] font-semibold text-text-primary/90">{ft.category}</div>
-                  <div className="text-[10.5px] text-text-tertiary">{pct.toFixed(1)}% of scanned</div>
-                </div>
-              </div>
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-[15px] font-bold text-text-primary/85 tabular-nums">
-                    {formatBytes(ft.total_size_bytes)}
-                  </div>
-                  <div className="text-[10.5px] text-text-tertiary">
-                    {ft.file_count.toLocaleString()} files
-                  </div>
-                </div>
-                <div className="w-16 h-1.5 bg-surface rounded-full overflow-hidden">
+      {activeData.length === 0 ? (
+        <div className="glass-panel flex-1 flex items-center justify-center text-[13px] text-text-tertiary">
+          No file type data available
+        </div>
+      ) : (
+        <>
+          {/* Stacked horizontal bar */}
+          <div className="glass-panel p-4">
+            <div className="flex h-10 rounded-lg overflow-hidden gap-px">
+              {activeData.map((ft) => {
+                const pct = sizePercent(ft.total_size_bytes, activeTotalBytes);
+                if (pct < 0.5) return null;
+                const config = activeConfig[ft.category] || activeConfig.Other || CATEGORY_CONFIG.Other;
+                return (
                   <div
-                    className="h-full rounded-full transition-all duration-500"
-                    style={{ width: `${pct}%`, backgroundColor: config.color }}
-                  />
-                </div>
-              </div>
+                    key={ft.category}
+                    className="h-full relative group transition-all duration-300 hover:opacity-80"
+                    style={{
+                      width: `${pct}%`,
+                      backgroundColor: config.color,
+                      minWidth: pct > 1 ? undefined : "4px",
+                    }}
+                    title={`${ft.category}: ${formatBytes(ft.total_size_bytes)} (${ft.file_count.toLocaleString()} files)`}
+                  >
+                    {pct > 6 && (
+                      <span className="absolute inset-0 flex items-center justify-center
+                                       text-[10px] font-semibold text-white/90 truncate px-1">
+                        {ft.category}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-          );
-        })}
-      </div>
+          </div>
+
+          {/* Category cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            {activeData.map((ft) => {
+              const config = activeConfig[ft.category] || activeConfig.Other || CATEGORY_CONFIG.Other;
+              const Icon = config.icon;
+              const pct = sizePercent(ft.total_size_bytes, activeTotalBytes);
+              return (
+                <div
+                  key={ft.category}
+                  className="glass-panel p-4 flex flex-col gap-3 group hover:border-border transition-all"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center"
+                      style={{ backgroundColor: `${config.color}15` }}
+                    >
+                      <Icon className="w-[18px] h-[18px]" style={{ color: config.color }} />
+                    </div>
+                    <div>
+                      <div className="text-[13px] font-semibold text-text-primary/90">{ft.category}</div>
+                      <div className="text-[10.5px] text-text-tertiary">{pct.toFixed(1)}% of scanned</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-[15px] font-bold text-text-primary/85 tabular-nums">
+                        {formatBytes(ft.total_size_bytes)}
+                      </div>
+                      <div className="text-[10.5px] text-text-tertiary">
+                        {ft.file_count.toLocaleString()} files
+                      </div>
+                    </div>
+                    <div className="w-16 h-1.5 bg-surface rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{ width: `${pct}%`, backgroundColor: config.color }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }

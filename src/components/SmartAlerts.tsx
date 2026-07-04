@@ -1,0 +1,481 @@
+import { useState, useEffect, useCallback } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  Bell,
+  BellOff,
+  RefreshCw,
+  AlertTriangle,
+  AlertCircle,
+  CheckCircle2,
+  Cpu,
+  MemoryStick,
+  HardDrive,
+  FileWarning,
+  Bomb,
+  Settings2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Gauge,
+} from "lucide-react";
+import { useToast } from "./ToastProvider";
+
+// ─── Types ───
+
+interface AlertRule {
+  id: string;
+  enabled: boolean;
+  category: string;
+  threshold: number;
+  label: string;
+  description: string;
+}
+
+interface FiredAlert {
+  rule_id: string;
+  category: string;
+  severity: "warning" | "critical";
+  title: string;
+  message: string;
+  timestamp: number;
+  value: number;
+  threshold: number;
+}
+
+interface AlertCheckResult {
+  fired: FiredAlert[];
+  cpu_pct: number;
+  ram_pct: number;
+  checked_at: number;
+}
+
+// ─── Helpers ───
+
+const STORAGE_KEY = "smart_alert_rules";
+const HISTORY_KEY = "smart_alert_history";
+const MAX_HISTORY = 50;
+
+function loadRules(defaults: AlertRule[]): AlertRule[] {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (!stored) return defaults;
+    const saved: AlertRule[] = JSON.parse(stored);
+    // Merge: keep new defaults for unknown rules, apply stored for known ones
+    return defaults.map(def => saved.find(s => s.id === def.id) ?? def);
+  } catch { return defaults; }
+}
+
+function saveRules(rules: AlertRule[]) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(rules));
+}
+
+function loadHistory(): FiredAlert[] {
+  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]"); } catch { return []; }
+}
+
+function appendHistory(alerts: FiredAlert[]) {
+  const prev = loadHistory();
+  const next = [...alerts, ...prev].slice(0, MAX_HISTORY);
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+}
+
+function categoryIcon(cat: string, className = "w-4 h-4") {
+  switch (cat) {
+    case "cpu":      return <Cpu className={className} />;
+    case "ram":      return <MemoryStick className={className} />;
+    case "disk":     return <HardDrive className={className} />;
+    case "events":   return <FileWarning className={className} />;
+    case "minidump": return <Bomb className={className} />;
+    default:         return <AlertTriangle className={className} />;
+  }
+}
+
+function severityColor(sev: string) {
+  return sev === "critical" ? "text-danger" : "text-warning";
+}
+function severityBg(sev: string) {
+  return sev === "critical"
+    ? "bg-danger/10 border-danger/20"
+    : "bg-warning/10 border-warning/20";
+}
+
+function formatTs(ts: number) {
+  return new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+// ─── Rule Editor Card ───
+
+function RuleCard({ rule, onChange }: { rule: AlertRule; onChange: (r: AlertRule) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const hasThreshold = rule.category !== "minidump";
+
+  const thresholdLabel = () => {
+    switch (rule.category) {
+      case "cpu":
+      case "ram":    return `${rule.threshold.toFixed(0)}%`;
+      case "disk":   return `< ${rule.threshold.toFixed(0)}% free`;
+      case "events": return `≥ ${rule.threshold.toFixed(0)} events/5min`;
+      default:       return "";
+    }
+  };
+
+  return (
+    <div className={`glass-panel p-4 transition-all duration-200 ${rule.enabled ? "border-border" : "opacity-60"}`}>
+      <div className="flex items-center gap-3">
+        <span className={`${rule.enabled ? "text-accent" : "text-text-tertiary"}`}>
+          {categoryIcon(rule.category)}
+        </span>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-text-primary">{rule.label}</span>
+            {hasThreshold && (
+              <span className="text-[11px] px-2 py-0.5 rounded-full bg-surface border border-border text-text-tertiary font-mono">
+                {thresholdLabel()}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-text-tertiary mt-0.5 truncate">{rule.description}</p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {hasThreshold && (
+            <button
+              onClick={() => setExpanded(e => !e)}
+              className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all"
+            >
+              <Settings2 className="w-3 h-3" />
+              {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            </button>
+          )}
+          {/* Toggle */}
+          <button
+            onClick={() => onChange({ ...rule, enabled: !rule.enabled })}
+            className={`relative w-9 h-5 rounded-full transition-all duration-300 ${rule.enabled ? "bg-accent" : "bg-surface border border-border"}`}
+          >
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-all duration-300 ${rule.enabled ? "left-4.5" : "left-0.5"}`} />
+          </button>
+        </div>
+      </div>
+
+      {/* Threshold slider */}
+      {expanded && hasThreshold && (
+        <div className="mt-4 pt-3 border-t border-border space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-text-tertiary">Threshold</span>
+            <span className="text-text-primary font-mono font-semibold">{thresholdLabel()}</span>
+          </div>
+          <input
+            type="range"
+            min={rule.category === "disk" ? 2 : rule.category === "events" ? 1 : 50}
+            max={rule.category === "disk" ? 40 : rule.category === "events" ? 50 : 99}
+            step={rule.category === "events" ? 1 : 1}
+            value={rule.threshold}
+            onChange={e => onChange({ ...rule, threshold: Number(e.target.value) })}
+            className="w-full accent-accent"
+          />
+          <div className="flex justify-between text-[10px] text-text-tertiary">
+            <span>{rule.category === "disk" ? "2% free (very low)" : rule.category === "events" ? "1 event" : "50%"}</span>
+            <span>{rule.category === "disk" ? "40% free (conservative)" : rule.category === "events" ? "50 events" : "99%"}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Alert History Item ───
+
+function AlertItem({ alert }: { alert: FiredAlert }) {
+  return (
+    <div className={`flex items-start gap-3 px-4 py-3 rounded-xl border ${severityBg(alert.severity)} animate-fade-in`}>
+      <span className={`mt-0.5 shrink-0 ${severityColor(alert.severity)}`}>
+        {alert.severity === "critical"
+          ? <AlertCircle className="w-4 h-4" />
+          : <AlertTriangle className="w-4 h-4" />
+        }
+      </span>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-sm font-semibold text-text-primary">{alert.title}</span>
+          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold uppercase border ${
+            alert.severity === "critical" ? "bg-danger/20 text-danger border-danger/30" : "bg-warning/20 text-warning border-warning/30"
+          }`}>
+            {alert.severity}
+          </span>
+        </div>
+        <p className="text-xs text-text-secondary mt-0.5">{alert.message}</p>
+        <div className="flex items-center gap-1.5 mt-1.5 text-[10px] text-text-tertiary">
+          <Clock className="w-3 h-3" />
+          {formatTs(alert.timestamp)}
+        </div>
+      </div>
+      <div className="shrink-0 text-right">
+        <div className="flex items-center gap-0.5 text-xs text-text-tertiary font-mono">
+          {categoryIcon(alert.category, "w-3 h-3")}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Live Metric Bar ───
+
+function MetricBar({ label, value, warn = 80, critical = 95 }: { label: string; value: number; warn?: number; critical?: number }) {
+  const color = value >= critical ? "bg-danger" : value >= warn ? "bg-warning" : "bg-success";
+  const textColor = value >= critical ? "text-danger" : value >= warn ? "text-warning" : "text-success";
+  return (
+    <div className="flex items-center gap-3">
+      <span className="text-xs text-text-tertiary w-10 shrink-0">{label}</span>
+      <div className="flex-1 h-2 rounded-full bg-surface overflow-hidden">
+        <div className={`h-full rounded-full transition-all duration-500 ${color}`} style={{ width: `${Math.min(value, 100)}%` }} />
+      </div>
+      <span className={`text-xs font-mono font-semibold w-10 text-right ${textColor}`}>{value.toFixed(0)}%</span>
+    </div>
+  );
+}
+
+// ─── Main Component ───
+
+export default function SmartAlerts() {
+  const [rules, setRules] = useState<AlertRule[]>([]);
+  const [loadingRules, setLoadingRules] = useState(true);
+  const [checking, setChecking] = useState(false);
+  const [lastResult, setLastResult] = useState<AlertCheckResult | null>(null);
+  const [activeAlerts, setActiveAlerts] = useState<FiredAlert[]>([]);
+  const [history, setHistory] = useState<FiredAlert[]>(loadHistory());
+  const [tab, setTab] = useState<"alerts" | "rules" | "history">("alerts");
+  const [pollingInterval, setPollingInterval] = useState(60); // seconds
+  const [countdown, setCountdown] = useState(0);
+  const { showToast } = useToast();
+
+  // Load default rules from backend, then merge with localStorage
+  useEffect(() => {
+    invoke<AlertRule[]>("get_default_alert_rules")
+      .then(defaults => {
+        setRules(loadRules(defaults));
+      })
+      .catch(() => {
+        setRules(loadRules([]));
+      })
+      .finally(() => setLoadingRules(false));
+  }, []);
+
+  const runCheck = useCallback(async (silent = false) => {
+    if (rules.length === 0) return;
+    setChecking(true);
+    try {
+      const result = await invoke<AlertCheckResult>("check_alerts", { rules });
+      setLastResult(result);
+      setActiveAlerts(result.fired);
+      if (result.fired.length > 0) {
+        appendHistory(result.fired);
+        setHistory(loadHistory());
+        if (!silent) {
+          const critical = result.fired.filter(a => a.severity === "critical").length;
+          const warning = result.fired.filter(a => a.severity === "warning").length;
+          const msg = critical > 0
+            ? `${critical} critical alert${critical > 1 ? "s" : ""} detected`
+            : `${warning} warning${warning > 1 ? "s" : ""} detected`;
+          showToast(msg, critical > 0 ? "error" : "warning");
+        }
+      } else if (!silent) {
+        showToast("All checks passed — no alerts", "success");
+      }
+    } catch (e) {
+      if (!silent) showToast(`Alert check failed: ${e}`, "error");
+    } finally {
+      setChecking(false);
+      setCountdown(pollingInterval);
+    }
+  }, [rules, pollingInterval, showToast]);
+
+  // Auto-run on mount and on interval
+  useEffect(() => {
+    if (loadingRules || rules.length === 0) return;
+    runCheck(true);
+  }, [loadingRules]); // eslint-disable-line
+
+  // Countdown timer
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const t = setInterval(() => {
+      setCountdown(c => {
+        if (c <= 1) {
+          runCheck(true);
+          return pollingInterval;
+        }
+        return c - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [countdown, pollingInterval, runCheck]);
+
+  const updateRule = (updated: AlertRule) => {
+    const next = rules.map(r => r.id === updated.id ? updated : r);
+    setRules(next);
+    saveRules(next);
+  };
+
+  const clearHistory = () => {
+    localStorage.removeItem(HISTORY_KEY);
+    setHistory([]);
+  };
+
+  const criticalCount = activeAlerts.filter(a => a.severity === "critical").length;
+  const warningCount = activeAlerts.filter(a => a.severity === "warning").length;
+
+  return (
+    <div className="flex flex-col gap-5 animate-fade-in h-full">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-3">
+          <div className={`flex items-center justify-center w-10 h-10 rounded-xl ${
+            criticalCount > 0 ? "bg-danger/15 text-danger" :
+            warningCount > 0 ? "bg-warning/15 text-warning" :
+            "bg-success/15 text-success"
+          }`}>
+            {criticalCount > 0 ? <Bell className="w-5 h-5" /> :
+             warningCount > 0 ? <Bell className="w-5 h-5" /> :
+             <BellOff className="w-5 h-5" />}
+          </div>
+          <div>
+            <h1 className="text-lg font-bold text-text-primary">Smart Alerts</h1>
+            <p className="text-xs text-text-tertiary">
+              {lastResult
+                ? `Last checked ${formatTs(lastResult.checked_at)} · next in ${countdown}s`
+                : "Ready to monitor"}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* Poll interval */}
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface border border-border">
+            <Gauge className="w-3.5 h-3.5 text-text-tertiary" />
+            <select
+              value={pollingInterval}
+              onChange={e => { setPollingInterval(Number(e.target.value)); setCountdown(Number(e.target.value)); }}
+              className="bg-transparent text-xs text-text-secondary border-none outline-none"
+            >
+              <option value={30}>30s</option>
+              <option value={60}>1 min</option>
+              <option value={120}>2 min</option>
+              <option value={300}>5 min</option>
+            </select>
+          </div>
+          <button
+            onClick={() => runCheck(false)}
+            disabled={checking || loadingRules}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-surface border border-border
+                       text-text-secondary hover:bg-surface-hover hover:text-text-primary
+                       text-xs font-medium transition-all duration-200 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${checking ? "animate-spin" : ""}`} />
+            Check Now
+          </button>
+        </div>
+      </div>
+
+      {/* Live metrics bar */}
+      {lastResult && (
+        <div className="glass-panel px-5 py-4 flex flex-col gap-2.5">
+          <span className="text-[11px] text-text-tertiary uppercase tracking-wider font-semibold mb-0.5">Live System Metrics</span>
+          <MetricBar label="CPU" value={lastResult.cpu_pct} />
+          <MetricBar label="RAM" value={lastResult.ram_pct} />
+        </div>
+      )}
+
+      {/* Status summary */}
+      <div className="grid grid-cols-3 gap-3">
+        {[
+          { label: "Critical", count: criticalCount, color: "text-danger", bg: "bg-danger/10 border-danger/20" },
+          { label: "Warning", count: warningCount, color: "text-warning", bg: "bg-warning/10 border-warning/20" },
+          { label: "History", count: history.length, color: "text-text-secondary", bg: "bg-surface border-border" },
+        ].map(({ label, count, color, bg }) => (
+          <div key={label} className={`flex flex-col items-center py-3 rounded-xl border ${bg}`}>
+            <span className={`text-2xl font-bold ${color}`}>{count}</span>
+            <span className="text-xs text-text-tertiary mt-1">{label}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-1 p-1 bg-surface rounded-xl border border-border">
+        {([["alerts", "Active Alerts"], ["rules", "Alert Rules"], ["history", "History"]] as const).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 ${
+              tab === key ? "bg-accent text-white shadow-sm" : "text-text-secondary hover:text-text-primary"
+            }`}
+          >
+            {label}
+            {key === "alerts" && activeAlerts.length > 0 && (
+              <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-white/20">{activeAlerts.length}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* Tab content */}
+      <div className="flex-1 overflow-y-auto min-h-0">
+        {tab === "alerts" && (
+          <div className="flex flex-col gap-3">
+            {checking && (
+              <div className="flex items-center gap-2 text-xs text-text-tertiary px-1">
+                <RefreshCw className="w-3 h-3 animate-spin" />
+                Checking system conditions...
+              </div>
+            )}
+            {activeAlerts.length === 0 && !checking ? (
+              <div className="flex flex-col items-center justify-center py-16 gap-3 text-text-tertiary">
+                <CheckCircle2 className="w-10 h-10 text-success/60" />
+                <div className="text-center">
+                  <p className="text-sm font-medium text-text-secondary">All Clear</p>
+                  <p className="text-xs mt-1">No alerts are currently fired. System looks healthy.</p>
+                </div>
+              </div>
+            ) : (
+              activeAlerts.map((alert, i) => <AlertItem key={`${alert.rule_id}-${i}`} alert={alert} />)
+            )}
+          </div>
+        )}
+
+        {tab === "rules" && (
+          <div className="flex flex-col gap-3">
+            {loadingRules ? (
+              [...Array(5)].map((_, i) => (
+                <div key={i} className="h-16 shimmer rounded-xl" style={{ animationDelay: `${i * 80}ms` }} />
+              ))
+            ) : (
+              rules.map(rule => <RuleCard key={rule.id} rule={rule} onChange={updateRule} />)
+            )}
+            <p className="text-[11px] text-text-tertiary text-center mt-2">
+              Rules are saved locally. Changes take effect on the next check.
+            </p>
+          </div>
+        )}
+
+        {tab === "history" && (
+          <div className="flex flex-col gap-3">
+            {history.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 gap-3 text-text-tertiary">
+                <Clock className="w-10 h-10 opacity-30" />
+                <p className="text-sm">No alert history yet</p>
+              </div>
+            ) : (
+              <>
+                <div className="flex justify-between items-center">
+                  <span className="text-xs text-text-tertiary">{history.length} past alert{history.length !== 1 ? "s" : ""}</span>
+                  <button onClick={clearHistory} className="text-xs text-danger/70 hover:text-danger transition-colors">
+                    Clear History
+                  </button>
+                </div>
+                {history.map((alert, i) => <AlertItem key={i} alert={alert} />)}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -329,6 +329,100 @@ export interface DiskHealthInfo {
   status: string;
 }
 
+// ─── Disk Management (Tier 1 + 2) ───
+
+export interface PartitionInfo {
+  partition_number: number;
+  drive_letter: string | null;
+  size_bytes: number;
+  offset_bytes: number;
+  type_name: string;
+  gpt_type: string;
+  is_active: boolean;
+  is_boot: boolean;
+  is_system: boolean;
+  is_hidden: boolean;
+  disk_number: number;
+  access_paths: string[];
+}
+
+export interface PhysicalDiskLayout {
+  disk_number: number;
+  friendly_name: string;
+  media_type: string;
+  bus_type: string;
+  size_bytes: number;
+  partition_style: string;
+  is_offline: boolean;
+  is_read_only: boolean;
+  health_status: string;
+  serial_number: string;
+  firmware_version: string;
+  partitions: PartitionInfo[];
+}
+
+export interface CleanupTarget {
+  id: string;
+  name: string;
+  size_bytes: number;
+  description: string;
+}
+
+export interface OptimizeStatus {
+  drive_letter: string;
+  media_type: string;
+  last_optimized: string;
+  current_status: string;
+  fragment_percent: number | null;
+}
+
+export interface ErrorCheckResult {
+  drive_letter: string;
+  status: string;
+  details: string;
+}
+
+export interface BitLockerStatus {
+  drive_letter: string;
+  protection_status: string;
+  encryption_method: string;
+  volume_status: string;
+  lock_status: string;
+  key_protectors: string[];
+  encryption_percentage: number;
+}
+
+export interface StorageSenseConfig {
+  enabled: boolean;
+  run_frequency_days: number;
+  delete_temp_files: boolean;
+  delete_recycle_bin_days: number;
+  delete_downloads_days: number;
+}
+
+export interface DiskQuotaEntry {
+  user: string;
+  used_bytes: number;
+  limit_bytes: number;
+  warning_bytes: number;
+  status: string;
+}
+
+export interface ShadowCopy {
+  id: string;
+  volume: string;
+  creation_time: string;
+  size_bytes: number;
+  provider: string;
+}
+
+export interface StorageBreakdownCategory {
+  category: string;
+  size_bytes: number;
+  file_count: number;
+  description: string;
+}
+
 // ─── Firewall ───
 
 export interface FirewallRule {
@@ -364,4 +458,243 @@ export interface PendingUpdate {
   is_downloaded: boolean;
   is_mandatory: boolean;
   size_mb: number;
+}
+
+// ─── Hosts File ───
+
+export interface HostsEntry {
+  ip: string;
+  hostname: string;
+  comment: string | null;
+  enabled: boolean;
+  line_number: number;
+}
+
+export interface HostsFileData {
+  entries: HostsEntry[];
+  raw_header: string;
+}
+
+// ─── Power Plans ───
+
+export interface PowerPlan {
+  guid: string;
+  name: string;
+  is_active: boolean;
+}
+
+export interface PowerSetting {
+  name: string;
+  subgroup: string;
+  ac_value: string;
+  dc_value: string;
+}
+
+// ─── Environment Variables ───
+
+export interface EnvVar {
+  name: string;
+  value: string;
+  expanded_value: string;
+  var_type: string;
+  scope: string;
+}
+
+export interface EnvVarsData {
+  user_vars: EnvVar[];
+  system_vars: EnvVar[];
+}
+
+// ─── Registry Browser ───
+
+export interface RegistryKey {
+  name: string;
+  path: string;
+  child_count: number;
+}
+
+export interface RegistryValue {
+  name: string;
+  data: string;
+  reg_type: string;
+}
+
+export interface RegistrySearchResult {
+  path: string;
+  match_type: string;
+  name: string;
+  value: string | null;
+}
+
+// ─── Bandwidth Monitor ───
+
+export interface ProcessBandwidth {
+  pid: number;
+  name: string;
+  bytes_sent: number;
+  bytes_received: number;
+  connections: number;
+}
+
+export interface AdapterThroughput {
+  adapter_name: string;
+  received_bytes: number;
+  sent_bytes: number;
+}
+
+// ─── Reliability History ───
+
+export interface ReliabilityRecord {
+  time_generated: string;
+  source_name: string;
+  event_identifier: number;
+  message: string;
+  record_type: string; // "ApplicationFailure" | "WindowsFailure" | "MiscellaneousFailure" | "Warning" | "Information"
+  product_name: string;
+  log_file: string;
+}
+
+export interface StabilityIndexEntry {
+  date: string; // "YYYY-MM-DD"
+  stability_index: number; // 1.0 – 10.0
+}
+
+// ─── Crash Investigation ───
+
+export interface CrashDumpConfig {
+  dump_type: number;
+  dump_type_label: string;
+  dump_file_path: string;
+  minidump_dir: string;
+  dump_enabled: boolean;
+  auto_reboot: boolean;
+  overwrite_existing: boolean;
+  dump_drive_free_gb: number;
+  dump_drive_total_gb: number;
+  pagefile_size_mb: number;
+  issues: string[];
+  recommendations: string[];
+}
+
+export interface UnexpectedShutdown {
+  date: string;
+  event_id: number;
+  source: string;
+  message: string;
+  has_matching_dump: boolean;
+  bugcheck_code: string | null;
+}
+
+export interface WerReport {
+  report_folder: string;
+  event_type: string;
+  date_created: string;
+  application: string;
+  description: string;
+  details: [string, string][];
+}
+
+export interface DriverChange {
+  date: string;
+  driver_name: string;
+  driver_version: string;
+  driver_provider: string;
+  change_type: string;
+  device_name: string;
+}
+
+export interface CrashHypothesis {
+  confidence: string; // "High" | "Medium" | "Low"
+  title: string;
+  description: string;
+  evidence: string[];
+  recommended_actions: string[];
+}
+
+export interface CrashInvestigation {
+  dump_config: CrashDumpConfig;
+  unexpected_shutdowns: UnexpectedShutdown[];
+  wer_reports: WerReport[];
+  recent_driver_changes: DriverChange[];
+  hypotheses: CrashHypothesis[];
+  summary: string;
+}
+
+// ─── System Snapshots ───
+
+export interface SnapshotCounts {
+  programs: number;
+  services: number;
+  startup_items: number;
+  drivers: number;
+  env_vars: number;
+}
+
+export interface SnapshotSummary {
+  id: string;
+  label: string;
+  timestamp: string;
+  counts: SnapshotCounts;
+}
+
+export interface SnapshotProgram {
+  name: string;
+  version: string;
+  publisher: string;
+}
+
+export interface SnapshotService {
+  name: string;
+  display_name: string;
+  status: string;
+  start_type: string;
+}
+
+export interface SnapshotStartupItem {
+  name: string;
+  command: string;
+  location: string;
+  enabled: boolean;
+}
+
+export interface SnapshotDriver {
+  name: string;
+  version: string;
+  provider: string;
+}
+
+export interface SnapshotEnvVar {
+  name: string;
+  value: string;
+  scope: string;
+}
+
+export interface ChangedItem<T> {
+  before: T;
+  after: T;
+}
+
+export interface SnapshotDiff {
+  before_id: string;
+  after_id: string;
+  before_label: string;
+  after_label: string;
+  before_timestamp: string;
+  after_timestamp: string;
+  programs_added: SnapshotProgram[];
+  programs_removed: SnapshotProgram[];
+  programs_changed: ChangedItem<SnapshotProgram>[];
+  services_added: SnapshotService[];
+  services_removed: SnapshotService[];
+  services_changed: ChangedItem<SnapshotService>[];
+  startup_added: SnapshotStartupItem[];
+  startup_removed: SnapshotStartupItem[];
+  startup_changed: ChangedItem<SnapshotStartupItem>[];
+  drivers_added: SnapshotDriver[];
+  drivers_removed: SnapshotDriver[];
+  drivers_changed: ChangedItem<SnapshotDriver>[];
+  env_vars_added: SnapshotEnvVar[];
+  env_vars_removed: SnapshotEnvVar[];
+  env_vars_changed: ChangedItem<SnapshotEnvVar>[];
+  total_changes: number;
 }

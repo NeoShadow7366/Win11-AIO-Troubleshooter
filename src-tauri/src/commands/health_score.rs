@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::utils::powershell::run_powershell;
+use crate::utils::powershell::run_powershell_with_timeout;
 
 /// Individual health category score
 #[derive(Debug, Serialize, Clone)]
@@ -105,7 +105,7 @@ try {
 $result | ConvertTo-Json -Depth 3 -Compress
 "#;
 
-        let output = run_powershell(script).unwrap_or_default();
+        let output = run_powershell_with_timeout(script, std::time::Duration::from_secs(60)).unwrap_or_default();
         let data: serde_json::Value = serde_json::from_str(output.trim()).unwrap_or_default();
 
         let mut categories: Vec<HealthCategory> = Vec::with_capacity(8);
