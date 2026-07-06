@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "./ToastProvider";
 import { open } from "@tauri-apps/plugin-shell";
@@ -27,6 +27,11 @@ interface AppGroup {
   totalMemory: number;
   totalCpu: number;
   pids: number[];
+}
+
+interface EventBadgeData {
+  warnings: number;
+  errors: number;
 }
 
 /* ─── Helpers ─── */
@@ -78,6 +83,10 @@ export default function AppInsights() {
   const [insightLoading, setInsightLoading] = useState(false);
   const navigate = useNavigate();
 
+  // Event badge data (lazy-fetched in background)
+  const [eventBadges, setEventBadges] = useState<Map<string, EventBadgeData>>(new Map());
+  const badgeFetchRef = useRef(false);
+
   const fetchProcesses = useCallback(async () => {
     setLoading(true);
     try {
@@ -106,6 +115,47 @@ export default function AppInsights() {
     const q = search.toLowerCase();
     return groups.filter((g) => g.name.toLowerCase().includes(q));
   }, [groups, search]);
+
+  // Lazy batch-fetch event badges after the app list loads
+  useEffect(() => {
+    if (loading || groups.length === 0 || badgeFetchRef.current) return;
+    badgeFetchRef.current = true;
+
+    const BATCH_SIZE = 5;
+    const BATCH_DELAY = 200; // ms between batches
+
+    const fetchBadges = async () => {
+      const names = groups.map((g) => g.name);
+      for (let i = 0; i < names.length; i += BATCH_SIZE) {
+        const batch = names.slice(i, i + BATCH_SIZE);
+        const results = await Promise.allSettled(
+          batch.map((name) =>
+            invoke<AppInsightResult>("get_app_insights", { name }).then((data) => ({
+              name,
+              warnings: data.event_logs.filter((e) => e.level.toLowerCase().includes("warning")).length,
+              errors: data.event_logs.filter(
+                (e) => e.level.toLowerCase().includes("error") || e.level.toLowerCase().includes("critical")
+              ).length,
+            }))
+          )
+        );
+        setEventBadges((prev) => {
+          const next = new Map(prev);
+          for (const r of results) {
+            if (r.status === "fulfilled") {
+              next.set(r.value.name, { warnings: r.value.warnings, errors: r.value.errors });
+            }
+          }
+          return next;
+        });
+        if (i + BATCH_SIZE < names.length) {
+          await new Promise((resolve) => setTimeout(resolve, BATCH_DELAY));
+        }
+      }
+    };
+
+    fetchBadges();
+  }, [loading, groups]);
 
   const isFavorite = (name: string) => favorites.some((f) => f.name.toLowerCase() === name.toLowerCase());
   const favGroups = useMemo(() => groups.filter((g) => isFavorite(g.name)), [groups, favorites]);
@@ -214,6 +264,7 @@ export default function AppInsights() {
                       isFav={true}
                       onSelect={() => handleSelect(group.name)}
                       onToggleFav={() => handleToggleFavorite(group.name)}
+                      badge={eventBadges.get(group.name)}
                     />
                   ))}
                 </div>
@@ -240,6 +291,7 @@ export default function AppInsights() {
                       isFav={isFavorite(group.name)}
                       onSelect={() => handleSelect(group.name)}
                       onToggleFav={() => handleToggleFavorite(group.name)}
+                      badge={eventBadges.get(group.name)}
                     />
                   ))}
                 </div>
@@ -274,6 +326,7 @@ export default function AppInsights() {
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => handleWhatIsThis(selectedApp)}
+                      title="Opens a web search to identify this application"
                       className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
                                  bg-accent/10 text-accent/80 hover:bg-accent/20 hover:text-accent
                                  transition-all duration-200 border border-accent/20"
@@ -304,6 +357,24 @@ export default function AppInsights() {
                     </button>
                   </div>
                 </div>
+
+                {/* Inline context from insight data */}
+                {!insightLoading && insightData && (insightData.exe_path || insightData.install_directory) && (
+                  <div className="mb-4 px-3 py-2 rounded-lg bg-accent/5 border border-accent/10 animate-fade-in">
+                    <p className="text-[11px] text-text-secondary leading-relaxed">
+                      {insightData.exe_path && (
+                        <span className="block font-mono text-[10px] text-accent/70 truncate" title={insightData.exe_path}>
+                          {insightData.exe_path}
+                        </span>
+                      )}
+                      {insightData.install_directory && (
+                        <span className="block font-mono text-[10px] text-text-tertiary truncate mt-0.5" title={insightData.install_directory}>
+                          Installed: {insightData.install_directory}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                )}
 
                 {insightLoading ? (
                   <div className="flex flex-col gap-3">
@@ -440,19 +511,34 @@ function AppCard({
   isFav,
   onSelect,
   onToggleFav,
+  badge,
 }: {
   group: AppGroup;
   isSelected: boolean;
   isFav: boolean;
   onSelect: () => void;
   onToggleFav: () => void;
+  badge?: EventBadgeData;
 }) {
   return (
     <div
       onClick={onSelect}
-      className={`glass-panel p-3.5 cursor-pointer transition-all duration-300 group
+      className={`glass-panel p-3.5 cursor-pointer transition-all duration-300 group relative
                  ${isSelected ? "border-accent/30 bg-accent/[0.04]" : "hover:bg-surface-hover"}`}
     >
+      {/* Event severity badge */}
+      {badge && badge.errors > 0 && (
+        <span className="absolute top-2 right-2 inline-flex items-center h-5 px-1.5 rounded-full text-[10px] font-bold
+                         bg-danger/15 text-danger border border-danger/20 animate-fade-in">
+          {badge.errors} {badge.errors === 1 ? "error" : "errors"}
+        </span>
+      )}
+      {badge && badge.errors === 0 && badge.warnings > 0 && (
+        <span className="absolute top-2 right-2 inline-flex items-center h-5 px-1.5 rounded-full text-[10px] font-bold
+                         bg-warning/15 text-warning border border-warning/20 animate-fade-in">
+          {badge.warnings} {badge.warnings === 1 ? "warn" : "warns"}
+        </span>
+      )}
       <div className="flex items-start justify-between mb-2">
         <div className="flex flex-col min-w-0 flex-1">
           <span className="text-[13px] font-semibold text-text-primary truncate">{group.name}</span>

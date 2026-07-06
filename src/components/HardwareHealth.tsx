@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "./ToastProvider";
-import { usePageVisible } from "./Layout";
+import { usePageVisible, useAdmin } from "./Layout";
 import { useSettings } from "../hooks/useSettings";
 import {
   Thermometer,
@@ -13,6 +13,8 @@ import {
   AlertTriangle,
   Info,
   Fan,
+  Play,
+  Loader2,
 } from "lucide-react";
 
 // ─── Types ───
@@ -117,12 +119,14 @@ function SkeletonCard() {
 export default function HardwareHealth() {
   const [data, setData] = useState<HardwareHealth | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isStartingLhm, setIsStartingLhm] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const { showToast } = useToast();
   const errorShownRef = useRef(false);
   const isVisible = usePageVisible('hardware');
   const { hardwareRefreshMs } = useSettings();
+  const { isAdmin, promptAdmin } = useAdmin();
 
   const fetchData = useCallback(async () => {
     try {
@@ -149,6 +153,26 @@ export default function HardwareHealth() {
     };
   }, [fetchData, isVisible, hardwareRefreshMs]);
 
+  const startLhm = async () => {
+    if (!isAdmin) {
+      promptAdmin();
+      return;
+    }
+    setIsStartingLhm(true);
+    try {
+      await invoke("start_lhm");
+      showToast("Hardware Monitor started. Waiting for sensor data...", "success");
+      // Force a few quick refreshes to catch the newly available data
+      setTimeout(fetchData, 2000);
+      setTimeout(fetchData, 5000);
+      setTimeout(fetchData, 8000);
+    } catch (err) {
+      showToast(typeof err === "string" ? err : "Failed to start hardware monitor", "error");
+    } finally {
+      setIsStartingLhm(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-6 animate-fade-in">
       {/* Refresh indicator */}
@@ -170,68 +194,78 @@ export default function HardwareHealth() {
         </div>
       </div>
 
-      {/* ── CPU Temperature ── */}
-      <section>
-        <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
-          CPU Temperature
-        </h2>
-        {loading ? (
-          <div className="grid grid-cols-3 gap-3">
-            <SkeletonCard /><SkeletonCard /><SkeletonCard />
-          </div>
-        ) : data && data.cpu_temps.length > 0 ? (
-          <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
-            {data.cpu_temps.map((temp, i) => (
-              <div key={i} className="glass-panel p-4 hover:bg-surface-hover transition-all duration-300 group">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex items-center justify-center w-9 h-9 rounded-lg"
-                         style={{ backgroundColor: `${tempColor(temp.temperature_c)}15` }}>
-                      <Thermometer className="w-4 h-4" style={{ color: tempColor(temp.temperature_c) }} />
-                    </div>
-                    <div className="flex flex-col">
-                      <span className="text-[11px] text-text-tertiary font-medium uppercase tracking-wider">
-                        {temp.zone.replace(/_/g, " ").replace(/ACPI\\\\/gi, "").substring(0, 20)}
-                      </span>
+      {/* ── CPU Temperature (admin only) ── */}
+      {isAdmin && (
+        <section>
+          <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
+            CPU Temperature
+          </h2>
+          {loading ? (
+            <div className="grid grid-cols-3 gap-3">
+              <SkeletonCard /><SkeletonCard /><SkeletonCard />
+            </div>
+          ) : data && data.cpu_temps.length > 0 ? (
+            <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
+              {data.cpu_temps.map((temp, i) => (
+                <div key={i} className="glass-panel p-4 hover:bg-surface-hover transition-all duration-300 group">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex items-center justify-center w-9 h-9 rounded-lg"
+                           style={{ backgroundColor: `${tempColor(temp.temperature_c)}15` }}>
+                        <Thermometer className="w-4 h-4" style={{ color: tempColor(temp.temperature_c) }} />
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-[11px] text-text-tertiary font-medium uppercase tracking-wider">
+                          {temp.zone.replace(/_/g, " ").replace(/ACPI\\/gi, "").substring(0, 20)}
+                        </span>
+                      </div>
                     </div>
                   </div>
+                  <div className="flex items-baseline gap-1">
+                    <span className={`text-2xl font-bold tabular-nums ${tempStatus(temp.temperature_c)}`}>
+                      {temp.temperature_c.toFixed(0)}
+                    </span>
+                    <span className="text-[12px] text-text-tertiary">°C</span>
+                  </div>
+                  {/* Temperature bar */}
+                  <div className="w-full h-1.5 rounded-full bg-surface-hover overflow-hidden mt-2">
+                    <div
+                      className="h-full rounded-full transition-all duration-700 ease-out"
+                      style={{
+                        width: `${Math.min((temp.temperature_c / 100) * 100, 100)}%`,
+                        background: tempColor(temp.temperature_c),
+                        boxShadow: `0 0 6px ${tempColor(temp.temperature_c)}40`,
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="flex items-baseline gap-1">
-                  <span className={`text-2xl font-bold tabular-nums ${tempStatus(temp.temperature_c)}`}>
-                    {temp.temperature_c.toFixed(0)}
-                  </span>
-                  <span className="text-[12px] text-text-tertiary">°C</span>
+              ))}
+            </div>
+          ) : (
+            <div className="glass-panel p-6 flex flex-col items-center gap-4">
+              <Thermometer className="w-10 h-10 text-text-tertiary" />
+              <div className="text-center space-y-2">
+                <h4 className="text-[14px] font-semibold text-text-secondary">Temperature Data Unavailable</h4>
+                <p className="text-[12px] text-text-tertiary leading-relaxed max-w-md">
+                  CPU temperature monitoring requires hardware monitoring tool support on this system.
+                </p>
+                <div className="flex flex-col items-center pt-2">
+                  <button
+                    onClick={startLhm}
+                    disabled={isStartingLhm}
+                    className="flex items-center gap-2 h-9 px-4 rounded-lg text-[12px] font-semibold
+                               bg-accent/90 text-black hover:bg-accent disabled:opacity-50 transition-all"
+                  >
+                    {isStartingLhm ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+                    {isStartingLhm ? "Starting Monitor..." : "Start Hardware Monitor"}
+                  </button>
+                  <p className="text-[10px] text-text-tertiary mt-2">Requires Administrator privileges</p>
                 </div>
-                {/* Temperature bar */}
-                <div className="w-full h-1.5 rounded-full bg-surface-hover overflow-hidden mt-2">
-                  <div
-                    className="h-full rounded-full transition-all duration-700 ease-out"
-                    style={{
-                      width: `${Math.min((temp.temperature_c / 100) * 100, 100)}%`,
-                      background: tempColor(temp.temperature_c),
-                      boxShadow: `0 0 6px ${tempColor(temp.temperature_c)}40`,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="glass-panel p-6 flex flex-col items-center gap-4">
-            <Thermometer className="w-10 h-10 text-text-tertiary" />
-            <div className="text-center space-y-2">
-              <h4 className="text-[14px] font-semibold text-text-secondary">Temperature Data Unavailable</h4>
-              <p className="text-[12px] text-text-tertiary leading-relaxed max-w-md">
-                CPU temperature monitoring requires either administrator privileges or a hardware monitoring tool.
-              </p>
-              <div className="flex flex-col gap-1.5 text-[11px] text-text-tertiary">
-                <span>• Try running this app as Administrator</span>
-                <span>• Or install <a href="https://github.com/LibreHardwareMonitor/LibreHardwareMonitor" target="_blank" rel="noopener" className="text-accent/60 hover:text-accent underline">LibreHardwareMonitor</a> and run it alongside this app</span>
               </div>
             </div>
-          </div>
-        )}
-      </section>
+          )}
+        </section>
+      )}
 
       {/* ── GPU ── */}
       <section>

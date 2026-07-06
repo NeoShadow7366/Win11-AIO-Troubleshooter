@@ -230,7 +230,16 @@ export default function HostsFileEditor() {
         return;
       }
       setImportPreview(result);
-      setSelectedImports(new Set(result.map((_, i) => i)));
+      // Cap auto-selection to avoid building a massive Set for large blocklists (100k+ entries)
+      const MAX_AUTO_SELECT = 5_000;
+      const autoSelectCount = Math.min(result.length, MAX_AUTO_SELECT);
+      setSelectedImports(new Set(Array.from({ length: autoSelectCount }, (_, i) => i)));
+      if (result.length > MAX_AUTO_SELECT) {
+        showToast(
+          `Large blocklist (${result.length.toLocaleString()} entries). First ${MAX_AUTO_SELECT.toLocaleString()} auto-selected — use Select All to include all.`,
+          "info"
+        );
+      }
     } catch (err) {
       showToast(`Failed to import: ${err}`, "error");
     } finally {

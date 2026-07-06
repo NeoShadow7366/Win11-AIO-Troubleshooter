@@ -671,9 +671,9 @@ pub async fn run_crash_investigation() -> Result<CrashInvestigation, String> {
                 // Simple string-based date comparison (both are yyyy-MM-dd HH:mm:ss format)
                 if driver.date <= shutdown.date && !driver.driver_name.is_empty() {
                     // Check if within ~7 days (rough comparison)
-                    let driver_prefix = &driver.date[..10];
-                    let shutdown_prefix = &shutdown.date[..10];
-                    if driver_prefix >= &shutdown_prefix[..8] {
+                    let driver_prefix = driver.date.get(..10).unwrap_or(driver.date.as_str());
+                    let shutdown_prefix = shutdown.date.get(..10).unwrap_or(shutdown.date.as_str());
+                    if driver_prefix >= shutdown_prefix.get(..8).unwrap_or(shutdown_prefix) {
                         let entry = format!("{} ({}) installed {}", driver.driver_name, driver.change_type, driver.date);
                         if !correlated_drivers.contains(&entry) {
                             correlated_drivers.push(entry);

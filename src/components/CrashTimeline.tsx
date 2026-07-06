@@ -280,11 +280,11 @@ export default function CrashTimeline() {
             onChange={e => setDays(Number(e.target.value))}
             className="glass-input h-8 px-2 text-xs"
           >
-            <option value={7}>Last 7 days</option>
-            <option value={14}>Last 14 days</option>
-            <option value={30}>Last 30 days</option>
-            <option value={60}>Last 60 days</option>
-            <option value={90}>Last 90 days</option>
+            <option value={7} className="bg-[#1a1a2e] text-gray-200">Last 7 days</option>
+            <option value={14} className="bg-[#1a1a2e] text-gray-200">Last 14 days</option>
+            <option value={30} className="bg-[#1a1a2e] text-gray-200">Last 30 days</option>
+            <option value={60} className="bg-[#1a1a2e] text-gray-200">Last 60 days</option>
+            <option value={90} className="bg-[#1a1a2e] text-gray-200">Last 90 days</option>
           </select>
           <button
             onClick={load}

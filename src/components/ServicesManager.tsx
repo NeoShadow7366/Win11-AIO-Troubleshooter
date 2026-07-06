@@ -82,9 +82,11 @@ export default function ServicesManager() {
 
   const handleWhatIsThis = async () => {
     if (!selectedSvc) return;
-    const parts = [selectedSvc.display_name || selectedSvc.name];
-    if (insightData?.description) parts.push(insightData.description.substring(0, 80));
-    const query = encodeURIComponent(`What is ${parts.join(" ")} Windows service`);
+    // Use service name (internal name) as it's more searchable on Microsoft docs & forums
+    const serviceName = selectedSvc.name;
+    const displayName = selectedSvc.display_name || selectedSvc.name;
+    // Build a search query that targets Windows service documentation
+    const query = encodeURIComponent(`"${serviceName}" Windows service site:learn.microsoft.com OR site:superuser.com OR site:stackoverflow.com OR "${displayName}" Windows service`);
     try {
       await open(`https://www.google.com/search?q=${query}`);
     } catch (err) {

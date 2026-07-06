@@ -842,6 +842,30 @@ export default function EnvironmentVars() {
 
   return (
     <div className="flex flex-col gap-4 h-full animate-fade-in">
+      {/* Explanation banner */}
+      <div className="glass-panel p-4 border-l-2 border-accent/40 bg-accent/[0.03] flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <Variable className="w-4 h-4 text-accent/70 shrink-0" />
+          <span className="text-[13px] font-semibold text-text-primary">Environment Variables</span>
+        </div>
+        <p className="text-[12px] text-text-secondary leading-relaxed">
+          Environment variables are named values stored by Windows that programs and scripts can read at runtime.
+          They control system behaviour, tell apps where to find tools, and let you pass configuration without editing code.
+        </p>
+        <div className="flex flex-wrap gap-x-6 gap-y-1 mt-0.5">
+          {[
+            { label: "PATH", desc: "Directories Windows searches for executable programs" },
+            { label: "TEMP / TMP", desc: "Where apps store temporary files" },
+            { label: "Custom vars", desc: "Used by dev tools, CI pipelines, and app configs" },
+          ].map(({ label, desc }) => (
+            <div key={label} className="flex items-baseline gap-1.5 text-[11px]">
+              <code className="font-mono text-accent/70 bg-surface px-1 py-0.5 rounded border border-border">{label}</code>
+              <span className="text-text-tertiary">{desc}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Top bar: stats + actions */}
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-2">

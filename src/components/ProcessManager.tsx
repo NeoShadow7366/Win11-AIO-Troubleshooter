@@ -38,7 +38,6 @@ import {
   Shield,
   Globe,
   Copy,
-  CheckCircle2,
 } from "lucide-react";
 import type { ProcessInfo, ProcessDetails, FavoriteItem, AffinityInfo, ProcessDll, ProcessConnection } from "../types";
 import { useToast } from "./ToastProvider";
@@ -48,12 +47,12 @@ type SortKey = "pid" | "name" | "cpu_usage" | "memory_mb" | "status" | "disk_io"
 type SortDir = "asc" | "desc";
 
 const ALL_COLUMNS: { key: SortKey; label: string; width: string; align?: string; required?: boolean }[] = [
-  { key: "pid",       label: "PID",         width: "w-[70px]",  required: true },
+  { key: "pid",       label: "PID",         width: "w-[72px]",  required: true },
   { key: "name",      label: "Name",        width: "flex-1",    required: true },
-  { key: "cpu_usage", label: "CPU %",       width: "w-[80px]",  align: "text-right" },
-  { key: "memory_mb", label: "Memory (MB)", width: "w-[100px]", align: "text-right" },
-  { key: "disk_io",   label: "Disk I/O",    width: "w-[100px]", align: "text-right" },
-  { key: "status",    label: "Status",      width: "w-[80px]" },
+  { key: "cpu_usage", label: "CPU %",       width: "w-[90px]",  align: "text-right" },
+  { key: "memory_mb", label: "Memory (MB)", width: "w-[115px]", align: "text-right" },
+  { key: "disk_io",   label: "Disk I/O",    width: "w-[110px]", align: "text-right" },
+  { key: "status",    label: "Status",      width: "w-[95px]",  align: "text-center" },
 ];
 
 const DEFAULT_VISIBLE_COLS = new Set<SortKey>(["pid", "name", "cpu_usage", "memory_mb", "disk_io", "status"]);
@@ -143,10 +142,6 @@ export default function ProcessManager() {
     return new Set(DEFAULT_VISIBLE_COLS);
   });
   const [colDropdownOpen, setColDropdownOpen] = useState(false);
-
-  // CSV export notification state
-  const [csvNotification, setCsvNotification] = useState<{filename: string} | null>(null);
-  const csvNotifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const toggleColumn = (key: SortKey) => {
     const col = ALL_COLUMNS.find((c) => c.key === key);
@@ -433,19 +428,17 @@ export default function ProcessManager() {
       ].join(",")),
     ];
 
+    const filename = `processes-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.csv`;
     const blob = new Blob([csvLines.join("\n")], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `processes-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.csv`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    // Show persistent notification with Open button (15 sec)
-    if (csvNotifTimerRef.current) clearTimeout(csvNotifTimerRef.current);
-    setCsvNotification({ filename: a.download });
-    csvNotifTimerRef.current = setTimeout(() => setCsvNotification(null), 15000);
+    showToast(`Exported ${rows.length} processes to ${filename}`, "success");
   };
 
   // Reset affinity state when process selection changes
@@ -656,24 +649,6 @@ export default function ProcessManager() {
           Group
         </button>
 
-        {/* Auto Refresh Toggle */}
-        <button
-          id="process-auto-refresh"
-          onClick={() => setAutoRefresh(!autoRefresh)}
-          className={`flex items-center gap-1.5 h-9 px-3 rounded-lg text-[12px] font-medium
-                     transition-all duration-200 border
-                     ${autoRefresh
-                       ? "border-accent/30 bg-accent/10 text-accent"
-                       : "border-border bg-surface text-text-secondary hover:text-text-primary"
-                     }`}
-          title={autoRefresh ? "Auto-refresh ON" : "Auto-refresh OFF"}
-        >
-          {autoRefresh
-            ? <ToggleRight className="w-4 h-4" />
-            : <ToggleLeft className="w-4 h-4" />}
-          Auto
-        </button>
-
         {/* CSV Export */}
         <button
           id="process-csv-export"
@@ -727,6 +702,23 @@ export default function ProcessManager() {
             </div>
           )}
         </div>
+
+        {/* Auto Refresh Toggle — placed next to manual Refresh */}
+        <button
+          id="process-auto-refresh"
+          onClick={() => setAutoRefresh(!autoRefresh)}
+          className={`flex items-center justify-center w-9 h-9 rounded-lg text-[12px] font-medium
+                     transition-all duration-200 border
+                     ${autoRefresh
+                       ? "border-accent/30 bg-accent/10 text-accent"
+                       : "border-border bg-surface text-text-secondary hover:text-text-primary"
+                     }`}
+          title={autoRefresh ? "Auto-refresh ON (click to disable)" : "Auto-refresh OFF (click to enable)"}
+        >
+          {autoRefresh
+            ? <ToggleRight className="w-4 h-4" />
+            : <ToggleLeft className="w-4 h-4" />}
+        </button>
 
         {/* Refresh */}
         <button
@@ -1490,43 +1482,8 @@ export default function ProcessManager() {
         )}
       </div>
 
-      {/* CSV Export Notification */}
-      {csvNotification && (
-        <div className="fixed bottom-4 right-4 z-[90] flex items-center gap-3 px-4 py-3 rounded-xl
-                        backdrop-blur-xl border shadow-lg shadow-black/20
-                        bg-success/10 border-success/25 animate-slide-up"
-             style={{ maxWidth: "420px" }}>
-          <span className="text-success shrink-0 mt-0.5">
-            <CheckCircle2 className="w-4 h-4" />
-          </span>
-          <p className="text-[13px] leading-relaxed flex-1 text-success/90">
-            Exported to {csvNotification.filename}
-          </p>
-          <button
-            onClick={async () => {
-              try {
-                await invoke("open_downloads_folder");
-              } catch {
-                showToast("Check your Downloads folder", "info");
-              }
-            }}
-            className="shrink-0 flex items-center gap-1.5 h-7 px-3 rounded-lg text-[12px] font-semibold
-                       bg-success/20 text-success hover:bg-success/30 border border-success/25
-                       transition-all duration-200"
-          >
-            <FolderOpen className="w-3.5 h-3.5" />
-            Open
-          </button>
-          <button
-            onClick={() => { setCsvNotification(null); if (csvNotifTimerRef.current) clearTimeout(csvNotifTimerRef.current); }}
-            className="shrink-0 flex items-center justify-center w-5 h-5 rounded
-                       text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
-                       transition-all duration-150 mt-0.5"
-          >
-            <X className="w-3 h-3" />
-          </button>
-        </div>
-      )}
+
+
 
       {/* Kill Confirmation Modal */}
       {killTarget && (

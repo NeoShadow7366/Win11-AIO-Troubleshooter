@@ -261,8 +261,8 @@ if ($f -and $f.LastWriteTime -gt (Get-Date).AddMinutes(-10)) {{
 pub async fn check_alerts(rules: Vec<AlertRule>) -> Result<AlertCheckResult, String> {
     let mut sys = System::new();
     sys.refresh_cpu_usage();
-    // Brief sleep for accurate CPU reading
-    std::thread::sleep(Duration::from_millis(300));
+    // H5: Use async sleep to avoid blocking the tokio runtime
+    tokio::time::sleep(Duration::from_millis(300)).await;
     sys.refresh_cpu_usage();
     sys.refresh_memory();
 

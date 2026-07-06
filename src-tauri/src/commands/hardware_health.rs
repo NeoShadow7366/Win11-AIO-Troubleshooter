@@ -432,3 +432,31 @@ if ($gpu) {
 
     None
 }
+
+#[tauri::command]
+pub async fn start_lhm(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let resource_path = app.path().resolve("resources/LibreHardwareMonitor/LibreHardwareMonitor.exe", tauri::path::BaseDirectory::Resource)
+        .map_err(|e| format!("Failed to resolve resource path: {}", e))?;
+    
+    if !resource_path.exists() {
+        return Err("LibreHardwareMonitor.exe not found in resources.".into());
+    }
+
+    let exe_path = resource_path.to_string_lossy().to_string();
+
+    // Use PowerShell's Start-Process so that ShellExecute is used, triggering a UAC prompt if needed
+    crate::utils::powershell::run_powershell(
+        &format!("Start-Process -FilePath '{}' -WindowStyle Minimized -PassThru", exe_path)
+    ).map_err(|e| format!("Failed to start LHM: {}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn stop_lhm() -> Result<(), String> {
+    crate::utils::powershell::run_powershell(
+        "Stop-Process -Name LibreHardwareMonitor -Force -ErrorAction SilentlyContinue"
+    ).map_err(|e| format!("Failed to stop LHM: {}", e))?;
+    Ok(())
+}

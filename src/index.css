@@ -183,6 +183,30 @@ body {
   color: rgba(255, 255, 255, 0.3);
 }
 
+/* ─── Select Dropdown Options ─── */
+select.glass-input,
+select {
+  cursor: pointer;
+}
+
+select.glass-input option,
+select option {
+  background: #1a1a2e;
+  color: #e0e0e0;
+  padding: 6px 8px;
+}
+
+select.glass-input option:hover,
+select option:hover {
+  background: #2a2a4a;
+}
+
+select.glass-input option:checked,
+select option:checked {
+  background: rgba(96, 205, 255, 0.2);
+  color: #ffffff;
+}
+
 .shimmer {
   background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.08) 50%, rgba(255,255,255,0.03) 75%);
   background-size: 200% 100%;
@@ -317,6 +341,18 @@ table td, table th,
 
 [data-theme="light"] .glass-input::placeholder {
   color: rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="light"] select.glass-input option,
+[data-theme="light"] select option {
+  background: #ffffff;
+  color: #1a1a2e;
+}
+
+[data-theme="light"] select.glass-input option:checked,
+[data-theme="light"] select option:checked {
+  background: rgba(2, 132, 199, 0.15);
+  color: #0c4a6e;
 }
 
 [data-theme="light"] ::-webkit-scrollbar-thumb {

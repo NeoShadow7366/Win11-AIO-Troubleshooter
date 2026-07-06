@@ -175,9 +175,11 @@ pub async fn restart_adapter(interface_index: u32) -> Result<String, String> {
 #[tauri::command]
 pub async fn renew_adapter_dhcp(adapter_name: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
+        // H3: Escape double-quotes in adapter_name to prevent injection
+        let safe_name = adapter_name.replace('"', "\\\"");
         let script = format!(
             r#"ipconfig /release "{0}" | Out-Null; ipconfig /renew "{0}" | Out-Null; 'OK'"#,
-            adapter_name
+            safe_name
         );
         run_powershell(&script).map_err(|e| format!("Failed to renew DHCP: {}", e))
     })
@@ -252,11 +254,15 @@ pub async fn get_adapter_statistics(interface_index: u32) -> Result<AdapterStati
 pub async fn get_active_connections() -> Result<Vec<NetworkConnection>, String> {
     tokio::task::spawn_blocking(|| {
         let connections: Vec<NetworkConnection> = run_powershell_json(
-            r#"@(Get-NetTCPConnection -ErrorAction SilentlyContinue |
+            r#"
+            $procMap = @{}
+            Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $procMap[[int]$_.Id] = $_.ProcessName }
+            @(Get-NetTCPConnection -ErrorAction SilentlyContinue |
                 Where-Object { $_.State -ne 'Bound' } |
                 Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess,
-                    @{N='ProcessName';E={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}} |
-                Sort-Object State, ProcessName) | ConvertTo-Json -Depth 3"#,
+                    @{N='ProcessName';E={ $procMap[[int]$_.OwningProcess] }} |
+                Sort-Object State, ProcessName) | ConvertTo-Json -Depth 3
+            "#,
         )
         .unwrap_or_default();
 
@@ -380,10 +386,9 @@ pub async fn traceroute_host(
 /// DNS lookup for a domain.
 #[tauri::command]
 pub async fn dns_lookup(domain: String) -> Result<DnsLookupResult, String> {
-    // Validate domain
-    if domain.contains('&') || domain.contains('|') || domain.contains(';') || domain.contains('`')
-    {
-        return Err("Invalid domain".to_string());
+    // H2: Allowlist validation — only alphanumeric, dots, hyphens, and underscores
+    if !domain.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_') {
+        return Err("Invalid domain name: only alphanumeric, dots, hyphens, and underscores are allowed.".to_string());
     }
 
     let query = domain.clone();

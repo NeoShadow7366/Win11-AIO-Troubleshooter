@@ -192,6 +192,18 @@ struct RawEnvVar {
 
 // ─── Helpers ───
 
+/// Validate a snapshot ID to prevent path traversal.
+/// Only alphanumeric characters and underscores are allowed.
+fn validate_snapshot_id(id: &str) -> Result<(), String> {
+    if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(format!(
+            "Invalid snapshot ID '{}': only alphanumeric and underscores allowed.",
+            id
+        ));
+    }
+    Ok(())
+}
+
 fn get_snapshot_dir() -> PathBuf {
     let appdata = std::env::var("APPDATA").unwrap_or_else(|_| r"C:\Users\Public".to_string());
     let dir = PathBuf::from(appdata)
@@ -463,6 +475,7 @@ pub async fn list_snapshots() -> Result<Vec<SnapshotSummary>, String> {
 #[tauri::command]
 pub async fn delete_snapshot(snapshot_id: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
+        validate_snapshot_id(&snapshot_id)?;
         let dir = get_snapshot_dir();
         let path = dir.join(format!("{}.json", snapshot_id));
         if path.exists() {
@@ -479,6 +492,8 @@ pub async fn delete_snapshot(snapshot_id: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn compare_snapshots(before_id: String, after_id: String) -> Result<SnapshotDiff, String> {
     tokio::task::spawn_blocking(move || {
+        validate_snapshot_id(&before_id)?;
+        validate_snapshot_id(&after_id)?;
         let dir = get_snapshot_dir();
 
         let before_path = dir.join(format!("{}.json", before_id));

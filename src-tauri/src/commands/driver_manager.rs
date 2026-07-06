@@ -104,6 +104,14 @@ pub async fn get_drivers() -> Result<Vec<DriverInfo>, String> {
                     }
                 } catch {}
 
+                # Bulk query Win32_PnPEntity to get ConfigManagerErrorCode for all devices at once
+                $entityMap = @{}
+                try {
+                    Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
+                        Where-Object { $_.ConfigManagerErrorCode -ne $null } |
+                        ForEach-Object { $entityMap[$_.PNPDeviceID] = $_.ConfigManagerErrorCode }
+                } catch {}
+
                 # Get device status from Get-PnpDevice (single call)
                 $devices = Get-PnpDevice -ErrorAction Stop | ForEach-Object {
                     $drv = $signed[$_.InstanceId]
@@ -117,15 +125,9 @@ pub async fn get_drivers() -> Result<Vec<DriverInfo>, String> {
                     $ver = if ($drv.DriverVersion) { $drv.DriverVersion } else { "" }
                     if (-not $ver -and $verMap[$_.InstanceId]) { $ver = $verMap[$_.InstanceId] }
 
-                    # Problem code from ConfigManagerErrorCode
-                    $probCode = $null
-                    try {
-                        $entity = Get-CimInstance Win32_PnPEntity -Filter "DeviceID='$($_.InstanceId -replace '\\','\\\\')'" -ErrorAction SilentlyContinue |
-                                  Select-Object -First 1
-                        if ($entity -and $entity.ConfigManagerErrorCode -ne 0) {
-                            $probCode = $entity.ConfigManagerErrorCode
-                        }
-                    } catch {}
+                    # Problem code from pre-built lookup
+                    $errCode = $entityMap[$_.InstanceId]
+                    $probCode = if ($errCode -ne $null -and $errCode -ne 0) { $errCode } else { $null }
 
                     [PSCustomObject]@{
                         Name         = $_.FriendlyName

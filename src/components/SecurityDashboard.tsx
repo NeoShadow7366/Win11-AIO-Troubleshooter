@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Shield,
@@ -221,7 +221,7 @@ export default function SecurityDashboard() {
   }, [showToast]);
 
   // Load on mount
-  useState(() => { fetchData(); });
+  useEffect(() => { fetchData(); }, [fetchData]);
 
   if (!data && !loading) {
     return (
@@ -240,21 +240,23 @@ export default function SecurityDashboard() {
   if (!data) return null;
 
   // Compute card statuses
-  const defenderStatus: "secure" | "warning" | "critical" =
-    !data.defender ? "unknown" as any :
+  type CardStatus = "secure" | "warning" | "critical" | "unknown";
+
+  const defenderStatus: CardStatus =
+    !data.defender ? "unknown" :
     !data.defender.enabled || !data.defender.real_time_protection ? "critical" :
     data.defender.signature_age_days > 7 || data.defender.threats_found > 0 ? "warning" : "secure";
 
-  const fwStatus: "secure" | "warning" | "critical" =
+  const fwStatus: CardStatus =
     data.firewall_profiles.some(p => !p.enabled) ? "warning" :
-    data.firewall_profiles.length === 0 ? "unknown" as any : "secure";
+    data.firewall_profiles.length === 0 ? "unknown" : "secure";
 
-  const blStatus: "secure" | "warning" | "critical" =
-    data.bitlocker_volumes.length === 0 ? "unknown" as any :
+  const blStatus: CardStatus =
+    data.bitlocker_volumes.length === 0 ? "unknown" :
     data.bitlocker_volumes.every(v => v.protection_status === "On") ? "secure" : "warning";
 
-  const uacStatus: "secure" | "warning" | "critical" =
-    !data.uac ? "unknown" as any :
+  const uacStatus: CardStatus =
+    !data.uac ? "unknown" :
     data.uac.level === 0 ? "critical" : "secure";
 
   const portStatus: "secure" | "warning" | "critical" =

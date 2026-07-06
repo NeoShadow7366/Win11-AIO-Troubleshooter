@@ -1,6 +1,7 @@
 use serde::Serialize;
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+
+use crate::utils::powershell::run_powershell;
 
 // ─── Structs ───────────────────────────────────────────────────────────────────
 
@@ -104,23 +105,6 @@ pub struct StorageBreakdownCategory {
     pub size_bytes: u64,
     pub file_count: u64,
     pub description: String,
-}
-
-// ─── Helpers ───────────────────────────────────────────────────────────────────
-
-/// Run a PowerShell command and return the raw stdout string.
-fn run_ps(script: &str) -> Result<String, String> {
-    let output = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .output()
-        .map_err(|e| format!("Failed to run PowerShell: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("PowerShell error: {}", stderr));
-    }
-
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 /// Ensure a JSON value is always an array (handles PowerShell single-object output).
@@ -255,7 +239,7 @@ $disks = Get-PhysicalDisk | ForEach-Object {
 $disks | ConvertTo-Json -Depth 4
 "#;
 
-    let stdout = tokio::task::spawn_blocking(move || run_ps(ps_script))
+    let stdout = tokio::task::spawn_blocking(move || run_powershell(ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
 
@@ -320,7 +304,7 @@ $disks | ConvertTo-Json -Depth 4
 /// Rescan/refresh host storage cache to detect newly attached disks.
 #[tauri::command]
 pub async fn rescan_disks() -> Result<String, String> {
-    tokio::task::spawn_blocking(|| run_ps("Update-HostStorageCache; 'OK'"))
+    tokio::task::spawn_blocking(|| run_powershell("Update-HostStorageCache; 'OK'"))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
 }
@@ -387,7 +371,7 @@ $targets | ConvertTo-Json -Depth 2
         drive = letter
     );
 
-    let stdout = tokio::task::spawn_blocking(move || run_ps(&ps_script))
+    let stdout = tokio::task::spawn_blocking(move || run_powershell(&ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
 
@@ -461,15 +445,14 @@ pub async fn run_cleanup(drive: String, targets: Vec<String>) -> Result<String, 
 
     let ps_script = script_parts.join("\n");
 
-    tokio::task::spawn_blocking(move || run_ps(&ps_script))
+    tokio::task::spawn_blocking(move || run_powershell(&ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
 }
 
 /// Get optimization status for fixed drives.
 #[tauri::command]
-pub async fn get_optimize_status(drive: String) -> Result<Vec<OptimizeStatus>, String> {
-    let _letter = drive.chars().next().unwrap_or('C');
+pub async fn get_optimize_status(_drive: String) -> Result<Vec<OptimizeStatus>, String> {
 
     let ps_script = r#"
 Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' } | ForEach-Object {
@@ -492,7 +475,7 @@ Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' } | For
 } | ConvertTo-Json -Depth 2
 "#;
 
-    let stdout = tokio::task::spawn_blocking(move || run_ps(ps_script))
+    let stdout = tokio::task::spawn_blocking(move || run_powershell(ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
 
@@ -529,7 +512,7 @@ pub async fn run_optimize(drive: String) -> Result<String, String> {
         letter
     );
 
-    tokio::task::spawn_blocking(move || run_ps(&ps_script))
+    tokio::task::spawn_blocking(move || run_powershell(&ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
 }
@@ -548,7 +531,7 @@ $result = if ({fix}) {{ Repair-Volume -DriveLetter '{letter}' -SpotFix }} else {
         letter = letter
     );
 
-    let stdout = tokio::task::spawn_blocking(move || run_ps(&ps_script))
+    let stdout = tokio::task::spawn_blocking(move || run_powershell(&ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
 
@@ -565,12 +548,24 @@ $result = if ({fix}) {{ Repair-Volume -DriveLetter '{letter}' -SpotFix }} else {
 /// Mount an ISO or VHD/VHDX disk image and return the assigned drive letter.
 #[tauri::command]
 pub async fn mount_disk_image(path: String) -> Result<String, String> {
+    // Validate path: must be a local absolute path with a safe extension
+    let p = Path::new(&path);
+    let ext = p.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "iso" | "vhd" | "vhdx") {
+        return Err(format!("Invalid image extension '{}'. Only .iso, .vhd, .vhdx are allowed.", ext));
+    }
+    if !p.is_absolute() || path.starts_with(r"\\") {
+        return Err("Image path must be an absolute local path (no UNC paths).".to_string());
+    }
     let ps_script = format!(
         "Mount-DiskImage -ImagePath '{}' -PassThru | Get-Volume | Select-Object -ExpandProperty DriveLetter",
         path.replace('\'', "''")
     );
 
-    tokio::task::spawn_blocking(move || run_ps(&ps_script))
+    tokio::task::spawn_blocking(move || run_powershell(&ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
 }
@@ -578,12 +573,23 @@ pub async fn mount_disk_image(path: String) -> Result<String, String> {
 /// Dismount an ISO or VHD/VHDX disk image.
 #[tauri::command]
 pub async fn dismount_disk_image(path: String) -> Result<String, String> {
+    let p = Path::new(&path);
+    let ext = p.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "iso" | "vhd" | "vhdx") {
+        return Err(format!("Invalid image extension '{}'. Only .iso, .vhd, .vhdx are allowed.", ext));
+    }
+    if !p.is_absolute() || path.starts_with(r"\\") {
+        return Err("Image path must be an absolute local path (no UNC paths).".to_string());
+    }
     let ps_script = format!(
         "Dismount-DiskImage -ImagePath '{}'; 'OK'",
         path.replace('\'', "''")
     );
 
-    tokio::task::spawn_blocking(move || run_ps(&ps_script))
+    tokio::task::spawn_blocking(move || run_powershell(&ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
 }
@@ -596,13 +602,17 @@ pub async fn change_drive_letter(
     new_letter: String,
 ) -> Result<String, String> {
     let letter = new_letter.chars().next().unwrap_or('Z');
+    if !letter.is_ascii_alphabetic() {
+        return Err(format!("'{}' is not a valid drive letter (A-Z).", letter));
+    }
+    let letter = letter.to_ascii_uppercase();
 
     let ps_script = format!(
         "Set-Partition -DiskNumber {} -PartitionNumber {} -NewDriveLetter '{}'; 'OK'",
         disk_number, partition_number, letter
     );
 
-    tokio::task::spawn_blocking(move || run_ps(&ps_script))
+    tokio::task::spawn_blocking(move || run_powershell(&ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
 }
@@ -615,13 +625,26 @@ pub async fn format_volume(
     label: String,
     quick: bool,
 ) -> Result<String, String> {
+    // Strict allowlist — prevents injection via file_system parameter
+    const ALLOWED_FS: &[&str] = &["NTFS", "FAT32", "exFAT", "ReFS"];
+    if !ALLOWED_FS.contains(&file_system.as_str()) {
+        return Err(format!(
+            "Unsupported file system '{}'. Allowed: NTFS, FAT32, exFAT, ReFS.",
+            file_system
+        ));
+    }
+
     let letter = drive_letter.chars().next().unwrap_or('C');
+    if !letter.is_ascii_alphabetic() {
+        return Err(format!("'{}' is not a valid drive letter.", letter));
+    }
+    let letter = letter.to_ascii_uppercase();
     let full_flag = if quick { "" } else { " -Full" };
 
     let ps_script = format!(
         "Format-Volume -DriveLetter '{}' -FileSystem {} -NewFileSystemLabel '{}' -Confirm:$false{}; 'Formatted {}: as {} ({})'",
         letter,
-        file_system,
+        file_system, // safe: validated against allowlist above
         label.replace('\'', "''"),
         full_flag,
         letter,
@@ -629,15 +652,14 @@ pub async fn format_volume(
         if quick { "quick" } else { "full" }
     );
 
-    tokio::task::spawn_blocking(move || run_ps(&ps_script))
+    tokio::task::spawn_blocking(move || run_powershell(&ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
 }
 
 /// Get BitLocker encryption status for all volumes.
 #[tauri::command]
-pub async fn get_bitlocker_status(drive: String) -> Result<Vec<BitLockerStatus>, String> {
-    let _letter = drive.chars().next().unwrap_or('C');
+pub async fn get_bitlocker_status(_drive: String) -> Result<Vec<BitLockerStatus>, String> {
 
     let ps_script = r#"
 try {
@@ -657,7 +679,7 @@ try {
 }
 "#;
 
-    let stdout = tokio::task::spawn_blocking(move || run_ps(ps_script))
+    let stdout = tokio::task::spawn_blocking(move || run_powershell(ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
 
@@ -728,7 +750,7 @@ try {
 } | ConvertTo-Json
 "#;
 
-    let stdout = tokio::task::spawn_blocking(move || run_ps(ps_script))
+    let stdout = tokio::task::spawn_blocking(move || run_powershell(ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
 
@@ -758,7 +780,7 @@ Set-ItemProperty -Path $base -Name '01' -Value {} -Type DWord
         val
     );
 
-    tokio::task::spawn_blocking(move || run_ps(&ps_script))
+    tokio::task::spawn_blocking(move || run_powershell(&ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
 }
@@ -800,7 +822,7 @@ try {{
         letter = letter
     );
 
-    let stdout = tokio::task::spawn_blocking(move || run_ps(&ps_script))
+    let stdout = tokio::task::spawn_blocking(move || run_powershell(&ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
 
@@ -854,7 +876,7 @@ try {{
         letter = letter
     );
 
-    let stdout = tokio::task::spawn_blocking(move || run_ps(&ps_script))
+    let stdout = tokio::task::spawn_blocking(move || run_powershell(&ps_script))
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
 

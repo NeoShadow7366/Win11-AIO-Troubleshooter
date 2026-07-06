@@ -330,14 +330,19 @@ export default function PerformanceMonitor() {
   const [windowIdx, setWindowIdx] = useState(1); // default 5m
   const tw = TIME_WINDOWS[windowIdx];
 
-  // History arrays
-  const [cpuHistory, setCpuHistory] = useState<number[]>([]);
-  const [ramHistory, setRamHistory] = useState<number[]>([]);
-  const [gpuHistory, setGpuHistory] = useState<number[]>([]);
-  const [netDownHistory, setNetDownHistory] = useState<number[]>([]);
-  const [netUpHistory, setNetUpHistory] = useState<number[]>([]);
-  const [diskReadHistory, setDiskReadHistory] = useState<number[]>([]);
-  const [diskWriteHistory, setDiskWriteHistory] = useState<number[]>([]);
+  // History arrays — consolidated into one object to avoid 7 separate re-renders
+  interface HistoryState {
+    cpu: number[];
+    ram: number[];
+    gpu: number[];
+    netDown: number[];
+    netUp: number[];
+    diskRead: number[];
+    diskWrite: number[];
+  }
+  const [history, setHistory] = useState<HistoryState>({
+    cpu: [], ram: [], gpu: [], netDown: [], netUp: [], diskRead: [], diskWrite: [],
+  });
   const [perCoreUsage, setPerCoreUsage] = useState<number[]>([]);
   const [showPerCore, setShowPerCore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -358,15 +363,7 @@ export default function PerformanceMonitor() {
       const s = await invoke<SystemStats>("get_system_stats");
       const mp = maxPointsRef.current;
 
-      setCpuHistory((prev) => [...prev.slice(-(mp - 1)), s.cpu_usage]);
-
       const ramPct = s.ram_total > 0 ? (s.ram_used / s.ram_total) * 100 : 0;
-      setRamHistory((prev) => [...prev.slice(-(mp - 1)), ramPct]);
-
-      // GPU
-      if (s.gpu_usage != null) {
-        setGpuHistory((prev) => [...prev.slice(-(mp - 1)), s.gpu_usage!]);
-      }
 
       // Network speed delta
       const now = Date.now();
@@ -376,25 +373,27 @@ export default function PerformanceMonitor() {
         if (dtSec > 0) {
           downSpeed = Math.max(0, (s.net_rx_bytes - prevNetRef.current.rx) / dtSec / 1024);
           upSpeed = Math.max(0, (s.net_tx_bytes - prevNetRef.current.tx) / dtSec / 1024);
-          setNetDownHistory((prev) => [...prev.slice(-(mp - 1)), downSpeed]);
-          setNetUpHistory((prev) => [...prev.slice(-(mp - 1)), upSpeed]);
         }
       }
       prevNetRef.current = { rx: s.net_rx_bytes, tx: s.net_tx_bytes, time: now };
       latestNetRef.current = { down: downSpeed, up: upSpeed };
 
-      // Disk I/O
-      setDiskReadHistory((prev) => [...prev.slice(-(mp - 1)), s.disk_read_bytes || 0]);
-      setDiskWriteHistory((prev) => [...prev.slice(-(mp - 1)), s.disk_write_bytes || 0]);
+      // Single batched history update
+      setHistory(prev => {
+        const slice = (arr: number[], val: number) => [...arr.slice(-(mp - 1)), val];
+        return {
+          cpu: slice(prev.cpu, s.cpu_usage),
+          ram: slice(prev.ram, ramPct),
+          gpu: s.gpu_usage != null ? slice(prev.gpu, s.gpu_usage) : prev.gpu,
+          netDown: prevNetRef.current ? slice(prev.netDown, downSpeed) : prev.netDown,
+          netUp: prevNetRef.current ? slice(prev.netUp, upSpeed) : prev.netUp,
+          diskRead: slice(prev.diskRead, s.disk_read_bytes || 0),
+          diskWrite: slice(prev.diskWrite, s.disk_write_bytes || 0),
+        };
+      });
 
       // Per-core
       if (s.per_core_usage) setPerCoreUsage(s.per_core_usage);
-
-      // CSV logging
-      if (csvDataRef.current.length > 0 || logging) {
-        // Check logging flag via a stable way
-      }
-      // We log via effect below
 
       setLoading(false);
     } catch {
@@ -417,12 +416,12 @@ export default function PerformanceMonitor() {
 
   // Keep latestStatsRef in sync
   useEffect(() => {
-    if (cpuHistory.length > 0) latestStatsRef.current.cpu = cpuHistory[cpuHistory.length - 1];
-    if (ramHistory.length > 0) latestStatsRef.current.ramPct = ramHistory[ramHistory.length - 1];
-    latestStatsRef.current.gpu = gpuHistory.length > 0 ? gpuHistory[gpuHistory.length - 1] : null;
-    if (diskReadHistory.length > 0) latestStatsRef.current.diskRead = diskReadHistory[diskReadHistory.length - 1];
-    if (diskWriteHistory.length > 0) latestStatsRef.current.diskWrite = diskWriteHistory[diskWriteHistory.length - 1];
-  }, [cpuHistory, ramHistory, gpuHistory, diskReadHistory, diskWriteHistory]);
+    if (history.cpu.length > 0) latestStatsRef.current.cpu = history.cpu[history.cpu.length - 1];
+    if (history.ram.length > 0) latestStatsRef.current.ramPct = history.ram[history.ram.length - 1];
+    latestStatsRef.current.gpu = history.gpu.length > 0 ? history.gpu[history.gpu.length - 1] : null;
+    if (history.diskRead.length > 0) latestStatsRef.current.diskRead = history.diskRead[history.diskRead.length - 1];
+    if (history.diskWrite.length > 0) latestStatsRef.current.diskWrite = history.diskWrite[history.diskWrite.length - 1];
+  }, [history]);
 
   // Use a logging interval that appends rows
   useEffect(() => {
@@ -472,15 +471,14 @@ export default function PerformanceMonitor() {
         `${r.timestamp},${r.cpu.toFixed(1)},${r.ram_pct.toFixed(1)},${r.gpu != null ? r.gpu.toFixed(1) : "N/A"},${r.net_down_kbps.toFixed(1)},${r.net_up_kbps.toFixed(1)},${r.disk_read.toFixed(0)},${r.disk_write.toFixed(0)}`
       ).join("\n");
 
+      const now = new Date();
       const blob = new Blob([csv], { type: "text/csv" });
       const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      const now = new Date();
-      a.download = `perf_${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.csv`;
-      document.body.appendChild(a);
+      const a = Object.assign(document.createElement("a"), {
+        href: url,
+        download: `perf_${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.csv`,
+      });
       a.click();
-      document.body.removeChild(a);
       URL.revokeObjectURL(url);
       showToast(`Saved ${rows.length} data points to CSV`, "success");
       csvDataRef.current = [];
@@ -493,7 +491,7 @@ export default function PerformanceMonitor() {
   }, [logging, showToast]);
 
   // Has GPU
-  const hasGpu = gpuHistory.length > 2;
+  const hasGpu = history.gpu.length > 2;
 
   return (
     <div className="flex flex-col gap-5 animate-fade-in">
@@ -557,7 +555,7 @@ export default function PerformanceMonitor() {
         <>
           {/* CPU - Full width, large */}
           <PerformanceChart
-            data={cpuHistory}
+            data={history.cpu}
             color="#60CDFF"
             label="CPU Usage"
             unit="%"
@@ -570,7 +568,7 @@ export default function PerformanceMonitor() {
           {/* Memory + GPU row */}
           <div className={`grid gap-4 ${hasGpu ? "grid-cols-2" : "grid-cols-1"}`}>
             <PerformanceChart
-              data={ramHistory}
+              data={history.ram}
               color="#2ed573"
               label="Memory Usage"
               unit="%"
@@ -580,7 +578,7 @@ export default function PerformanceMonitor() {
               icon={<Monitor className="w-4 h-4" />}
             />
             <PerformanceChart
-              data={hasGpu ? gpuHistory : []}
+              data={hasGpu ? history.gpu : []}
               color="#a855f7"
               label={hasGpu ? "GPU Usage" : "GPU Usage (N/A)"}
               unit="%"
@@ -594,21 +592,21 @@ export default function PerformanceMonitor() {
           {/* Network row */}
           <div className="grid grid-cols-2 gap-4">
             <PerformanceChart
-              data={netDownHistory}
+              data={history.netDown}
               color="#2ed573"
               label="↓ Download"
               formatValue={formatNetSpeed}
-              maxValue={Math.max(netDownHistory.reduce((a, b) => Math.max(a, b), 0), 100)}
+              maxValue={Math.max(history.netDown.reduce((a, b) => Math.max(a, b), 0), 100)}
               height={140}
               totalSeconds={tw.seconds}
               icon={<Download className="w-4 h-4" />}
             />
             <PerformanceChart
-              data={netUpHistory}
+              data={history.netUp}
               color="#ffa502"
               label="↑ Upload"
               formatValue={formatNetSpeed}
-              maxValue={Math.max(netUpHistory.reduce((a, b) => Math.max(a, b), 0), 100)}
+              maxValue={Math.max(history.netUp.reduce((a, b) => Math.max(a, b), 0), 100)}
               height={140}
               totalSeconds={tw.seconds}
               icon={<Upload className="w-4 h-4" />}
@@ -618,21 +616,21 @@ export default function PerformanceMonitor() {
           {/* Disk I/O row */}
           <div className="grid grid-cols-2 gap-4">
             <PerformanceChart
-              data={diskReadHistory}
+              data={history.diskRead}
               color="#38bdf8"
               label="Disk Read"
               formatValue={formatDiskSpeed}
-              maxValue={Math.max(diskReadHistory.reduce((a, b) => Math.max(a, b), 0), 1024)}
+              maxValue={Math.max(history.diskRead.reduce((a, b) => Math.max(a, b), 0), 1024)}
               height={140}
               totalSeconds={tw.seconds}
               icon={<HardDrive className="w-4 h-4" />}
             />
             <PerformanceChart
-              data={diskWriteHistory}
+              data={history.diskWrite}
               color="#fb923c"
               label="Disk Write"
               formatValue={formatDiskSpeed}
-              maxValue={Math.max(diskWriteHistory.reduce((a, b) => Math.max(a, b), 0), 1024)}
+              maxValue={Math.max(history.diskWrite.reduce((a, b) => Math.max(a, b), 0), 1024)}
               height={140}
               totalSeconds={tw.seconds}
               icon={<HardDrive className="w-4 h-4" />}

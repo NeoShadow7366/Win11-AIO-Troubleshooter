@@ -151,7 +151,7 @@ function RuleCard({ rule, onChange }: { rule: AlertRule; onChange: (r: AlertRule
             onClick={() => onChange({ ...rule, enabled: !rule.enabled })}
             className={`relative w-9 h-5 rounded-full transition-all duration-300 ${rule.enabled ? "bg-accent" : "bg-surface border border-border"}`}
           >
-            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-all duration-300 ${rule.enabled ? "left-4.5" : "left-0.5"}`} />
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-all duration-300 ${rule.enabled ? "left-[18px]" : "left-0.5"}`} />
           </button>
         </div>
       </div>
@@ -288,11 +288,11 @@ export default function SmartAlerts() {
     }
   }, [rules, pollingInterval, showToast]);
 
-  // Auto-run on mount and on interval
+  // Auto-run on mount when rules finish loading
   useEffect(() => {
     if (loadingRules || rules.length === 0) return;
     runCheck(true);
-  }, [loadingRules]); // eslint-disable-line
+  }, [loadingRules, runCheck]);
 
   // Countdown timer
   useEffect(() => {

@@ -184,6 +184,8 @@ pub fn run() {
             commands::app_history::get_app_history,
             // ─── V2 Features ───
             commands::hardware_health::get_hardware_health,
+            commands::hardware_health::start_lhm,
+            commands::hardware_health::stop_lhm,
             commands::health_score::get_health_score,
             commands::startup_manager::get_startup_items,
             commands::startup_manager::toggle_startup_item,

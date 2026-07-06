@@ -107,7 +107,7 @@ foreach ($line in $lines) {
 #[tauri::command]
 pub async fn save_hosts_file(entries: Vec<HostsEntry>) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        // Build the lines in Rust, pass as a single string to PowerShell
+        // Build the file content entirely in Rust — no PowerShell involved
         let mut lines = Vec::new();
         lines.push("# Copyright (c) 1993-2009 Microsoft Corp.".to_string());
         lines.push("#".to_string());
@@ -146,25 +146,10 @@ pub async fn save_hosts_file(entries: Vec<HostsEntry>) -> Result<String, String>
         }
 
         let content = lines.join("\n");
-        // Escape for PowerShell single-quoted here-string
-        let escaped = content.replace('\'', "''");
-
-        let script = format!(
-            r#"
-$hostsPath = "$env:SystemRoot\System32\drivers\etc\hosts"
-try {{
-    $content = '{}'
-    [System.IO.File]::WriteAllText($hostsPath, $content, [System.Text.Encoding]::UTF8)
-    'Hosts file saved successfully'
-}} catch {{
-    throw "Failed to write hosts file: $_"
-}}
-"#,
-            escaped
-        );
-
-        run_powershell(&script)
-            .map_err(|e| format!("Failed to save hosts file: {}", e))
+        let hosts_path = r"C:\Windows\System32\drivers\etc\hosts";
+        std::fs::write(hosts_path, content.as_bytes())
+            .map_err(|e| format!("Failed to save hosts file: {}", e))?;
+        Ok("Hosts file saved successfully".to_string())
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -173,8 +158,17 @@ try {{
 /// Fetch a hosts-format blocklist from a URL and parse it into entries for preview.
 #[tauri::command]
 pub async fn import_hosts_blocklist(url: String) -> Result<Vec<HostsEntry>, String> {
+    // C3: Validate URL before passing to PowerShell
+    if !url.starts_with("https://") {
+        return Err("Invalid URL: only HTTPS URLs are allowed.".to_string());
+    }
+    if url.contains('\'') || url.contains('`') || url.contains('$')
+        || url.contains('\n') || url.contains('\r') || url.contains(';')
+    {
+        return Err("Invalid URL: contains disallowed characters.".to_string());
+    }
+    let sanitized_url = url.clone();
     tokio::task::spawn_blocking(move || {
-        let sanitized_url = url.replace('\'', "''");
         let script = format!(
             r#"
 try {{

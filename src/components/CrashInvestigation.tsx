@@ -27,7 +27,7 @@ export default function CrashInvestigationPanel() {
   const { showToast } = useToast();
 
   // Expanded sections
-  const [expandedHypothesis, setExpandedHypothesis] = useState<number | null>(null);
+  const [expandedHypothesis, setExpandedHypothesis] = useState<number | null>(0);
   const [showConfig, setShowConfig] = useState(false);
   const [showShutdowns, setShowShutdowns] = useState(false);
   const [showWer, setShowWer] = useState(false);
@@ -46,7 +46,7 @@ export default function CrashInvestigationPanel() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     fetchData();
@@ -129,7 +129,7 @@ export default function CrashInvestigationPanel() {
       <section>
         <button
           onClick={() => setShowConfig(!showConfig)}
-          className="flex items-center gap-2 w-full text-left group mb-2"
+          className="flex items-center gap-2 w-full text-left group mb-2 cursor-pointer hover:bg-surface-hover transition-colors duration-150 rounded-lg px-2 py-1.5 -mx-2"
         >
           <Settings className="w-4 h-4 text-text-tertiary" />
           <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] flex-1">
@@ -144,16 +144,18 @@ export default function CrashInvestigationPanel() {
               ? data.dump_config.issues.length > 0 ? `${data.dump_config.issues.length} issue(s)` : "OK"
               : "Disabled"}
           </span>
-          {showConfig ? <ChevronUp className="w-3.5 h-3.5 text-text-tertiary" /> : <ChevronDown className="w-3.5 h-3.5 text-text-tertiary" />}
+          {showConfig ? <ChevronUp className="w-4 h-4 text-text-secondary" /> : <ChevronDown className="w-4 h-4 text-text-secondary" />}
         </button>
-        {showConfig && <DumpConfigPanel config={data.dump_config} />}
+        <div className={`overflow-hidden transition-all duration-300 ${showConfig ? "max-h-[1000px] opacity-100" : "max-h-0 opacity-0"}`}>
+          <DumpConfigPanel config={data.dump_config} />
+        </div>
       </section>
 
       {/* Unexpected Shutdowns */}
       <section>
         <button
           onClick={() => setShowShutdowns(!showShutdowns)}
-          className="flex items-center gap-2 w-full text-left group mb-2"
+          className="flex items-center gap-2 w-full text-left group mb-2 cursor-pointer hover:bg-surface-hover transition-colors duration-150 rounded-lg px-2 py-1.5 -mx-2"
         >
           <Zap className="w-4 h-4 text-text-tertiary" />
           <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] flex-1">
@@ -164,16 +166,18 @@ export default function CrashInvestigationPanel() {
           }`}>
             {data.unexpected_shutdowns.length} event{data.unexpected_shutdowns.length !== 1 ? "s" : ""}
           </span>
-          {showShutdowns ? <ChevronUp className="w-3.5 h-3.5 text-text-tertiary" /> : <ChevronDown className="w-3.5 h-3.5 text-text-tertiary" />}
+          {showShutdowns ? <ChevronUp className="w-4 h-4 text-text-secondary" /> : <ChevronDown className="w-4 h-4 text-text-secondary" />}
         </button>
-        {showShutdowns && <ShutdownsList shutdowns={data.unexpected_shutdowns} />}
+        <div className={`overflow-hidden transition-all duration-300 ${showShutdowns ? "max-h-[2000px] opacity-100" : "max-h-0 opacity-0"}`}>
+          <ShutdownsList shutdowns={data.unexpected_shutdowns} />
+        </div>
       </section>
 
       {/* WER Reports */}
       <section>
         <button
           onClick={() => setShowWer(!showWer)}
-          className="flex items-center gap-2 w-full text-left group mb-2"
+          className="flex items-center gap-2 w-full text-left group mb-2 cursor-pointer hover:bg-surface-hover transition-colors duration-150 rounded-lg px-2 py-1.5 -mx-2"
         >
           <FileWarning className="w-4 h-4 text-text-tertiary" />
           <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] flex-1">
@@ -182,16 +186,18 @@ export default function CrashInvestigationPanel() {
           <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-surface-hover text-text-secondary">
             {data.wer_reports.length} report{data.wer_reports.length !== 1 ? "s" : ""}
           </span>
-          {showWer ? <ChevronUp className="w-3.5 h-3.5 text-text-tertiary" /> : <ChevronDown className="w-3.5 h-3.5 text-text-tertiary" />}
+          {showWer ? <ChevronUp className="w-4 h-4 text-text-secondary" /> : <ChevronDown className="w-4 h-4 text-text-secondary" />}
         </button>
-        {showWer && <WerReportsList reports={data.wer_reports} />}
+        <div className={`overflow-hidden transition-all duration-300 ${showWer ? "max-h-[2000px] opacity-100" : "max-h-0 opacity-0"}`}>
+          <WerReportsList reports={data.wer_reports} />
+        </div>
       </section>
 
       {/* Driver Changes */}
       <section>
         <button
           onClick={() => setShowDrivers(!showDrivers)}
-          className="flex items-center gap-2 w-full text-left group mb-2"
+          className="flex items-center gap-2 w-full text-left group mb-2 cursor-pointer hover:bg-surface-hover transition-colors duration-150 rounded-lg px-2 py-1.5 -mx-2"
         >
           <CircuitBoard className="w-4 h-4 text-text-tertiary" />
           <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] flex-1">
@@ -200,9 +206,11 @@ export default function CrashInvestigationPanel() {
           <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-surface-hover text-text-secondary">
             {data.recent_driver_changes.length} change{data.recent_driver_changes.length !== 1 ? "s" : ""}
           </span>
-          {showDrivers ? <ChevronUp className="w-3.5 h-3.5 text-text-tertiary" /> : <ChevronDown className="w-3.5 h-3.5 text-text-tertiary" />}
+          {showDrivers ? <ChevronUp className="w-4 h-4 text-text-secondary" /> : <ChevronDown className="w-4 h-4 text-text-secondary" />}
         </button>
-        {showDrivers && <DriverChangesList changes={data.recent_driver_changes} />}
+        <div className={`overflow-hidden transition-all duration-300 ${showDrivers ? "max-h-[2000px] opacity-100" : "max-h-0 opacity-0"}`}>
+          <DriverChangesList changes={data.recent_driver_changes} />
+        </div>
       </section>
     </div>
   );

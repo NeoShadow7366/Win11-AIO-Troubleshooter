@@ -9,6 +9,7 @@ import {
   HardDrive,
   Hash,
   TrendingUp,
+  Timer,
 } from "lucide-react";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
@@ -33,6 +34,10 @@ export default function AppHistory() {
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("cpu_time_secs");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [autoRefresh, setAutoRefresh] = useState(() => {
+    const saved = localStorage.getItem('apphistory-autorefresh');
+    return saved !== null ? saved === 'true' : true;
+  });
   const { showToast } = useToast();
   const isVisible = usePageVisible("apphistory");
 
@@ -54,10 +59,10 @@ export default function AppHistory() {
 
   // Auto-refresh every 10s
   useEffect(() => {
-    if (!isVisible) return;
+    if (!autoRefresh || !isVisible) return;
     const interval = setInterval(fetchData, 10000);
     return () => clearInterval(interval);
-  }, [isVisible, fetchData]);
+  }, [autoRefresh, isVisible, fetchData]);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -106,13 +111,13 @@ export default function AppHistory() {
       {/* Header Stats */}
       <div className="grid grid-cols-5 gap-3">
         {[
-          { icon: <Hash className="w-4 h-4" />, label: "Apps", value: totalApps.toString(), color: "text-accent" },
-          { icon: <Cpu className="w-4 h-4" />, label: "Total CPU", value: `${totalCpu.toFixed(1)}%`, color: "text-[#38bdf8]" },
-          { icon: <MemoryStick className="w-4 h-4" />, label: "Total Memory", value: `${totalMem.toFixed(0)} MB`, color: "text-[#a78bfa]" },
-          { icon: <HardDrive className="w-4 h-4" />, label: "Disk Read", value: formatBytes(totalDiskR), color: "text-success" },
-          { icon: <TrendingUp className="w-4 h-4" />, label: "Disk Write", value: formatBytes(totalDiskW), color: "text-warning" },
+          { icon: <Hash className="w-4 h-4" />, label: "Apps", value: totalApps.toString(), color: "text-accent", tooltip: "Total number of unique applications currently tracked" },
+          { icon: <Cpu className="w-4 h-4" />, label: "Total CPU", value: `${totalCpu.toFixed(1)}%`, color: "text-[#38bdf8]", tooltip: "Cumulative CPU time consumed by all tracked applications" },
+          { icon: <MemoryStick className="w-4 h-4" />, label: "Total Memory", value: `${totalMem.toFixed(0)} MB`, color: "text-[#a78bfa]", tooltip: "Total RAM currently used by all tracked applications" },
+          { icon: <HardDrive className="w-4 h-4" />, label: "Disk Read", value: formatBytes(totalDiskR), color: "text-success", tooltip: "Total bytes read from disk by all tracked applications" },
+          { icon: <TrendingUp className="w-4 h-4" />, label: "Disk Write", value: formatBytes(totalDiskW), color: "text-warning", tooltip: "Total bytes written to disk by all tracked applications" },
         ].map((stat) => (
-          <div key={stat.label} className="glass-panel px-4 py-3 flex items-center gap-3">
+          <div key={stat.label} className="glass-panel px-4 py-3 flex items-center gap-3 hover:bg-surface-hover transition-colors duration-150 cursor-default" title={stat.tooltip}>
             <div className={`${stat.color}/50`}>{stat.icon}</div>
             <div>
               <div className={`text-[15px] font-bold tabular-nums ${stat.color}`}>{stat.value}</div>
@@ -138,6 +143,15 @@ export default function AppHistory() {
         <span className="text-[12px] text-text-tertiary font-mono tabular-nums ml-auto">
           {filtered.length} app{filtered.length !== 1 ? "s" : ""}
         </span>
+
+        <button
+          onClick={() => { setAutoRefresh(v => { localStorage.setItem('apphistory-autorefresh', String(!v)); return !v; }); }}
+          className={`flex items-center gap-1.5 h-9 px-3 rounded-lg border transition-colors text-xs font-medium ${autoRefresh ? 'bg-accent/15 border-accent/30 text-accent' : 'bg-surface border-border text-text-tertiary hover:text-text-secondary'}`}
+          title={autoRefresh ? 'Auto-refresh enabled (10s)' : 'Auto-refresh disabled'}
+        >
+          <Timer className="w-3.5 h-3.5" />
+          <span>Auto</span>
+        </button>
 
         <button
           onClick={fetchData}

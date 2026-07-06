@@ -99,7 +99,7 @@ fn chrono_from_secs(secs: u64) -> String {
         d -= md;
         mo += 1;
     }
-    format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
+    format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z", d = d + 1)
 }
 
 /// True if `ts` is within `window_secs` seconds of any timestamp in `anchors`.

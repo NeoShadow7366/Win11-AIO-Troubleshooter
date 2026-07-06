@@ -61,14 +61,15 @@ const NAV_SECTIONS: NavSection[] = [
     title: "Overview",
     items: [
       { id: "dashboard",   label: "Dashboard",       icon: <LayoutDashboard className="w-[18px] h-[18px]" /> },
+      { id: "smartalerts",  label: "Smart Alerts",    icon: <Bell className="w-[18px] h-[18px]" /> },
     ],
   },
   {
     title: "Monitor",
     items: [
+      { id: "hardware",    label: "Hardware Health",   icon: <Thermometer className="w-[18px] h-[18px]" /> },
       { id: "processes",   label: "Processes",        icon: <Cpu className="w-[18px] h-[18px]" /> },
       { id: "services",    label: "Services",         icon: <Settings className="w-[18px] h-[18px]" /> },
-      { id: "hardware",    label: "Hardware Health",   icon: <Thermometer className="w-[18px] h-[18px]" /> },
       { id: "perfmon",     label: "Performance",       icon: <Activity className="w-[18px] h-[18px]" /> },
       { id: "network",     label: "Network Diag.",     icon: <Network className="w-[18px] h-[18px]" /> },
       { id: "drivers",     label: "Driver Manager",    icon: <CircuitBoard className="w-[18px] h-[18px]" /> },
@@ -105,7 +106,7 @@ const NAV_SECTIONS: NavSection[] = [
       { id: "apphistory",        label: "App History",       icon: <BarChart3 className="w-[18px] h-[18px]" /> },
       { id: "reliability",       label: "Reliability",       icon: <HeartPulse className="w-[18px] h-[18px]" /> },
       { id: "security",           label: "Security",           icon: <ShieldCheck className="w-[18px] h-[18px]" /> },
-      { id: "smartalerts",         label: "Smart Alerts",       icon: <Bell className="w-[18px] h-[18px]" /> },
+
     ],
   },
 ];

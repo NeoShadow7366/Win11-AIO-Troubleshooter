@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "./ToastProvider";
 import { open } from "@tauri-apps/plugin-shell";
@@ -18,6 +18,12 @@ import {
 } from "lucide-react";
 import type { ServiceInfo, ServiceInsightResult, FavoriteItem, EventLogEntry } from "../types";
 
+/* ─── Types ─── */
+interface EventBadgeData {
+  warnings: number;
+  errors: number;
+}
+
 export default function ServiceInsights() {
   const [services, setServices] = useState<ServiceInfo[]>([]);
   const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
@@ -31,6 +37,10 @@ export default function ServiceInsights() {
   const [insightLoading, setInsightLoading] = useState(false);
   const [eventLogs, setEventLogs] = useState<EventLogEntry[]>([]);
   const [eventLogsLoading, setEventLogsLoading] = useState(false);
+
+  // Event badge data (lazy-fetched in background)
+  const [eventBadges, setEventBadges] = useState<Map<string, EventBadgeData>>(new Map());
+  const badgeFetchRef = useRef(false);
 
   const fetchData = useCallback(async () => {
     try {
@@ -50,6 +60,41 @@ export default function ServiceInsights() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Lazy fetch event badges: single System log fetch, distributed by service
+  useEffect(() => {
+    if (loading || services.length === 0 || badgeFetchRef.current) return;
+    badgeFetchRef.current = true;
+
+    const fetchBadges = async () => {
+      try {
+        const logs = await invoke<EventLogEntry[]>("get_event_logs", {
+          logName: "System",
+          level: "All",
+          limit: 500,
+        });
+        const badgeMap = new Map<string, EventBadgeData>();
+        for (const svc of services) {
+          const svcLower = svc.name.toLowerCase();
+          const matching = logs.filter((l) => l.source.toLowerCase().includes(svcLower));
+          if (matching.length > 0) {
+            const warnings = matching.filter((l) => l.level.toLowerCase().includes("warning")).length;
+            const errors = matching.filter(
+              (l) => l.level.toLowerCase().includes("error") || l.level.toLowerCase().includes("critical")
+            ).length;
+            if (warnings > 0 || errors > 0) {
+              badgeMap.set(svc.name, { warnings, errors });
+            }
+          }
+        }
+        setEventBadges(badgeMap);
+      } catch {
+        // Silently ignore badge fetch failures
+      }
+    };
+
+    fetchBadges();
+  }, [loading, services]);
 
   const isFavorite = (name: string) => favorites.some((f) => f.name === name);
 
@@ -187,6 +232,7 @@ export default function ServiceInsights() {
                       isFav={true}
                       onSelect={() => handleSelect(svc.name)}
                       onToggleFav={() => handleToggleFavorite(svc)}
+                      badge={eventBadges.get(svc.name)}
                     />
                   ))}
                 </div>
@@ -207,6 +253,7 @@ export default function ServiceInsights() {
                     isFav={isFavorite(svc.name)}
                     onSelect={() => handleSelect(svc.name)}
                     onToggleFav={() => handleToggleFavorite(svc)}
+                    badge={eventBadges.get(svc.name)}
                   />
                 ))}
               </div>
@@ -240,9 +287,16 @@ export default function ServiceInsights() {
                   <span className="inline-block text-[11px] font-mono text-accent/70 bg-accent/10 px-2 py-0.5 rounded mb-3">
                     {selectedSvc.name}
                   </span>
+                  {/* Show description prominently when available */}
+                  {!insightLoading && insightData?.description && (
+                    <p className="text-[12px] text-text-secondary leading-relaxed mb-3 px-3 py-2 rounded-lg bg-accent/5 border border-accent/10 animate-fade-in">
+                      {insightData.description}
+                    </p>
+                  )}
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => handleWhatIsThis(selectedSvc)}
+                      title="Opens a web search to identify this service"
                       className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[11px] font-medium
                                  bg-accent/10 text-accent/80 hover:bg-accent/20 hover:text-accent
                                  transition-all duration-200 border border-accent/20"
@@ -348,20 +402,35 @@ function ServiceCard({
   isFav,
   onSelect,
   onToggleFav,
+  badge,
 }: {
   svc: ServiceInfo;
   isSelected: boolean;
   isFav: boolean;
   onSelect: () => void;
   onToggleFav: () => void;
+  badge?: EventBadgeData;
 }) {
   const isRunning = svc.status.toLowerCase().includes("running");
   return (
     <div
       onClick={onSelect}
-      className={`glass-panel p-3.5 cursor-pointer transition-all duration-300 group
+      className={`glass-panel p-3.5 cursor-pointer transition-all duration-300 group relative
                  ${isSelected ? "border-accent/30 bg-accent/[0.04]" : "hover:bg-surface-hover"}`}
     >
+      {/* Event severity badge */}
+      {badge && badge.errors > 0 && (
+        <span className="absolute top-2 right-2 inline-flex items-center h-5 px-1.5 rounded-full text-[10px] font-bold
+                         bg-danger/15 text-danger border border-danger/20 animate-fade-in">
+          {badge.errors} {badge.errors === 1 ? "error" : "errors"}
+        </span>
+      )}
+      {badge && badge.errors === 0 && badge.warnings > 0 && (
+        <span className="absolute top-2 right-2 inline-flex items-center h-5 px-1.5 rounded-full text-[10px] font-bold
+                         bg-warning/15 text-warning border border-warning/20 animate-fade-in">
+          {badge.warnings} {badge.warnings === 1 ? "warn" : "warns"}
+        </span>
+      )}
       <div className="flex items-start justify-between mb-2">
         <div className="flex flex-col min-w-0 flex-1">
           <span className="text-[13px] font-semibold text-text-primary truncate">{svc.display_name}</span>

@@ -15,6 +15,7 @@ import {
   AppWindow,
   Cpu,
   Calendar,
+  Timer,
 } from "lucide-react";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
@@ -34,51 +35,51 @@ type RecordType = (typeof RECORD_TYPES)[number];
 
 const TYPE_META: Record<
   RecordType,
-  { label: string; color: string; bg: string; border: string; icon: JSX.Element }
+  { label: string; color: string; bg: string; border: string; icon: () => JSX.Element }
 > = {
   ApplicationFailure: {
     label: "App Failure",
     color: "text-danger",
     bg: "bg-danger/10",
     border: "border-danger/20",
-    icon: <AppWindow className="w-3.5 h-3.5" />,
+    icon: () => <AppWindow className="w-3.5 h-3.5" />,
   },
   WindowsFailure: {
     label: "Windows Failure",
     color: "text-danger",
     bg: "bg-danger/10",
     border: "border-danger/20",
-    icon: <Monitor className="w-3.5 h-3.5" />,
+    icon: () => <Monitor className="w-3.5 h-3.5" />,
   },
   MiscellaneousFailure: {
     label: "Misc Failure",
     color: "text-[#fb923c]",
     bg: "bg-[#fb923c]/10",
     border: "border-[#fb923c]/20",
-    icon: <Cpu className="w-3.5 h-3.5" />,
+    icon: () => <Cpu className="w-3.5 h-3.5" />,
   },
   Warning: {
     label: "Warning",
     color: "text-warning",
     bg: "bg-warning/10",
     border: "border-warning/20",
-    icon: <AlertTriangle className="w-3.5 h-3.5" />,
+    icon: () => <AlertTriangle className="w-3.5 h-3.5" />,
   },
   Information: {
     label: "Information",
     color: "text-[#38bdf8]",
     bg: "bg-[#38bdf8]/10",
     border: "border-[#38bdf8]/20",
-    icon: <Info className="w-3.5 h-3.5" />,
+    icon: () => <Info className="w-3.5 h-3.5" />,
   },
 };
 
-const TYPE_ICON_LARGE: Record<RecordType, JSX.Element> = {
-  ApplicationFailure:  <AlertCircle  className="w-4 h-4 text-danger" />,
-  WindowsFailure:      <AlertCircle  className="w-4 h-4 text-danger" />,
-  MiscellaneousFailure:<AlertCircle  className="w-4 h-4 text-[#fb923c]" />,
-  Warning:             <AlertTriangle className="w-4 h-4 text-warning" />,
-  Information:         <Info          className="w-4 h-4 text-[#38bdf8]" />,
+const TYPE_ICON_LARGE: Record<RecordType, () => JSX.Element> = {
+  ApplicationFailure:   () => <AlertCircle   className="w-4 h-4 text-danger" />,
+  WindowsFailure:       () => <AlertCircle   className="w-4 h-4 text-danger" />,
+  MiscellaneousFailure: () => <AlertCircle   className="w-4 h-4 text-[#fb923c]" />,
+  Warning:              () => <AlertTriangle className="w-4 h-4 text-warning" />,
+  Information:          () => <Info          className="w-4 h-4 text-[#38bdf8]" />,
 };
 
 const TYPE_ROW_LABELS: { type: RecordType; label: string }[] = [
@@ -392,7 +393,7 @@ function CategoryGrid({ stabilityData, records, viewMode, selectedPeriod, onSele
                   onClick={() => hasEvent && onSelectCell(period, type)}
                   title={hasEvent ? `${label} on ${period}` : undefined}
                 >
-                  {hasEvent && TYPE_ICON_LARGE[type]}
+                  {hasEvent && TYPE_ICON_LARGE[type]()}
                 </div>
               );
             })}
@@ -416,16 +417,16 @@ function DetailPanel({ record, onClose }: { record: ReliabilityRecord; onClose: 
     <div className="fixed inset-0 z-40 flex items-stretch pointer-events-none">
       {/* Backdrop */}
       <div
-        className="flex-1 bg-black/40 pointer-events-auto"
+        className="flex-1 bg-black/60 pointer-events-auto"
         onClick={onClose}
       />
       {/* Panel */}
-      <div className="w-[420px] shrink-0 flex flex-col h-full bg-surface border-l border-border
-                      shadow-2xl pointer-events-auto animate-slide-in-right overflow-hidden">
+      <div className="w-[420px] shrink-0 flex flex-col h-full bg-[#0e0e1a] border-l border-border
+                      shadow-2xl shadow-black/50 pointer-events-auto animate-slide-in-right overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-5 h-12 border-b border-border shrink-0">
           <div className="flex items-center gap-2">
-            <span className={`${meta.color}`}>{meta.icon}</span>
+            <span className={`${meta.color}`}>{meta.icon()}</span>
             <span className="text-[13px] font-semibold text-text-primary">Event Details</span>
           </div>
           <button
@@ -442,7 +443,7 @@ function DetailPanel({ record, onClose }: { record: ReliabilityRecord; onClose: 
           {/* Type badge */}
           <div className={`inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-full text-[11px] font-semibold
                           ${meta.color} ${meta.bg} border ${meta.border}`}>
-            {meta.icon}
+            {meta.icon()}
             {meta.label}
           </div>
 
@@ -512,6 +513,10 @@ export default function ReliabilityHistory() {
   const [selectedPeriod, setSelectedPeriod] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<ReliabilityRecord | null>(null);
   const [exportOpen, setExportOpen]     = useState(false);
+  const [autoRefresh, setAutoRefresh]   = useState(() => {
+    const saved = localStorage.getItem('reliability-autorefresh');
+    return saved !== null ? saved === 'true' : true;
+  });
   const { showToast } = useToast();
   const isVisible = usePageVisible("reliability");
 
@@ -529,17 +534,17 @@ export default function ReliabilityHistory() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
   // Auto-refresh every 60s when page is visible (reliability data updates daily,
   // but a periodic refresh ensures the page stays current in long sessions)
   useEffect(() => {
-    if (!isVisible) return;
+    if (!autoRefresh || !isVisible) return;
     const interval = setInterval(fetchData, 60_000);
     return () => clearInterval(interval);
-  }, [isVisible, fetchData]);
+  }, [autoRefresh, isVisible, fetchData]);
 
   // Derived: filter by date range
   const cutoff = useMemo(() => {
@@ -687,6 +692,16 @@ export default function ReliabilityHistory() {
           )}
         </div>
 
+        {/* Auto-refresh toggle */}
+        <button
+          onClick={() => { setAutoRefresh(v => { localStorage.setItem('reliability-autorefresh', String(!v)); return !v; }); }}
+          className={`flex items-center gap-1.5 h-8 px-3 rounded-lg border transition-colors text-xs font-medium shrink-0 ${autoRefresh ? 'bg-accent/15 border-accent/30 text-accent' : 'bg-surface border-border text-text-tertiary hover:text-text-secondary'}`}
+          title={autoRefresh ? 'Auto-refresh enabled (60s)' : 'Auto-refresh disabled'}
+        >
+          <Timer className="w-3.5 h-3.5" />
+          <span>Auto</span>
+        </button>
+
         {/* Refresh */}
         <button
           onClick={fetchData}
@@ -706,10 +721,22 @@ export default function ReliabilityHistory() {
             System Stability Index
           </span>
           {currentIndex !== null && (
-            <span className={`text-[22px] font-bold tabular-nums ${stabilityTextClass(currentIndex)}`}>
-              {currentIndex.toFixed(2)}
-              <span className="text-[12px] text-text-tertiary font-normal ml-1">/ 10</span>
-            </span>
+            <div className="flex items-center gap-2.5">
+              {/* Circular gauge ring */}
+              <svg width="36" height="36" viewBox="0 0 36 36" className="-rotate-90">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="currentColor" strokeOpacity="0.08" strokeWidth="3" />
+                <circle
+                  cx="18" cy="18" r="15" fill="none"
+                  stroke={stabilityColor(currentIndex)}
+                  strokeWidth="3" strokeLinecap="round"
+                  strokeDasharray={`${(currentIndex / 10) * 94.25} 94.25`}
+                />
+              </svg>
+              <span className={`text-[26px] font-bold tabular-nums ${stabilityTextClass(currentIndex)}`}>
+                {currentIndex.toFixed(2)}
+                <span className="text-[12px] text-text-tertiary font-normal ml-1">/ 10</span>
+              </span>
+            </div>
           )}
         </div>
 
@@ -739,27 +766,27 @@ export default function ReliabilityHistory() {
       {/* ── Summary Stat Cards ── */}
       <div className="grid grid-cols-6 gap-3">
         {[
-          { type: "ApplicationFailure",   label: "App Failures",     color: "text-danger" },
-          { type: "WindowsFailure",        label: "Windows Failures", color: "text-danger" },
-          { type: "MiscellaneousFailure",  label: "Misc Failures",    color: "text-[#fb923c]" },
-          { type: "Warning",               label: "Warnings",         color: "text-warning" },
-          { type: "Information",           label: "Info Events",      color: "text-[#38bdf8]" },
+          { type: "ApplicationFailure",   label: "App Failures",     color: "text-danger",      borderColor: "border-l-danger" },
+          { type: "WindowsFailure",        label: "Windows Failures", color: "text-danger",      borderColor: "border-l-danger" },
+          { type: "MiscellaneousFailure",  label: "Misc Failures",    color: "text-[#fb923c]",  borderColor: "border-l-[#fb923c]" },
+          { type: "Warning",               label: "Warnings",         color: "text-warning",     borderColor: "border-l-warning" },
+          { type: "Information",           label: "Info Events",      color: "text-[#38bdf8]",  borderColor: "border-l-[#38bdf8]" },
         ].map(s => (
-          <div key={s.type} className="glass-panel px-3 py-3 flex items-center gap-2">
+          <div key={s.type} className={`glass-panel px-3 py-3 flex items-center gap-2 border-l-2 ${s.borderColor} hover:bg-surface-hover transition-colors cursor-default`}>
             <div>
               <div className={`text-[16px] font-bold tabular-nums ${s.color}`}>
                 {counts[s.type] ?? 0}
               </div>
-              <div className="text-[9px] text-text-tertiary uppercase tracking-wider leading-tight">{s.label}</div>
+              <div className="text-[10px] text-text-tertiary uppercase tracking-wider leading-tight">{s.label}</div>
             </div>
           </div>
         ))}
-        <div className="glass-panel px-3 py-3 flex items-center gap-2">
+        <div className="glass-panel px-3 py-3 flex items-center gap-2 border-l-2 border-l-accent hover:bg-surface-hover transition-colors cursor-default">
           <div>
             <div className={`text-[16px] font-bold tabular-nums ${currentIndex !== null ? stabilityTextClass(currentIndex) : "text-text-tertiary"}`}>
               {currentIndex !== null ? currentIndex.toFixed(1) : "—"}
             </div>
-            <div className="text-[9px] text-text-tertiary uppercase tracking-wider leading-tight">Stability</div>
+            <div className="text-[10px] text-text-tertiary uppercase tracking-wider leading-tight">Stability</div>
           </div>
         </div>
       </div>
@@ -790,7 +817,7 @@ export default function ReliabilityHistory() {
                           border transition-all duration-150
                           ${active ? `${m.color} ${m.bg} ${m.border}` : "text-text-tertiary border-border hover:border-border hover:bg-surface-hover"}`}
             >
-              {m.icon}
+              {m.icon()}
               {m.label}
             </button>
           );
@@ -849,7 +876,7 @@ export default function ReliabilityHistory() {
               const meta = TYPE_META[r.record_type as RecordType] ?? TYPE_META["Information"];
               return (
                 <button
-                  key={idx}
+                  key={`${r.time_generated}-${r.source_name}-${r.event_identifier}`}
                   onClick={() => setSelectedRecord(r)}
                   className={`w-full flex items-center px-4 h-10 text-[12px] text-left
                               border-b border-border transition-colors duration-100
@@ -862,7 +889,7 @@ export default function ReliabilityHistory() {
                   <span className="w-[140px] shrink-0">
                     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold
                                      ${meta.color} ${meta.bg} border ${meta.border}`}>
-                      {meta.icon}
+                      {meta.icon()}
                       {meta.label}
                     </span>
                   </span>

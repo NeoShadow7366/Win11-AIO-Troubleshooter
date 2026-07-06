@@ -214,17 +214,34 @@ export default function InstalledPrograms() {
                     key={`${prog.name}-${prog.version}-${i}`}
                     onClick={() => setSelectedProgram(isSelected ? null : prog)}
                     className={`w-full grid grid-cols-[1fr_140px_100px_90px] gap-2 px-4 py-2.5
-                               text-left text-[12.5px] border-b border-border
+                               text-left text-[12.5px] border-b border-border group
                                transition-all duration-150
                                ${isSelected ? "bg-accent/[0.06]" : "hover:bg-surface-hover"}`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Package className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
-                      <span className="truncate text-text-primary/85 font-medium">{prog.name}</span>
-                      {prog.is_system_component && (
-                        <span className="text-[9px] font-medium px-1 py-0.5 rounded bg-surface
-                                         text-text-tertiary border border-border shrink-0">
-                          SYS
+                    <div className="flex flex-col min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Package className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+                        <span className="truncate text-text-primary/85 font-medium">{prog.name}</span>
+                        {prog.is_system_component && (
+                          <span className="text-[9px] font-medium px-1 py-0.5 rounded bg-surface
+                                           text-text-tertiary border border-border shrink-0">
+                            SYS
+                          </span>
+                        )}
+                        {prog.install_location && (
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleOpenFolder(prog.install_location!); }}
+                            className="shrink-0 ml-auto opacity-0 group-hover:opacity-100 flex items-center justify-center
+                                       w-5 h-5 rounded text-text-tertiary hover:text-accent hover:bg-accent/10 transition-all"
+                            title="Open install folder"
+                          >
+                            <FolderOpen className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                      {prog.install_location && (
+                        <span className="text-[10px] font-mono text-text-tertiary/60 truncate mt-0.5 pl-[22px]">
+                          {prog.install_location}
                         </span>
                       )}
                     </div>

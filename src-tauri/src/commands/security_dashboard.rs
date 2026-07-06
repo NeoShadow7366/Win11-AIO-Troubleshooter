@@ -472,12 +472,26 @@ pub async fn get_security_dashboard() -> Result<SecurityDashboardData, String> {
     }
 
     tokio::task::spawn_blocking(|| {
-        let defender = get_defender();
-        let firewall_profiles = get_firewall_profiles();
-        let bitlocker_volumes = get_bitlocker();
-        let uac = get_uac();
-        let open_ports = get_open_ports();
-        let security_updates = get_security_updates();
+        // Run all 6 data-gathering calls in parallel — each launches a separate
+        // PowerShell process so there is no contention and wall-clock time drops
+        // from ~sum to ~max of the individual query times.
+        let (defender, firewall_profiles, bitlocker_volumes, uac, open_ports, security_updates) =
+            std::thread::scope(|s| {
+                let t_defender   = s.spawn(get_defender);
+                let t_firewall   = s.spawn(get_firewall_profiles);
+                let t_bitlocker  = s.spawn(get_bitlocker);
+                let t_uac        = s.spawn(get_uac);
+                let t_ports      = s.spawn(get_open_ports);
+                let t_updates    = s.spawn(get_security_updates);
+                (
+                    t_defender.join().unwrap_or(None),
+                    t_firewall.join().unwrap_or_default(),
+                    t_bitlocker.join().unwrap_or_default(),
+                    t_uac.join().unwrap_or(None),
+                    t_ports.join().unwrap_or_default(),
+                    t_updates.join().unwrap_or_default(),
+                )
+            });
 
         let (overall_score, overall_status, issues) =
             compute_score(&defender, &firewall_profiles, &uac, &security_updates, &open_ports);

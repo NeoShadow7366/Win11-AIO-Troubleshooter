@@ -2,6 +2,28 @@ use serde::Serialize;
 
 use crate::utils::powershell::run_powershell;
 
+/// Escape a string for safe interpolation inside PowerShell single-quoted strings.
+/// Escapes: single-quote → '', backtick → ``, dollar sign → `$
+fn ps_escape(s: &str) -> String {
+    s.replace('`', "``")
+     .replace('$', "`$")
+     .replace('\'', "''")
+}
+
+/// Validate that a registry path starts with a recognised hive prefix.
+fn validate_registry_path(path: &str) -> Result<(), String> {
+    let lower = path.to_lowercase();
+    let valid_prefixes = ["hklm:\\", "hkcu:\\", "hkcr:\\", "hku:\\", "hkcc:\\"];
+    if valid_prefixes.iter().any(|p| lower.starts_with(p)) {
+        Ok(())
+    } else {
+        Err(format!(
+            "Invalid registry path '{}': must start with HKLM:\\, HKCU:\\, HKCR:\\, HKU:\\, or HKCC:\\",
+            path
+        ))
+    }
+}
+
 #[derive(Debug, Serialize, Clone)]
 pub struct RegistryKey {
     pub name: String,
@@ -158,9 +180,12 @@ pub async fn set_registry_value(
     reg_type: String,
 ) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        let sanitized_path = path.replace('\'', "''");
-        let sanitized_name = name.replace('\'', "''");
-        let sanitized_value = value.replace('\'', "''");
+        // C1: Validate path prefix before processing
+        validate_registry_path(&path)?;
+
+        let sanitized_path = ps_escape(&path);
+        let sanitized_name = ps_escape(&name);
+        let sanitized_value = ps_escape(&value);
 
         // Convert short-form path to full registry path for reg export
         let full_path = sanitized_path
@@ -233,8 +258,11 @@ Write-Output "Value set successfully. Backup saved to $backupFile"
 #[tauri::command]
 pub async fn delete_registry_value(path: String, name: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        let sanitized_path = path.replace('\'', "''");
-        let sanitized_name = name.replace('\'', "''");
+        // C1: Validate path prefix before processing
+        validate_registry_path(&path)?;
+
+        let sanitized_path = ps_escape(&path);
+        let sanitized_name = ps_escape(&name);
 
         let full_path = sanitized_path
             .replace("HKCU:", "HKEY_CURRENT_USER")

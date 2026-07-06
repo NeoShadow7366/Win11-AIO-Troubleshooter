@@ -99,14 +99,17 @@ impl<T: Clone> KeyedTtlCache<T> {
     }
 
     pub fn get(&self, key: &str) -> Option<T> {
-        let guard = self.inner.lock().ok()?;
-        guard.get(key).and_then(|entry| {
-            if entry.is_valid() {
-                Some(entry.value.clone())
-            } else {
+        let mut guard = self.inner.lock().ok()?;
+        let valid = guard.get(key).map(|e| e.is_valid());
+        match valid {
+            Some(true) => guard.get(key).map(|e| e.value.clone()),
+            Some(false) => {
+                // Evict the stale entry to prevent unbounded growth
+                guard.remove(key);
                 None
             }
-        })
+            None => None,
+        }
     }
 
     pub fn set(&self, key: impl Into<String>, value: T) {

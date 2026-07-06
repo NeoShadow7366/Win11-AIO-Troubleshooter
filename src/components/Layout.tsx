@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo, createContext, useContext, Suspense } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef, createContext, useContext, Suspense } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-shell";
 import { ShieldAlert, ShieldCheck, X, Info, ArrowUpCircle } from "lucide-react";
@@ -111,9 +111,9 @@ function AdminPrompt({ onClose }: { onClose: () => void }) {
     try {
       await invoke("relaunch_as_admin");
       setLaunched(true);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Relaunch error:", err);
-      const msg = typeof err === "string" ? err : err?.message || "Failed to relaunch";
+      const msg = typeof err === "string" ? err : (err instanceof Error ? err.message : String(err)) || "Failed to relaunch";
       if (msg.includes("canceled") || msg.includes("cancelled")) {
         setError("UAC prompt was cancelled. You can try again.");
       } else {
@@ -382,6 +382,14 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const { showToast } = useToast();
 
+  // Zoom state — persisted in localStorage
+  const [zoomLevel, setZoomLevel] = useState(() => {
+    const saved = localStorage.getItem('app-zoom-level');
+    return saved ? parseFloat(saved) : 1.0;
+  });
+  const [showZoomIndicator, setShowZoomIndicator] = useState(false);
+  const zoomTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Theme state
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
 
@@ -392,6 +400,55 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
       return next;
     });
   }, []);
+
+  // Zoom wheel + keyboard listeners
+  useEffect(() => {
+    const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) {
+        e.preventDefault();
+        setZoomLevel(prev => {
+          const delta = e.deltaY > 0 ? -0.05 : 0.05;
+          const next = Math.round(Math.min(1.6, Math.max(0.6, prev + delta)) * 100) / 100;
+          localStorage.setItem('app-zoom-level', String(next));
+          return next;
+        });
+      }
+    };
+    const handleZoomKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && (e.key === '=' || e.key === '+')) {
+        e.preventDefault();
+        setZoomLevel(prev => {
+          const next = Math.round(Math.min(1.6, prev + 0.05) * 100) / 100;
+          localStorage.setItem('app-zoom-level', String(next));
+          return next;
+        });
+      } else if (e.ctrlKey && e.key === '-') {
+        e.preventDefault();
+        setZoomLevel(prev => {
+          const next = Math.round(Math.max(0.6, prev - 0.05) * 100) / 100;
+          localStorage.setItem('app-zoom-level', String(next));
+          return next;
+        });
+      } else if (e.ctrlKey && e.key === '0') {
+        e.preventDefault();
+        setZoomLevel(1.0);
+        localStorage.setItem('app-zoom-level', '1');
+      }
+    };
+    window.addEventListener('wheel', handleWheel, { passive: false });
+    window.addEventListener('keydown', handleZoomKeyDown);
+    return () => {
+      window.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('keydown', handleZoomKeyDown);
+    };
+  }, []);
+
+  // Show transient zoom indicator when zoom changes
+  useEffect(() => {
+    setShowZoomIndicator(true);
+    if (zoomTimerRef.current) clearTimeout(zoomTimerRef.current);
+    zoomTimerRef.current = setTimeout(() => setShowZoomIndicator(false), 2000);
+  }, [zoomLevel]);
 
   // Apply theme to document
   useEffect(() => {
@@ -410,7 +467,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
       });
   }, []);
 
-  // Auto-update check
+  // Auto-update check (runs once on mount; deps are stable module/context refs)
   useEffect(() => {
     checkForUpdates().then((info) => {
       if (info?.isNewer) {
@@ -418,7 +475,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
         showToast(`Update available: v${info.latestVersion}`, "info");
       }
     });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showToast]);
 
   const promptAdmin = useCallback(() => {
     if (!isAdmin) {
@@ -481,7 +538,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
     <PageVisibilityContext.Provider value={activePage}>
     <NavigateContext.Provider value={onNavigate}>
       <AdminContext.Provider value={adminValue}>
-      <div className="flex flex-col h-screen w-screen bg-bg-base overflow-hidden">
+      <div className="flex flex-col h-screen w-screen bg-bg-base overflow-hidden" style={{ zoom: zoomLevel }}>
         {/* Title Bar */}
         <TitleBar />
 
@@ -620,6 +677,16 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
           onNavigate={onNavigate}
           activePage={activePage}
         />
+
+        {/* Zoom level indicator */}
+        {showZoomIndicator && (
+          <div
+            className="fixed bottom-4 right-4 z-50 px-3 py-1.5 rounded-lg bg-surface border border-border text-text-secondary text-xs font-mono animate-fade-in"
+            style={{ transition: 'opacity 0.3s ease' }}
+          >
+            {Math.round(zoomLevel * 100)}%
+          </div>
+        )}
       </div>
       </AdminContext.Provider>
     </NavigateContext.Provider>

@@ -157,7 +157,7 @@ export default function BsodAnalyzer() {
       {/* Toolbar */}
       <div className="flex items-center justify-between">
         <span className="text-[12px] text-text-tertiary">
-          {loading ? "Loading..." : `${dumps.length} dump file${dumps.length !== 1 ? "s" : ""}, ${bsods.length} BSOD record${bsods.length !== 1 ? "s" : ""}`}
+          {loading ? "Loading..." : <>{""}<span className="font-bold text-accent">{dumps.length}</span>{` dump file${dumps.length !== 1 ? "s" : ""}, `}<span className="font-bold text-accent">{bsods.length}</span>{` BSOD record${bsods.length !== 1 ? "s" : ""}`}</>}
         </span>
         <button
           id="bsod-refresh"
@@ -199,7 +199,7 @@ export default function BsodAnalyzer() {
                     </span>
                     <div className="w-full flex flex-col justify-end" style={{ height: "40px" }}>
                       <div
-                        className="w-full rounded-t transition-all duration-500"
+                        className="w-full rounded-t transition-all duration-200 hover:opacity-90 hover:scale-y-105 origin-bottom"
                         style={{
                           height: `${Math.max(pct, 8)}%`,
                           backgroundColor: color,
@@ -293,8 +293,8 @@ export default function BsodAnalyzer() {
                                  ${selectedDump?.filename === dump.filename
                                    ? "bg-accent/[0.08] border-l-2 border-l-accent"
                                    : idx % 2 === 0
-                                     ? "bg-transparent hover:bg-surface"
-                                     : "bg-surface/50 hover:bg-surface"
+                                     ? "bg-transparent hover:bg-surface border-l-2 border-l-accent/40"
+                                     : "bg-surface/50 hover:bg-surface border-l-2 border-l-accent/40"
                                  }`}
                     >
                       <FileArchive className="w-4 h-4 text-accent/50 shrink-0 mr-3" />
@@ -331,7 +331,7 @@ export default function BsodAnalyzer() {
                         className={`glass-panel p-4 cursor-pointer transition-all duration-300
                                    border-l-2 ${isSelected
                                      ? "border-l-accent bg-accent/[0.04]"
-                                     : "border-l-danger/40 hover:bg-surface-hover"}`}
+                                     : "border-l-danger/40 hover:bg-surface-hover shadow-[0_0_12px_rgba(255,71,87,0.15)] hover:shadow-[0_0_16px_rgba(255,71,87,0.25)]"}`}
                       >
                         <div className="flex items-start justify-between mb-3">
                           <div className="flex items-center gap-3">
@@ -339,7 +339,7 @@ export default function BsodAnalyzer() {
                               <AlertOctagon className="w-4 h-4 text-danger" />
                             </div>
                             <div>
-                              <span className="text-[14px] font-bold font-mono text-danger/90 tracking-wider">
+                              <span className="text-base font-bold font-mono text-danger/90 tracking-wider">
                                 {bsod.bugcheck_code}
                               </span>
                               <p className="text-[12px] text-text-secondary mt-0.5 line-clamp-2">

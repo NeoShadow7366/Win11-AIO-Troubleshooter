@@ -2,6 +2,15 @@ use chrono::Local;
 
 use crate::utils::powershell::run_powershell;
 
+/// Escape HTML special characters to prevent injection in the generated report.
+fn he(s: &str) -> String {
+    s.replace('&', "&amp;")
+     .replace('<', "&lt;")
+     .replace('>', "&gt;")
+     .replace('"', "&quot;")
+     .replace('\'', "&#x27;")
+}
+
 /// Generate a full HTML system report
 #[tauri::command]
 pub async fn generate_system_report() -> Result<String, String> {
@@ -197,8 +206,8 @@ try {
             let pct = d.get("Percent").and_then(|v| v.as_f64()).unwrap_or(0.0);
             let color = if pct > 90.0 { "#ff4757" } else if pct > 75.0 { "#ffa502" } else { "#2ed573" };
             disk_rows.push_str(&format!(
-                r#"<tr><td>{} ({})</td><td>{:.1} GB</td><td>{:.1} GB</td><td><span style="color:{}">{:.1}%</span></td></tr>"#,
-                name, mount, used, total, color, pct
+                r#"<tr><td>{} ({})</td><td>{:.1} GB</td><td>{:.1} GB</td><td><span style="color:{color}">{:.1}%</span></td></tr>"#,
+                he(name), he(mount), used, total, pct, color = color
             ));
         }
 
@@ -211,7 +220,7 @@ try {
             let desc = b.get("Desc").and_then(|v| v.as_str()).unwrap_or("");
             bsod_rows.push_str(&format!(
                 "<tr><td>{}</td><td><code>{}</code></td><td>{}</td></tr>",
-                date, code, desc
+                he(date), he(code), he(desc)
             ));
         }
 
@@ -232,7 +241,7 @@ try {
             let display = s.get("Display").and_then(|v| v.as_str()).unwrap_or("");
             let start_type = s.get("StartType").and_then(|v| v.as_str()).unwrap_or("");
             services_rows.push_str(&format!(
-                "<tr><td>{}</td><td>{}</td><td>{}</td></tr>", name, display, start_type
+                "<tr><td>{}</td><td>{}</td><td>{}</td></tr>", he(name), he(display), he(start_type)
             ));
         }
 
@@ -243,7 +252,7 @@ try {
             let cmd = s.get("Command").and_then(|v| v.as_str()).unwrap_or("");
             let loc = s.get("Location").and_then(|v| v.as_str()).unwrap_or("");
             startup_rows.push_str(&format!(
-                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td></tr>", name, cmd, loc
+                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td></tr>", he(name), he(cmd), he(loc)
             ));
         }
 
@@ -257,7 +266,7 @@ try {
             let speed = n.get("Speed").and_then(|v| v.as_str()).unwrap_or("N/A");
             net_rows.push_str(&format!(
                 "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                name, desc, ip, gw, speed
+                he(name), he(desc), he(ip), he(gw), he(speed)
             ));
         }
 
@@ -271,8 +280,8 @@ try {
             let msg = e.get("Msg").and_then(|v| v.as_str()).unwrap_or("");
             let color = if level == "Critical" { "#ff4757" } else { "#ffa502" };
             error_rows.push_str(&format!(
-                "<tr><td>{}</td><td><span style=\"color:{}\">{}</span></td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                date, color, level, source, id, msg
+                "<tr><td>{}</td><td><span style=\"color:{color}\">{}</span></td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                he(date), he(level), he(source), id, he(msg), color = color
             ));
         }
 
@@ -383,13 +392,13 @@ try {
 </div>
 </body>
 </html>"#,
-            hostname = hostname,
-            now = now,
-            version = version,
-            os = os,
-            cpu = cpu,
-            gpu = gpu,
-            uptime = uptime,
+            hostname = he(hostname),
+            now = he(&now),
+            version = he(version),
+            os = he(os),
+            cpu = he(cpu),
+            gpu = he(gpu),
+            uptime = he(uptime),
             cpu_usage = cpu_usage,
             cpu_color = cpu_color,
             ram_used = ram_used,

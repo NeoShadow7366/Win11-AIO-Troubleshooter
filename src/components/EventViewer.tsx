@@ -748,8 +748,7 @@ export default function EventViewer() {
   useEffect(() => {
     const { start, end } = getPresetDates("7days");
     fetchLogs(0, start, end);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fetchLogs]);
 
   const handlePreset = (preset: DatePreset) => {
     setActivePreset(preset);
