@@ -234,7 +234,7 @@ if (-not $SkipBuild) {
         # 1. Collect NSIS Installer
         $nsisBundleDir = Join-Path $ProjectRoot "src-tauri\target\release\bundle\nsis"
         if (Test-Path $nsisBundleDir) {
-            $nsisFiles = Get-ChildItem -Path $nsisBundleDir -Filter "*.exe" -File
+            $nsisFiles = Get-ChildItem -Path $nsisBundleDir -Filter "*$NewVersion*.exe" -File
             foreach ($f in $nsisFiles) {
                 $destName = "AIO-Troubleshooter-v$NewVersion-Setup.exe"
                 Copy-Item -Path $f.FullName -Destination (Join-Path $DistReleaseDir $destName) -Force
@@ -245,7 +245,7 @@ if (-not $SkipBuild) {
         # 2. Collect MSI Installer (if built)
         $msiBundleDir = Join-Path $ProjectRoot "src-tauri\target\release\bundle\msi"
         if (Test-Path $msiBundleDir) {
-            $msiFiles = Get-ChildItem -Path $msiBundleDir -Filter "*.msi" -File
+            $msiFiles = Get-ChildItem -Path $msiBundleDir -Filter "*$NewVersion*.msi" -File
             foreach ($f in $msiFiles) {
                 $destName = "AIO-Troubleshooter-v$NewVersion-x64.msi"
                 Copy-Item -Path $f.FullName -Destination (Join-Path $DistReleaseDir $destName) -Force

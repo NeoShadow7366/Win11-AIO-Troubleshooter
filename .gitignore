@@ -3,6 +3,8 @@ node_modules/
 
 # Build output
 dist/
+dist-release/
+temp-portable/
 src-tauri/target/
 
 # Environment

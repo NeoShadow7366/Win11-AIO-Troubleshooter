@@ -70,11 +70,12 @@ jobs:
             $tag = "v" + (Get-Content package.json -Raw | ConvertFrom-Json).version
           }
 
+          $cleanVersion = $tag.TrimStart('v')
           $outDir = "release-artifacts"
           New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
           # 1. NSIS Installer
-          $nsisFiles = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue
+          $nsisFiles = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis/*$cleanVersion*.exe" -ErrorAction SilentlyContinue
           foreach ($f in $nsisFiles) {
             $dest = "$outDir/AIO-Troubleshooter-$tag-Setup.exe"
             Copy-Item -Path $f.FullName -Destination $dest -Force
@@ -82,7 +83,7 @@ jobs:
           }
 
           # 2. MSI Installer (if generated)
-          $msiFiles = Get-ChildItem -Path "src-tauri/target/release/bundle/msi/*.msi" -ErrorAction SilentlyContinue
+          $msiFiles = Get-ChildItem -Path "src-tauri/target/release/bundle/msi/*$cleanVersion*.msi" -ErrorAction SilentlyContinue
           foreach ($f in $msiFiles) {
             $dest = "$outDir/AIO-Troubleshooter-$tag-x64.msi"
             Copy-Item -Path $f.FullName -Destination $dest -Force
