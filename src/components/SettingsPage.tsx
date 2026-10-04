@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import {
   RefreshCw,
   Monitor,
@@ -85,7 +85,7 @@ export default function SettingsPage() {
 
   // Sync close-to-tray with Rust backend
   useEffect(() => {
-    invoke("set_close_to_tray", { enabled: settings.closeToTray }).catch(() => {});
+    api.system.setCloseToTray(settings.closeToTray).catch(() => {});
   }, [settings.closeToTray]);
 
   // Notification alerts — check CPU/RAM every 10s
@@ -94,7 +94,7 @@ export default function SettingsPage() {
     if (!settings.alertsEnabled) return;
     const interval = setInterval(async () => {
       try {
-        const stats = await invoke<{ cpu_usage: number; ram_used: number; ram_total: number }>("get_system_stats");
+        const stats = await api.system.getSystemStats();
         const ramPct = stats.ram_total > 0 ? (stats.ram_used / stats.ram_total) * 100 : 0;
         const now = Date.now();
         if (now - alertCooldownRef.current < 60000) return; // 1 min cooldown

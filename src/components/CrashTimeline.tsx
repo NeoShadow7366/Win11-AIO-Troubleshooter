@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { api } from "../api";
+import { usePageVisible } from "./Layout";
 import {
   FileWarning,
   Bomb,
@@ -213,21 +214,27 @@ export default function CrashTimeline() {
   const [kindFilter, setKindFilter] = useState<Set<EventKind>>(new Set(ALL_KINDS));
   const [showOnlyCorrelated, setShowOnlyCorrelated] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
+  const isVisible = usePageVisible("crashtimeline");
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await invoke<CrashTimelineResult>("get_crash_timeline", { days });
+      const result = await api.diagnostics.getCrashTimeline(days);
       setData(result);
     } catch (e) {
-      showToast(`Failed to load timeline: ${e}`, "error");
+      showToastRef.current(`Failed to load timeline: ${e instanceof Error ? e.message : String(e)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [days, showToast]);
+  }, [days]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!isVisible) return;
+    load();
+  }, [isVisible, load]);
 
   const toggleKind = (k: EventKind) => {
     setKindFilter(prev => {

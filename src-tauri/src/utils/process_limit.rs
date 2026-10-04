@@ -70,3 +70,19 @@ pub fn acquire_ps_permit() -> PsPermit {
 pub fn active_ps_count() -> usize {
     *LIMITER.active.lock().unwrap_or_else(|e| e.into_inner())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_permit_acquisition_and_drop() {
+        let initial = active_ps_count();
+        {
+            let _permit = acquire_ps_permit();
+            assert_eq!(active_ps_count(), initial + 1);
+        }
+        assert_eq!(active_ps_count(), initial);
+    }
+}
+

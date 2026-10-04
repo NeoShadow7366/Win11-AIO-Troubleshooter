@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { FileDown, Loader2 } from "lucide-react";
 import { useToast } from "./ToastProvider";
 
@@ -10,7 +10,7 @@ export default function ExportButton() {
   const handleExport = async () => {
     setGenerating(true);
     try {
-      const html = await invoke<string>("generate_system_report");
+      const html = await api.system.generateSystemReport();
       
       // Create a Blob and trigger download
       const blob = new Blob([html], { type: "text/html" });

@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { open } from "@tauri-apps/plugin-shell";
 import {
   RefreshCw,
@@ -518,25 +518,30 @@ export default function ReliabilityHistory() {
     return saved !== null ? saved === 'true' : true;
   });
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
   const isVisible = usePageVisible("reliability");
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
       const [recs, stab] = await Promise.all([
-        invoke<ReliabilityRecord[]>("get_reliability_records"),
-        invoke<StabilityIndexEntry[]>("get_stability_index"),
+        api.diagnostics.getReliabilityRecords(),
+        api.diagnostics.getStabilityIndex(),
       ]);
       setRecords(recs);
       setStability(stab);
     } catch (e) {
-      showToast("Failed to load reliability history", "error");
+      showToastRef.current(`Failed to load reliability history: ${e instanceof Error ? e.message : String(e)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => {
+    if (!isVisible) return;
+    fetchData();
+  }, [isVisible, fetchData]);
 
   // Auto-refresh every 60s when page is visible (reliability data updates daily,
   // but a periodic refresh ensures the page stays current in long sessions)
@@ -607,7 +612,9 @@ export default function ReliabilityHistory() {
     return c;
   }, [filteredRecords]);
 
-  const currentIndex = stability.length > 0 ? stability[stability.length - 1].stability_index : null;
+  const currentIndex = (stability.length > 0 && typeof stability[stability.length - 1]?.stability_index === 'number')
+    ? stability[stability.length - 1].stability_index
+    : null;
 
   const toggleType = (t: RecordType) => {
     setActiveTypes(prev => {

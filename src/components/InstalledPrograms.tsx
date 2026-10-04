@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { api } from "../api";
 import {
   Search,
   RefreshCw,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { InstalledProgram } from "../types";
 import { useToast } from "./ToastProvider";
+import { usePageVisible } from "./Layout";
 import ConfirmDialog from "./ConfirmDialog";
 
 /* ─── Format Helpers ─── */
@@ -55,7 +56,17 @@ export default function InstalledPrograms() {
       return JSON.parse(localStorage.getItem("aio-program-favorites") || "[]");
     } catch { return []; }
   });
+  const isVisible = usePageVisible("programs");
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+  const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  useEffect(() => {
+    return () => {
+      timeoutsRef.current.forEach(clearTimeout);
+    };
+  }, []);
 
   const isFavorite = (name: string) => favorites.includes(name);
 
@@ -69,9 +80,9 @@ export default function InstalledPrograms() {
 
   const handleOpenFolder = async (location: string) => {
     try {
-      await invoke("open_path_in_explorer", { path: location });
+      await api.system.openPathInExplorer(location);
     } catch (err) {
-      showToast(`Failed to open folder: ${err}`, "error");
+      showToastRef.current(`Failed to open folder: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   };
 
@@ -83,18 +94,19 @@ export default function InstalledPrograms() {
   const fetchPrograms = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<InstalledProgram[]>("get_installed_programs");
+      const data = await api.maintenance.getInstalledPrograms();
       setPrograms(data);
     } catch (err) {
-      showToast(`Failed to load programs: ${err}`, "error");
+      showToastRef.current(`Failed to load programs: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchPrograms();
-  }, [fetchPrograms]);
+  }, [isVisible, fetchPrograms]);
 
   // Filter
   const filtered = useMemo(() => {
@@ -122,12 +134,13 @@ export default function InstalledPrograms() {
 
   const handleUninstall = async (program: InstalledProgram) => {
     try {
-      await invoke("uninstall_program", { uninstallString: program.uninstall_string });
-      showToast(`Uninstaller launched for ${program.name}`, "info");
+      await api.maintenance.uninstallProgram(program.uninstall_string);
+      showToastRef.current(`Uninstaller launched for ${program.name}`, "info");
       // Refresh after a delay
-      setTimeout(() => fetchPrograms(), 5000);
+      const tid = setTimeout(() => fetchPrograms(), 5000);
+      timeoutsRef.current.push(tid);
     } catch (err) {
-      showToast(`Uninstall failed: ${err}`, "error");
+      showToastRef.current(`Uninstall failed: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   };
 
@@ -210,11 +223,19 @@ export default function InstalledPrograms() {
                 const isSelected = selectedProgram?.name === prog.name &&
                   selectedProgram?.version === prog.version;
                 return (
-                  <button
+                  <div
+                    role="button"
+                    tabIndex={0}
                     key={`${prog.name}-${prog.version}-${i}`}
                     onClick={() => setSelectedProgram(isSelected ? null : prog)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedProgram(isSelected ? null : prog);
+                      }
+                    }}
                     className={`w-full grid grid-cols-[1fr_140px_100px_90px] gap-2 px-4 py-2.5
-                               text-left text-[12.5px] border-b border-border group
+                               text-left text-[12.5px] border-b border-border group cursor-pointer
                                transition-all duration-150
                                ${isSelected ? "bg-accent/[0.06]" : "hover:bg-surface-hover"}`}
                   >
@@ -252,7 +273,7 @@ export default function InstalledPrograms() {
                     <span className="text-text-tertiary text-[11px]">
                       {formatSize(prog.estimated_size_kb)}
                     </span>
-                  </button>
+                  </div>
                 );
               })}
             </div>

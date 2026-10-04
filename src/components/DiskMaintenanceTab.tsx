@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import {
   Trash2,
   Zap,
@@ -117,11 +117,11 @@ function CleanupSection({
   const fetchTargets = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<CleanupTarget[]>("get_cleanup_targets", { drive: selectedDrive });
+      const data = await api.disks.getCleanupTargets(selectedDrive);
       setTargets(data);
       setCheckedIds(new Set(data.map((t) => t.id)));
     } catch (err) {
-      showToast(`Failed to load cleanup targets: ${err}`, "error");
+      showToast(`Failed to load cleanup targets: ${err instanceof Error ? err.message : String(err)}`, "error");
       setTargets([]);
       setCheckedIds(new Set());
     } finally {
@@ -151,11 +151,11 @@ function CleanupSection({
     setCleaning(true);
     try {
       const ids = Array.from(checkedIds);
-      const result = await invoke<string>("run_cleanup", { drive: selectedDrive, targets: ids });
+      const result = await api.disks.runCleanup(selectedDrive, ids);
       showToast(result || "Cleanup completed successfully", "success");
       fetchTargets();
     } catch (err) {
-      showToast(`Cleanup failed: ${err}`, "error");
+      showToast(`Cleanup failed: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setCleaning(false);
     }
@@ -292,10 +292,10 @@ function OptimizeSection({
   const fetchStatus = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<OptimizeStatus[]>("get_optimize_status", { drive: selectedDrive });
+      const data = await api.disks.getOptimizeStatus(selectedDrive);
       setStatuses(data);
     } catch (err) {
-      showToast(`Failed to load optimize status: ${err}`, "error");
+      showToast(`Failed to load optimize status: ${err instanceof Error ? err.message : String(err)}`, "error");
       setStatuses([]);
     } finally {
       setLoading(false);
@@ -313,11 +313,11 @@ function OptimizeSection({
     }
     setOptimizingDrive(drive);
     try {
-      const result = await invoke<string>("run_optimize", { drive });
+      const result = await api.disks.runOptimize(drive);
       showToast(result || `Optimization of ${drive} completed`, "success");
       fetchStatus();
     } catch (err) {
-      showToast(`Optimize failed: ${err}`, "error");
+      showToast(`Optimize failed: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setOptimizingDrive(null);
     }
@@ -454,17 +454,14 @@ function ErrorCheckSection({
     setChecking(true);
     setResult(null);
     try {
-      const data = await invoke<ErrorCheckResult>("run_error_check", {
-        drive: selectedDrive,
-        fix,
-      });
+      const data = await api.disks.runErrorCheck(selectedDrive, fix);
       setResult(data);
       showToast(
         fix ? "Error check with repair completed" : "Quick scan completed",
         "success"
       );
     } catch (err) {
-      showToast(`Error check failed: ${err}`, "error");
+      showToast(`Error check failed: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setChecking(false);
     }
@@ -607,11 +604,11 @@ function MountImageSection({
     }
     setMounting(true);
     try {
-      await invoke("mount_disk_image", { path: trimmed });
+      await api.disks.mountDiskImage(trimmed);
       showToast(`Mounted ${trimmed.split("\\").pop() || trimmed}`, "success");
       setMountPath("");
     } catch (err) {
-      showToast(`Mount failed: ${err}`, "error");
+      showToast(`Mount failed: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setMounting(false);
     }
@@ -629,11 +626,11 @@ function MountImageSection({
     }
     setEjecting(true);
     try {
-      await invoke("dismount_disk_image", { path: trimmed });
+      await api.disks.dismountDiskImage(trimmed);
       showToast(`Ejected ${trimmed.split("\\").pop() || trimmed}`, "success");
       setEjectPath("");
     } catch (err) {
-      showToast(`Eject failed: ${err}`, "error");
+      showToast(`Eject failed: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setEjecting(false);
     }

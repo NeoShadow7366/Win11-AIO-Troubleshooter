@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
+import { api } from "../api";
+import { usePageVisible, useAdmin } from "./Layout";
 import {
   Folder,
   File,
@@ -37,7 +38,6 @@ import type {
   StorageBreakdownCategory,
 } from "../types";
 import { useToast } from "./ToastProvider";
-import { useAdmin } from "./Layout";
 
 /* ─── Lazy-loaded new tabs ─── */
 const DiskPartitionsTab = lazy(() => import("./DiskPartitionsTab"));
@@ -112,7 +112,10 @@ export default function DiskAnalyzer() {
   const [scanning, setScanning] = useState(false);
   const [breadcrumbs, setBreadcrumbs] = useState<{ name: string; path: string }[]>([]);
   const [activeTab, setActiveTab] = useState<SubTab>("overview");
+  const isVisible = usePageVisible("diskanalyzer");
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
   const { isAdmin, promptAdmin } = useAdmin();
 
   // Largest files state
@@ -129,11 +132,24 @@ export default function DiskAnalyzer() {
   const [healthLoading, setHealthLoading] = useState(false);
   const [healthError, setHealthError] = useState<string | null>(null);
 
+  const loadOverview = async (drive: string) => {
+    setScanning(true);
+    setBreadcrumbs([{ name: drive, path: drive }]);
+    try {
+      const data = await api.disks.getDiskOverview(drive);
+      setEntries(data);
+    } catch (err) {
+      showToastRef.current(`Scan failed: ${err instanceof Error ? err.message : String(err)}`, "error");
+    } finally {
+      setScanning(false);
+    }
+  };
+
   // Load disks on mount
   const fetchDisks = useCallback(async () => {
     setLoading(true);
     try {
-      const stats = await invoke<{ disks: DiskInfo[] }>("get_system_stats");
+      const stats = await api.system.getSystemStats();
       setDisks(stats.disks || []);
       if (stats.disks && stats.disks.length > 0) {
         const firstDrive = stats.disks[0].mount_point;
@@ -141,41 +157,26 @@ export default function DiskAnalyzer() {
         loadOverview(firstDrive);
       }
     } catch (err) {
-      showToast(`Failed to load disk info: ${err}`, "error");
+      showToastRef.current(`Failed to load disk info: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchDisks();
-  }, [fetchDisks]);
-
-  const loadOverview = async (drive: string) => {
-    setScanning(true);
-    setBreadcrumbs([{ name: drive, path: drive }]);
-    try {
-      const data = await invoke<DiskSpaceEntry[]>("get_disk_overview", { drive });
-      setEntries(data);
-    } catch (err) {
-      showToast(`Scan failed: ${err}`, "error");
-    } finally {
-      setScanning(false);
-    }
-  };
+  }, [isVisible, fetchDisks]);
 
   const drillDown = async (entry: DiskSpaceEntry) => {
     if (!entry.is_directory) return;
     setScanning(true);
     try {
-      const data = await invoke<DiskSpaceEntry[]>("scan_directory_sizes", {
-        path: entry.path,
-        depth: 0,
-      });
+      const data = await api.disks.scanDirectorySizes(entry.path, 0);
       setEntries(data);
       setBreadcrumbs((prev) => [...prev, { name: entry.name, path: entry.path }]);
     } catch (err) {
-      showToast(`Cannot scan: ${err}`, "error");
+      showToastRef.current(`Cannot scan: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setScanning(false);
     }
@@ -188,9 +189,9 @@ export default function DiskAnalyzer() {
     } else {
       setBreadcrumbs((prev) => prev.slice(0, index + 1));
       setScanning(true);
-      invoke<DiskSpaceEntry[]>("scan_directory_sizes", { path: target.path, depth: 0 })
+      api.disks.scanDirectorySizes(target.path, 0)
         .then(setEntries)
-        .catch((err) => showToast(`Scan failed: ${err}`, "error"))
+        .catch((err) => showToastRef.current(`Scan failed: ${err instanceof Error ? err.message : String(err)}`, "error"))
         .finally(() => setScanning(false));
     }
   };
@@ -199,10 +200,10 @@ export default function DiskAnalyzer() {
   const loadLargestFiles = async (drive: string) => {
     setLargestLoading(true);
     try {
-      const data = await invoke<LargeFileEntry[]>("get_largest_files", { drive, count: 50 });
+      const data = await api.disks.getLargestFiles(drive, 50);
       setLargestFiles(data);
     } catch (err) {
-      showToast(`Failed to scan largest files: ${err}`, "error");
+      showToastRef.current(`Failed to scan largest files: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLargestLoading(false);
     }
@@ -212,10 +213,10 @@ export default function DiskAnalyzer() {
   const loadFileTypes = async (drive: string) => {
     setFileTypesLoading(true);
     try {
-      const data = await invoke<FileTypeCategoryBreakdown[]>("get_file_type_breakdown", { drive });
+      const data = await api.disks.getFileTypeBreakdown(drive);
       setFileTypes(data);
     } catch (err) {
-      showToast(`Failed to scan file types: ${err}`, "error");
+      showToastRef.current(`Failed to scan file types: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setFileTypesLoading(false);
     }
@@ -226,10 +227,10 @@ export default function DiskAnalyzer() {
     setHealthLoading(true);
     setHealthError(null);
     try {
-      const data = await invoke<DiskHealthInfo>("get_disk_health", { driveLetter });
+      const data = await api.disks.getDiskHealth(driveLetter);
       setHealth(data);
     } catch (err) {
-      setHealthError(String(err));
+      setHealthError(err instanceof Error ? err.message : String(err));
       setHealth(null);
     } finally {
       setHealthLoading(false);
@@ -298,9 +299,9 @@ export default function DiskAnalyzer() {
   const openFolder = async (filePath: string) => {
     try {
       const folder = filePath.replace(/\\[^\\]+$/, "");
-      await invoke("open_path_in_explorer", { path: folder });
+      await api.system.openPathInExplorer(folder);
     } catch (err) {
-      showToast(`Failed to open folder: ${err}`, "error");
+      showToastRef.current(`Failed to open folder: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   };
 
@@ -723,10 +724,10 @@ function FileTypesTab({
   const loadFullBreakdown = async () => {
     setFullLoading(true);
     try {
-      const data = await invoke<StorageBreakdownCategory[]>("get_full_storage_breakdown", { drive: selectedDrive });
+      const data = await api.disks.getFullStorageBreakdown(selectedDrive);
       setFullBreakdown(data);
     } catch (err) {
-      showToast(`Failed to scan full drive: ${err}`, "error");
+      showToast(`Failed to scan full drive: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setFullLoading(false);
     }

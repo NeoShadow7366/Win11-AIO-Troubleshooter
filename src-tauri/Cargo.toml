@@ -15,6 +15,9 @@ sysinfo = "0.32"
 tokio = { version = "1", features = ["full"] }
 chrono = { version = "0.4", features = ["serde"] }
 regex-lite = "0.1"
+winreg = "0.52"
+log = "0.4"
+tauri-plugin-log = "2"
 
 [lib]
 name = "aio_troubleshooter_lib"

@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { open } from "@tauri-apps/plugin-shell";
 import { useAdmin } from "./Layout";
@@ -182,7 +182,7 @@ export default function StartupManager() {
   const fetchItems = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await invoke<StartupItem[]>("get_startup_items");
+      const result = await api.startup.getStartupItems();
       setItems(result);
     } catch (err) {
       showToast("Failed to load startup items", "error");
@@ -194,8 +194,8 @@ export default function StartupManager() {
   useEffect(() => {
     fetchItems();
     // Fetch Last BIOS Time
-    invoke<number>("get_last_bios_time").then((t) => {
-      if (t > 0 && t < 600) setBiosTime(t);
+    api.system.getLastBiosTime().then((t) => {
+      if (t && t > 0 && t < 600) setBiosTime(t);
     }).catch(() => {});
   }, [fetchItems]);
 
@@ -222,7 +222,7 @@ export default function StartupManager() {
     );
 
     try {
-      await invoke("toggle_startup_item", {
+      await api.startup.toggleStartupItem({
         name: item.name,
         source: item.source,
         location: item.location,
@@ -284,7 +284,7 @@ export default function StartupManager() {
       return;
     }
     try {
-      await invoke('open_path_in_explorer', { path: folderPath });
+      await api.system.openPathInExplorer(folderPath);
     } catch (err) {
       showToast("Failed to open file location", "error");
     }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef, createContext, useContext, Suspense } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { open } from "@tauri-apps/plugin-shell";
 import { ShieldAlert, ShieldCheck, X, Info, ArrowUpCircle } from "lucide-react";
 import { useToast } from "./ToastProvider";
@@ -9,6 +9,7 @@ import Sidebar from "./Sidebar";
 import Dashboard from "./Dashboard";
 import ExportButton from "./ExportButton";
 import CommandPalette from "./CommandPalette";
+import type { AlertRule, FiredAlert } from "../types";
 
 /* ─── Lazy-loaded page components ─── */
 const ProcessManager = React.lazy(() => import("./ProcessManager"));
@@ -109,7 +110,7 @@ function AdminPrompt({ onClose }: { onClose: () => void }) {
     setRelaunching(true);
     setError(null);
     try {
-      await invoke("relaunch_as_admin");
+      await api.system.relaunchAsAdmin();
       setLaunched(true);
     } catch (err: unknown) {
       console.error("Relaunch error:", err);
@@ -456,7 +457,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
   }, [theme]);
 
   useEffect(() => {
-    invoke<boolean>("is_admin")
+    api.system.isAdmin()
       .then((result) => {
         setIsAdmin(result);
         setAdminChecked(true);
@@ -477,6 +478,74 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
     });
   }, [showToast]);
 
+  // Background Smart Alerts monitoring
+  const lastAlertNotificationRef = useRef<Map<string, number>>(new Map());
+  const isAlertCheckingRef = useRef(false);
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval>;
+    let isCancelled = false;
+
+    const runAlertCheck = async () => {
+      if (isAlertCheckingRef.current) return;
+      isAlertCheckingRef.current = true;
+      try {
+        let rules: AlertRule[] = [];
+        const stored = localStorage.getItem("smart_alert_rules");
+        if (stored) {
+          try {
+            rules = JSON.parse(stored);
+          } catch {}
+        }
+        if (!rules || rules.length === 0) {
+          rules = await api.maintenance.getDefaultAlertRules();
+        }
+
+        const result = await api.maintenance.checkAlerts(rules);
+        if (isCancelled || !result?.fired?.length) return;
+
+        const now = Date.now();
+        const COOLDOWN_MS = 5 * 60 * 1000; // 5 minute notification cooldown per rule
+
+        // Find fired alerts that haven't notified recently
+        const newAlerts = result.fired.filter((a) => {
+          const lastTime = lastAlertNotificationRef.current.get(a.rule_id) ?? 0;
+          return now - lastTime > COOLDOWN_MS;
+        });
+
+        if (newAlerts.length > 0) {
+          for (const a of newAlerts) {
+            lastAlertNotificationRef.current.set(a.rule_id, now);
+          }
+
+          try {
+            const prevHistory: FiredAlert[] = JSON.parse(localStorage.getItem("smart_alert_history") || "[]");
+            const nextHistory = [...newAlerts, ...prevHistory].slice(0, 50);
+            localStorage.setItem("smart_alert_history", JSON.stringify(nextHistory));
+          } catch {}
+
+          const critical = newAlerts.filter((a) => a.severity === "critical");
+          const target = critical.length > 0 ? critical[0] : newAlerts[0];
+          showToast(`[${target.category.toUpperCase()}] ${target.title}: ${target.message}`, target.severity === "critical" ? "error" : "warning");
+        }
+      } catch (err) {
+        console.debug("Background alert check:", err);
+      } finally {
+        isAlertCheckingRef.current = false;
+      }
+    };
+
+    const initialTimeout = setTimeout(() => {
+      runAlertCheck();
+      timer = setInterval(runAlertCheck, 90_000);
+    }, 8_000);
+
+    return () => {
+      isCancelled = true;
+      clearTimeout(initialTimeout);
+      if (timer) clearInterval(timer);
+    };
+  }, [showToast]);
+
   const promptAdmin = useCallback(() => {
     if (!isAdmin) {
       setShowAdminPrompt(true);
@@ -491,16 +560,30 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ctrl+K → open command palette (works even in inputs)
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === "k") {
+      // Ctrl+K or F1 → open command palette (works even in inputs)
+      if ((e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === "k" || e.key === "K")) || e.key === "F1") {
         e.preventDefault();
         setCommandPaletteOpen(prev => !prev);
+        return;
+      }
+
+      // Ctrl+Shift+T or Ctrl+Shift+L → toggle theme (works everywhere)
+      if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key.toLowerCase() === "t" || e.key.toLowerCase() === "l")) {
+        e.preventDefault();
+        toggleTheme();
         return;
       }
 
       // Ignore other shortcuts if user is typing in an input
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+      // Ctrl+, → Settings
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ",") {
+        e.preventDefault();
+        onNavigate("settings");
+        return;
+      }
 
       // Ctrl+1 through Ctrl+9 → navigate to pages
       if (e.ctrlKey && !e.shiftKey && !e.altKey) {
@@ -528,7 +611,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onNavigate, showPageInfo, showAdminPrompt, commandPaletteOpen]);
+  }, [onNavigate, showPageInfo, showAdminPrompt, commandPaletteOpen, toggleTheme]);
 
   const adminValue = useMemo(() => ({ isAdmin, promptAdmin }), [isAdmin, promptAdmin]);
   const themeValue = useMemo(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
@@ -559,6 +642,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
             </div>
             <button
               onClick={() => setBannerDismissed(true)}
+              aria-label="Dismiss banner"
               className="flex items-center justify-center w-6 h-6 rounded text-warning/50 hover:text-warning hover:bg-warning/10 transition-all"
             >
               <X className="w-3.5 h-3.5" />

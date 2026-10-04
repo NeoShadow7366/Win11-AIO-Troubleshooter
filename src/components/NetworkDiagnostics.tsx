@@ -1,5 +1,7 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
-import { invoke, Channel } from "@tauri-apps/api/core";
+import { Channel } from "@tauri-apps/api/core";
+import { api } from "../api";
+import { usePageVisible } from "./Layout";
 import { useToast } from "./ToastProvider";
 import {
   Globe,
@@ -24,78 +26,18 @@ import {
   ArrowDown,
   ArrowUp,
 } from "lucide-react";
-import type { ProcessBandwidth, AdapterThroughput } from "../types";
+import type {
+  ProcessBandwidth,
+  AdapterThroughput,
+  NetworkConnection,
+  DnsLookupResult,
+  WifiInfo,
+  NetworkInterface,
+  AdapterStatistics,
+  CliOutput,
+} from "../types";
 
 // ─── Types ───
-
-type CliOutput =
-  | { type: "Stdout"; line: string }
-  | { type: "Stderr"; line: string }
-  | { type: "Complete"; exit_code: number }
-  | { type: "Error"; message: string };
-
-interface NetworkConnection {
-  local_address: string;
-  local_port: number;
-  remote_address: string;
-  remote_port: number;
-  state: string;
-  process_id: number;
-  process_name: string | null;
-}
-
-interface DnsRecord {
-  name: string;
-  record_type: number | null;
-  data: string | null;
-  ttl: number | null;
-}
-
-interface DnsLookupResult {
-  records: DnsRecord[];
-  query: string;
-}
-
-interface WifiInfo {
-  connected: boolean;
-  ssid: string | null;
-  signal_strength: number | null;
-  channel: number | null;
-  band: string | null;
-  auth_type: string | null;
-  bssid: string | null;
-  radio_type: string | null;
-  receive_rate_mbps: number | null;
-  transmit_rate_mbps: number | null;
-  raw_interface: string;
-}
-
-interface NetworkInterface {
-  name: string;
-  description: string;
-  status: string;
-  mac_address: string | null;
-  link_speed: string | null;
-  interface_type: string | null;
-  ipv4_address: string | null;
-  subnet_prefix: number | null;
-  ipv6_address: string | null;
-  gateway: string | null;
-  dns_servers: string | null;
-  dhcp_enabled: boolean | null;
-  interface_index: number | null;
-}
-
-interface AdapterStatistics {
-  bytes_sent: number;
-  bytes_received: number;
-  unicast_packets_sent: number;
-  unicast_packets_received: number;
-  outbound_discarded: number;
-  inbound_discarded: number;
-  outbound_errors: number;
-  inbound_errors: number;
-}
 
 type Tab = "adapters" | "connections" | "ping" | "traceroute" | "dns" | "wifi" | "bandwidth";
 
@@ -172,7 +114,10 @@ function SignalBars({ strength }: { strength: number }) {
 
 export default function NetworkDiagnostics() {
   const [activeTab, setActiveTab] = useState<Tab>("adapters");
+  const isVisible = usePageVisible("network");
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   // Connections state
   const [connections, setConnections] = useState<NetworkConnection[]>([]);
@@ -224,10 +169,10 @@ export default function NetworkDiagnostics() {
   const loadConnections = useCallback(async () => {
     setConnLoading(true);
     try {
-      const result = await invoke<NetworkConnection[]>("get_active_connections");
+      const result = await api.network.getActiveConnections();
       setConnections(result);
-    } catch (err) {
-      showToast("Failed to load network connections", "error");
+    } catch {
+      showToastRef.current("Failed to load network connections", "error");
     } finally {
       setConnLoading(false);
     }
@@ -237,10 +182,10 @@ export default function NetworkDiagnostics() {
   const loadInterfaces = useCallback(async () => {
     setIfLoading(true);
     try {
-      const result = await invoke<NetworkInterface[]>("get_network_interfaces");
+      const result = await api.network.getNetworkInterfaces();
       setInterfaces(result);
-    } catch (err) {
-      showToast("Failed to load network interfaces", "error");
+    } catch {
+      showToastRef.current("Failed to load network interfaces", "error");
     } finally {
       setIfLoading(false);
     }
@@ -250,7 +195,7 @@ export default function NetworkDiagnostics() {
   const loadAdapterStats = useCallback(async (ifIndex: number) => {
     setStatsLoading(true);
     try {
-      const stats = await invoke<AdapterStatistics>("get_adapter_statistics", { interfaceIndex: ifIndex });
+      const stats = await api.network.getAdapterStatistics(ifIndex);
       setAdapterStats(stats);
     } catch {
       setAdapterStats(null);
@@ -278,17 +223,17 @@ export default function NetworkDiagnostics() {
     setAdapterActionLoading(true);
     try {
       if (action === "enable") {
-        await invoke("enable_adapter", { interfaceIndex: selectedAdapter.interface_index });
-        showToast(`Enabled ${selectedAdapter.name}`, "success");
+        await api.network.enableAdapter(selectedAdapter.interface_index);
+        showToastRef.current(`Enabled ${selectedAdapter.name}`, "success");
       } else if (action === "disable") {
-        await invoke("disable_adapter", { interfaceIndex: selectedAdapter.interface_index });
-        showToast(`Disabled ${selectedAdapter.name}`, "success");
+        await api.network.disableAdapter(selectedAdapter.interface_index);
+        showToastRef.current(`Disabled ${selectedAdapter.name}`, "success");
       } else if (action === "restart") {
-        await invoke("restart_adapter", { interfaceIndex: selectedAdapter.interface_index });
-        showToast(`Restarted ${selectedAdapter.name}`, "success");
+        await api.network.restartAdapter(selectedAdapter.interface_index);
+        showToastRef.current(`Restarted ${selectedAdapter.name}`, "success");
       } else if (action === "renew") {
-        await invoke("renew_adapter_dhcp", { adapterName: selectedAdapter.name });
-        showToast(`DHCP renewed for ${selectedAdapter.name}`, "success");
+        await api.network.renewAdapterDhcp(selectedAdapter.name);
+        showToastRef.current(`DHCP renewed for ${selectedAdapter.name}`, "success");
       }
       // Refresh interfaces after action
       await loadInterfaces();
@@ -296,7 +241,7 @@ export default function NetworkDiagnostics() {
       setSelectedAdapter(null);
       setAdapterStats(null);
     } catch (err) {
-      showToast(`Failed to ${action} adapter: ${err}`, "error");
+      showToastRef.current(`Failed to ${action} adapter: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setAdapterActionLoading(false);
     }
@@ -306,10 +251,10 @@ export default function NetworkDiagnostics() {
   const loadWifi = useCallback(async () => {
     setWifiLoading(true);
     try {
-      const result = await invoke<WifiInfo>("get_wifi_info");
+      const result = await api.network.getWifiInfo();
       setWifiInfo(result);
-    } catch (err) {
-      showToast("Failed to load WiFi information", "error");
+    } catch {
+      showToastRef.current("Failed to load WiFi information", "error");
     } finally {
       setWifiLoading(false);
     }
@@ -317,30 +262,31 @@ export default function NetworkDiagnostics() {
 
   // Load data on tab change
   useEffect(() => {
+    if (!isVisible) return;
     if (activeTab === "adapters") loadInterfaces();
     if (activeTab === "connections") loadConnections();
     if (activeTab === "wifi") loadWifi();
     if (activeTab === "bandwidth") {
       setBwLoading(true);
       Promise.all([
-        invoke<ProcessBandwidth[]>("get_process_bandwidth").catch(() => []),
-        invoke<AdapterThroughput[]>("get_adapter_throughput").catch(() => []),
+        api.network.getProcessBandwidth().catch(() => []),
+        api.network.getAdapterThroughput().catch(() => []),
       ]).then(([procs, adapters]) => {
         setProcessBw(procs);
         setAdapterThroughput(adapters);
         setBwLoading(false);
       });
     }
-  }, [activeTab, loadConnections, loadWifi, loadInterfaces]);
+  }, [isVisible, activeTab, loadConnections, loadWifi, loadInterfaces]);
 
   // Bandwidth polling
   useEffect(() => {
-    if (activeTab !== "bandwidth") return;
+    if (!isVisible || activeTab !== "bandwidth") return;
     const interval = setInterval(async () => {
       try {
         const [procs, adapters] = await Promise.all([
-          invoke<ProcessBandwidth[]>("get_process_bandwidth").catch(() => []),
-          invoke<AdapterThroughput[]>("get_adapter_throughput").catch(() => []),
+          api.network.getProcessBandwidth().catch(() => []),
+          api.network.getAdapterThroughput().catch(() => []),
         ]);
         setProcessBw(procs);
 
@@ -365,7 +311,7 @@ export default function NetworkDiagnostics() {
       } catch { /* ignore */ }
     }, 3000);
     return () => clearInterval(interval);
-  }, [activeTab, adapterThroughput]);
+  }, [isVisible, activeTab, adapterThroughput]);
 
   const runPing = async () => {
     if (running || !host.trim()) return;
@@ -407,7 +353,7 @@ export default function NetworkDiagnostics() {
             break;
         }
       };
-      await invoke("ping_host", { host: host.trim(), count: pingCount, onOutput });
+      await api.network.pingHost(host.trim(), pingCount, onOutput);
     } catch (err) {
       setOutput((prev) => {
         const next = [...prev, { type: "stderr" as const, text: `Failed: ${err}` }];
@@ -457,7 +403,7 @@ export default function NetworkDiagnostics() {
             break;
         }
       };
-      await invoke("traceroute_host", { host: host.trim(), onOutput });
+      await api.network.tracerouteHost(host.trim(), onOutput);
     } catch (err) {
       setOutput((prev) => {
         const next = [...prev, { type: "stderr" as const, text: `Failed: ${err}` }];
@@ -472,10 +418,10 @@ export default function NetworkDiagnostics() {
     if (!dnsDomain.trim()) return;
     setDnsLoading(true);
     try {
-      const result = await invoke<DnsLookupResult>("dns_lookup", { domain: dnsDomain.trim() });
+      const result = await api.network.dnsLookup(dnsDomain.trim());
       setDnsResult(result);
-    } catch (err) {
-      showToast("DNS lookup failed", "error");
+    } catch {
+      showToastRef.current("DNS lookup failed", "error");
       setDnsResult({ records: [], query: dnsDomain });
     } finally {
       setDnsLoading(false);

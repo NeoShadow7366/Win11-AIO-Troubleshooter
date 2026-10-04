@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
 import {
@@ -26,15 +26,17 @@ export default function UsersPage() {
   const [accountSearch, setAccountSearch] = useState("");
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
   const isVisible = usePageVisible("users");
 
   const fetchUsers = useCallback(async () => {
     try {
-      const result = await invoke<UserSession[]>("get_logged_in_users");
+      const result = await api.system.getLoggedInUsers();
       setUsers(result);
       setError(null);
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Failed to fetch users";
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
       setError(msg);
     } finally {
       setLoading(false);
@@ -43,11 +45,11 @@ export default function UsersPage() {
 
   const fetchAccounts = useCallback(async () => {
     try {
-      const result = await invoke<LocalUserAccount[]>("get_all_local_users");
+      const result = await api.system.getAllLocalUsers();
       setAllAccounts(result);
       setAccountsError(null);
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Failed to fetch accounts";
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
       setAccountsError(msg);
     } finally {
       setAccountsLoading(false);
@@ -55,11 +57,10 @@ export default function UsersPage() {
   }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchUsers();
     fetchAccounts();
-    if (isVisible) {
-      intervalRef.current = setInterval(fetchUsers, 5000);
-    }
+    intervalRef.current = setInterval(fetchUsers, 5000);
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
@@ -69,12 +70,12 @@ export default function UsersPage() {
     if (!signOutTarget) return;
     setSigningOut(true);
     try {
-      const result = await invoke<string>("sign_out_user", { sessionId: signOutTarget.session_id });
-      showToast(result, "success");
+      const result = await api.system.signOutUser(signOutTarget.session_id);
+      showToastRef.current(result, "success");
       fetchUsers();
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Failed to sign out user";
-      showToast(msg, "error");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showToastRef.current(msg, "error");
     } finally {
       setSigningOut(false);
       setSignOutTarget(null);

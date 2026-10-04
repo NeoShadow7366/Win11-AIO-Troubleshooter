@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
-import { useAdmin } from "./Layout";
+import { useAdmin, usePageVisible } from "./Layout";
 import ConfirmDialog from "./ConfirmDialog";
 import type { EnvVar, EnvVarsData } from "../types";
 import {
@@ -494,15 +494,18 @@ export default function EnvironmentVars() {
   // PATH editor
   const [pathEditorVar, setPathEditorVar] = useState<EnvVar | null>(null);
 
+  const isVisible = usePageVisible("envvars");
   const { isAdmin, promptAdmin } = useAdmin();
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   // ─── Fetch ───
 
   const fetchVars = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await invoke<EnvVarsData>("get_env_vars");
+      const result = await api.config.getEnvVars();
       // Sort alphabetically
       result.user_vars.sort((a, b) =>
         a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
@@ -512,8 +515,8 @@ export default function EnvironmentVars() {
       );
       setData(result);
     } catch (err) {
-      showToast(
-        `Failed to load environment variables: ${err}`,
+      showToastRef.current(
+        `Failed to load environment variables: ${err instanceof Error ? err.message : String(err)}`,
         "error"
       );
     } finally {
@@ -522,8 +525,9 @@ export default function EnvironmentVars() {
   }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchVars();
-  }, [fetchVars]);
+  }, [isVisible, fetchVars]);
 
   // ─── Filtered vars ───
 
@@ -567,18 +571,13 @@ export default function EnvironmentVars() {
 
     setSaving(true);
     try {
-      await invoke<string>("set_env_var", {
-        scope,
-        name: name.trim(),
-        value,
-        varType,
-      });
-      showToast(`Variable "${name}" saved successfully`, "success");
+      await api.config.setEnvVar(scope, name.trim(), value, varType);
+      showToastRef.current(`Variable "${name}" saved successfully`, "success");
       setModalOpen(false);
       setEditingVar(null);
       await fetchVars();
     } catch (err) {
-      showToast(`Failed to save variable: ${err}`, "error");
+      showToastRef.current(`Failed to save variable: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setSaving(false);
     }
@@ -596,18 +595,15 @@ export default function EnvironmentVars() {
     }
 
     try {
-      await invoke<string>("delete_env_var", {
-        scope: deleteTarget.scope,
-        name: deleteTarget.name,
-      });
-      showToast(
+      await api.config.deleteEnvVar(deleteTarget.scope, deleteTarget.name);
+      showToastRef.current(
         `Variable "${deleteTarget.name}" deleted`,
         "success"
       );
       setDeleteTarget(null);
       await fetchVars();
     } catch (err) {
-      showToast(`Failed to delete variable: ${err}`, "error");
+      showToastRef.current(`Failed to delete variable: ${err instanceof Error ? err.message : String(err)}`, "error");
       setDeleteTarget(null);
     }
   };
@@ -641,20 +637,20 @@ export default function EnvironmentVars() {
 
     setSaving(true);
     try {
-      await invoke<string>("set_env_var", {
-        scope: pathEditorVar.scope,
-        name: pathEditorVar.name,
-        value: newValue,
-        varType: pathEditorVar.var_type,
-      });
-      showToast(
+      await api.config.setEnvVar(
+        pathEditorVar.scope,
+        pathEditorVar.name,
+        newValue,
+        pathEditorVar.var_type
+      );
+      showToastRef.current(
         `${pathEditorVar.scope} PATH saved successfully`,
         "success"
       );
       setPathEditorVar(null);
       await fetchVars();
     } catch (err) {
-      showToast(`Failed to save PATH: ${err}`, "error");
+      showToastRef.current(`Failed to save PATH: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setSaving(false);
     }
@@ -664,14 +660,14 @@ export default function EnvironmentVars() {
 
   const handleExport = async (scope: string) => {
     try {
-      const json = await invoke<string>("export_env_vars", { scope });
+      const json = await api.config.exportEnvVars(scope);
       await navigator.clipboard.writeText(json);
-      showToast(
+      showToastRef.current(
         `${scope} variables copied to clipboard as JSON`,
         "info"
       );
     } catch (err) {
-      showToast(`Failed to export: ${err}`, "error");
+      showToastRef.current(`Failed to export: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   };
 

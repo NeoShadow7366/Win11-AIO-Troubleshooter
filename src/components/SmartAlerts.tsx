@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { api } from "../api";
 import {
   Bell,
   BellOff,
@@ -19,35 +19,8 @@ import {
   Gauge,
 } from "lucide-react";
 import { useToast } from "./ToastProvider";
-
-// ─── Types ───
-
-interface AlertRule {
-  id: string;
-  enabled: boolean;
-  category: string;
-  threshold: number;
-  label: string;
-  description: string;
-}
-
-interface FiredAlert {
-  rule_id: string;
-  category: string;
-  severity: "warning" | "critical";
-  title: string;
-  message: string;
-  timestamp: number;
-  value: number;
-  threshold: number;
-}
-
-interface AlertCheckResult {
-  fired: FiredAlert[];
-  cpu_pct: number;
-  ram_pct: number;
-  checked_at: number;
-}
+import { usePageVisible } from "./Layout";
+import type { AlertRule, FiredAlert, AlertCheckResult } from "../types";
 
 // ─── Helpers ───
 
@@ -245,25 +218,21 @@ export default function SmartAlerts() {
   const [tab, setTab] = useState<"alerts" | "rules" | "history">("alerts");
   const [pollingInterval, setPollingInterval] = useState(60); // seconds
   const [countdown, setCountdown] = useState(0);
-  const { showToast } = useToast();
 
-  // Load default rules from backend, then merge with localStorage
-  useEffect(() => {
-    invoke<AlertRule[]>("get_default_alert_rules")
-      .then(defaults => {
-        setRules(loadRules(defaults));
-      })
-      .catch(() => {
-        setRules(loadRules([]));
-      })
-      .finally(() => setLoadingRules(false));
-  }, []);
+  const isVisible = usePageVisible("smartalerts");
+  const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
+  const rulesRef = useRef(rules);
+  rulesRef.current = rules;
 
   const runCheck = useCallback(async (silent = false) => {
-    if (rules.length === 0) return;
+    const currentRules = rulesRef.current;
+    if (currentRules.length === 0) return;
     setChecking(true);
     try {
-      const result = await invoke<AlertCheckResult>("check_alerts", { rules });
+      const result = await api.maintenance.checkAlerts(currentRules);
       setLastResult(result);
       setActiveAlerts(result.fired);
       if (result.fired.length > 0) {
@@ -275,39 +244,59 @@ export default function SmartAlerts() {
           const msg = critical > 0
             ? `${critical} critical alert${critical > 1 ? "s" : ""} detected`
             : `${warning} warning${warning > 1 ? "s" : ""} detected`;
-          showToast(msg, critical > 0 ? "error" : "warning");
+          showToastRef.current(msg, critical > 0 ? "error" : "warning");
         }
       } else if (!silent) {
-        showToast("All checks passed — no alerts", "success");
+        showToastRef.current("All checks passed — no alerts", "success");
       }
     } catch (e) {
-      if (!silent) showToast(`Alert check failed: ${e}`, "error");
+      if (!silent) showToastRef.current(`Alert check failed: ${e instanceof Error ? e.message : String(e)}`, "error");
     } finally {
       setChecking(false);
       setCountdown(pollingInterval);
     }
-  }, [rules, pollingInterval, showToast]);
+  }, [pollingInterval]);
 
-  // Auto-run on mount when rules finish loading
+  // Load default rules from backend, then merge with localStorage
   useEffect(() => {
-    if (loadingRules || rules.length === 0) return;
-    runCheck(true);
-  }, [loadingRules, runCheck]);
-
-  // Countdown timer
-  useEffect(() => {
-    if (countdown <= 0) return;
-    const t = setInterval(() => {
-      setCountdown(c => {
-        if (c <= 1) {
+    let mounted = true;
+    api.maintenance.getDefaultAlertRules()
+      .then(defaults => {
+        if (!mounted) return;
+        const loaded = loadRules(defaults);
+        setRules(loaded);
+        rulesRef.current = loaded;
+        if (loaded.length > 0) {
           runCheck(true);
-          return pollingInterval;
         }
-        return c - 1;
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setRules(loadRules([]));
+      })
+      .finally(() => {
+        if (mounted) setLoadingRules(false);
       });
+    return () => {
+      mounted = false;
+    };
+  }, [runCheck]);
+
+  // Countdown timer for automatic re-check
+  useEffect(() => {
+    if (!isVisible || countdown <= 0) return;
+    const timer = setInterval(() => {
+      setCountdown(prev => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
-    return () => clearInterval(t);
-  }, [countdown, pollingInterval, runCheck]);
+    return () => clearInterval(timer);
+  }, [isVisible, countdown]);
+
+  // Trigger check when countdown reaches 0
+  useEffect(() => {
+    if (countdown === 0 && !loadingRules && isVisible) {
+      runCheck(true);
+    }
+  }, [countdown, loadingRules, isVisible, runCheck]);
 
   const updateRule = (updated: AlertRule) => {
     const next = rules.map(r => r.id === updated.id ? updated : r);

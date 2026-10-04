@@ -1,10 +1,14 @@
 use serde::Serialize;
+use std::os::windows::process::CommandExt;
+use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 use sysinfo::{Disks, Networks, System};
 use tauri::State;
 
 use crate::utils::powershell::run_powershell;
+
+const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[derive(Debug, Serialize, Clone)]
 pub struct DiskInfo {
@@ -65,10 +69,22 @@ fn get_cached_external_ip() -> String {
 
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     if guard.1.elapsed().as_secs() >= 60 {
-        let ip = run_powershell(
-            r#"try { (Invoke-WebRequest -Uri 'https://api.ipify.org' -UseBasicParsing -TimeoutSec 3).Content } catch { 'Unavailable' }"#,
-        )
-        .unwrap_or_else(|_| "Unavailable".to_string());
+        // Use native curl.exe built into Windows 10/11 instead of spawning heavy powershell.exe
+        let ip = Command::new("curl.exe")
+            .args(["-s", "--max-time", "3", "https://api.ipify.org"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()
+            .and_then(|out| {
+                if out.status.success() {
+                    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if !s.is_empty() { Some(s) } else { None }
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| "Unavailable".to_string());
+
         *guard = (ip.clone(), Instant::now());
         ip
     } else {
@@ -94,19 +110,28 @@ fn get_cached_gpu_data() -> GpuData {
 
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     if guard.1.elapsed().as_secs() >= 2 {
-        let result = run_powershell(
-            r#"try { $nv = (nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>$null); if($nv) { $parts = $nv.Trim().Split(','); [PSCustomObject]@{GpuUsage=[float]$parts[0].Trim(); MemUsed=[uint64]$parts[1].Trim(); MemTotal=[uint64]$parts[2].Trim()} | ConvertTo-Json } else { '{}' } } catch { '{}' }"#,
-        )
-        .unwrap_or_else(|_| "{}".to_string());
+        // Execute nvidia-smi directly without spawning PowerShell process
+        let output = Command::new("nvidia-smi")
+            .args(["--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
 
-        let data = if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&result) {
-            GpuData {
-                gpu_usage: parsed.get("GpuUsage").and_then(|v| v.as_f64()).map(|v| v as f32),
-                gpu_memory_used: parsed.get("MemUsed").and_then(|v| v.as_u64()),
-                gpu_memory_total: parsed.get("MemTotal").and_then(|v| v.as_u64()),
+        let data = match output {
+            Ok(out) if out.status.success() => {
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                let first_line = stdout.lines().next().unwrap_or("");
+                let parts: Vec<&str> = first_line.split(',').map(|s| s.trim()).collect();
+                if parts.len() >= 3 {
+                    GpuData {
+                        gpu_usage: parts[0].parse::<f32>().ok(),
+                        gpu_memory_used: parts[1].parse::<u64>().ok(),
+                        gpu_memory_total: parts[2].parse::<u64>().ok(),
+                    }
+                } else {
+                    GpuData::default()
+                }
             }
-        } else {
-            GpuData::default()
+            _ => GpuData::default(),
         };
 
         *guard = (data.clone(), Instant::now());

@@ -1,5 +1,5 @@
-﻿import { useState, useMemo } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, useMemo } from "react";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import {
   Search,
@@ -313,10 +313,10 @@ export default function OsTools() {
     if (launching) return;
     setLaunching(tool.id);
     try {
-      await invoke("launch_os_tool", { toolId: tool.id });
+      await api.system.launchOsTool(tool.id);
       showToast(`Launched ${tool.label}`, "success");
     } catch (e) {
-      showToast(`Failed to launch ${tool.label}: ${e}`, "error");
+      showToast(`Failed to launch ${tool.label}: ${e instanceof Error ? e.message : String(e)}`, "error");
     } finally {
       setLaunching(null);
     }

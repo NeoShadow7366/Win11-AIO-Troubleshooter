@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { open } from "@tauri-apps/plugin-shell";
 import {
   Search,
@@ -177,7 +177,7 @@ export default function ProcessManager() {
   const fetchProcesses = useCallback(async () => {
     const scrollTop = scrollContainerRef.current?.scrollTop ?? 0;
     try {
-      const data = await invoke<ProcessInfo[]>("get_processes");
+      const data = await api.processes.getProcesses();
       setProcesses(data);
       // Restore scroll position after re-render
       requestAnimationFrame(() => {
@@ -195,7 +195,7 @@ export default function ProcessManager() {
 
   const fetchFavorites = useCallback(async () => {
     try {
-      const favs = await invoke<FavoriteItem[]>("get_favorites");
+      const favs = await api.system.getFavorites();
       setFavorites(favs.filter((f) => f.item_type === "process"));
     } catch (err) {
       console.error("Favorites fetch error:", err);
@@ -222,7 +222,7 @@ export default function ProcessManager() {
     // Mark as loading
     setIconCache((prev) => ({ ...prev, [path]: "" }));
     try {
-      const icon = await invoke<string | null>("get_process_icon", { exePath: path });
+      const icon = await api.processes.getProcessIcon(path);
       if (icon) {
         setIconCache((prev) => ({ ...prev, [path]: icon }));
       }
@@ -245,7 +245,7 @@ export default function ProcessManager() {
     setFileHash(null); setVtExpanded(false);
     setConnections([]); setConnsExpanded(false);
     try {
-      const d = await invoke<ProcessDetails>("get_process_details", { pid: proc.pid });
+      const d = await api.processes.getProcessDetails(proc.pid);
       setDetails(d);
     } catch (err) {
       console.error("Process details error:", err);
@@ -267,7 +267,7 @@ export default function ProcessManager() {
     if (!killTarget) return;
     setKilling(true);
     try {
-      await invoke("kill_process", { pid: killTarget.pid });
+      await api.processes.killProcess(killTarget.pid);
       setProcesses((prev) => prev.filter((p) => p.pid !== killTarget.pid));
       if (selectedPid === killTarget.pid) {
         setSelectedPid(null);
@@ -287,9 +287,9 @@ export default function ProcessManager() {
     const isFav = favorites.some((f) => f.name === proc.name);
     try {
       if (isFav) {
-        await invoke("remove_favorite", { itemType: "process", name: proc.name });
+        await api.system.removeFavorite("process", proc.name);
       } else {
-        await invoke("add_favorite", {
+        await api.system.addFavorite({
           itemType: "process",
           name: proc.name,
           displayName: proc.name,
@@ -321,7 +321,7 @@ export default function ProcessManager() {
       return;
     }
     try {
-      await invoke("open_path_in_explorer", { path: proc.path });
+      await api.system.openPathInExplorer(proc.path);
     } catch (err) {
       showToast("Failed to open file location", "error");
     }
@@ -332,7 +332,7 @@ export default function ProcessManager() {
     if (!killTreeTarget) return;
     setKilling(true);
     try {
-      const result = await invoke<string>("kill_process_tree", { pid: killTreeTarget.pid });
+      const result = await api.processes.killProcessTree(killTreeTarget.pid);
       showToast(result, "success");
       fetchProcesses();
       if (selectedPid === killTreeTarget.pid) {
@@ -351,7 +351,7 @@ export default function ProcessManager() {
   // ─── Suspend / Resume ───
   const handleSuspend = async (pid: number) => {
     try {
-      await invoke<string>("suspend_process", { pid });
+      await api.processes.suspendProcess(pid);
       showToast(`Process ${pid} suspended`, "success");
       fetchProcesses();
     } catch (err: any) {
@@ -362,7 +362,7 @@ export default function ProcessManager() {
 
   const handleResume = async (pid: number) => {
     try {
-      await invoke<string>("resume_process", { pid });
+      await api.processes.resumeProcess(pid);
       showToast(`Process ${pid} resumed`, "success");
       fetchProcesses();
     } catch (err: any) {
@@ -375,7 +375,7 @@ export default function ProcessManager() {
   const loadAffinity = async (pid: number) => {
     setAffinityLoading(true);
     try {
-      const info = await invoke<AffinityInfo>("get_process_affinity", { pid });
+      const info = await api.processes.getProcessAffinity(pid);
       setAffinity(info);
       setPendingAffinity(info.process_mask);
     } catch (err: any) {
@@ -389,7 +389,7 @@ export default function ProcessManager() {
   const handleApplyAffinity = async () => {
     if (!details || pendingAffinity === null) return;
     try {
-      await invoke<string>("set_process_affinity", { pid: details.pid, mask: pendingAffinity });
+      await api.processes.setProcessAffinity(details.pid, pendingAffinity);
       showToast("CPU affinity updated", "success");
       if (affinity) setAffinity({ ...affinity, process_mask: pendingAffinity });
     } catch (err: any) {
@@ -1053,7 +1053,7 @@ export default function ProcessManager() {
                             onClick={() => {
                               if (!vtExpanded && !fileHash) {
                                 setHashLoading(true);
-                                invoke<string>("get_file_hash", { path: details.path })
+                                api.processes.getFileHash(details.path!)
                                   .then(setFileHash)
                                   .catch(() => setFileHash(null))
                                   .finally(() => setHashLoading(false));
@@ -1169,7 +1169,7 @@ export default function ProcessManager() {
                               onClick={async () => {
                                 setPriorityDropdown(false);
                                 try {
-                                  await invoke("set_process_priority", { pid: details.pid, priority: level });
+                                  await api.processes.setProcessPriority(details.pid, level);
                                   setDetails({ ...details, priority: level });
                                   showToast(`Priority set to ${level}`, "success");
                                 } catch (err: any) {
@@ -1301,7 +1301,7 @@ export default function ProcessManager() {
                       onClick={() => {
                         if (!dllsExpanded && dlls.length === 0) {
                           setDllsLoading(true);
-                          invoke<ProcessDll[]>("get_process_dlls", { pid: details.pid })
+                          api.processes.getProcessDlls(details.pid)
                             .then(setDlls)
                             .catch(() => setDlls([]))
                             .finally(() => setDllsLoading(false));
@@ -1410,7 +1410,7 @@ export default function ProcessManager() {
                       onClick={() => {
                         if (!connsExpanded && connections.length === 0) {
                           setConnsLoading(true);
-                          invoke<ProcessConnection[]>("get_process_connections", { pid: details.pid })
+                          api.processes.getProcessConnections(details.pid)
                             .then(setConnections)
                             .catch(() => setConnections([]))
                             .finally(() => setConnsLoading(false));
@@ -1672,7 +1672,7 @@ export default function ProcessManager() {
               const proc = contextMenu.proc;
               setContextMenu(null);
               try {
-                await invoke<string>("set_efficiency_mode", { pid: proc.pid, enabled: true });
+                await api.processes.setEfficiencyMode(proc.pid, true);
                 showToast(`Efficiency mode enabled for ${proc.name}`, "success");
                 fetchProcesses();
               } catch (err: any) {

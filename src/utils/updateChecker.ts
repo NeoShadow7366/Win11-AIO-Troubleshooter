@@ -14,7 +14,7 @@ export interface UpdateInfo {
  * Compare semver strings (e.g. "2.1.0" vs "2.2.0").
  * Returns true if remote > current.
  */
-function isNewerVersion(remote: string, current: string): boolean {
+export function isNewerVersion(remote: string, current: string): boolean {
   const parse = (v: string) => v.replace(/^v/, "").split(".").map(Number);
   const r = parse(remote);
   const c = parse(current);

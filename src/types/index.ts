@@ -222,6 +222,28 @@ export interface CrashLogResult {
   total_count: number;
 }
 
+export interface LogChannelInfo {
+  name: string;
+  record_count: number;
+  max_size: number;
+  log_type: string;
+}
+
+export interface LogProperties {
+  log_name: string;
+  record_count: number;
+  max_size_mb: number;
+  current_size_mb: number;
+  log_mode: string;
+  is_enabled: boolean;
+  log_file_path: string;
+}
+
+export interface EventDetailResult {
+  full_message: string;
+  xml_content: string;
+}
+
 // ─── CLI Tool Output (Channel streaming) ───
 
 export type CliOutput =
@@ -698,3 +720,261 @@ export interface SnapshotDiff {
   env_vars_changed: ChangedItem<SnapshotEnvVar>[];
   total_changes: number;
 }
+
+// ─── Health Score ───
+
+export interface HealthCategory {
+  name: string;
+  score: number;
+  icon: string;
+  status: string;
+  detail: string;
+  action: string | null;
+}
+
+export interface SystemHealthScore {
+  overall_score: number;
+  overall_status: string;
+  categories: HealthCategory[];
+}
+
+// ─── Startup Items ───
+
+export interface StartupItem {
+  name: string;
+  command: string | null;
+  location: string;
+  source: string;
+  enabled: boolean;
+  publisher: string | null;
+}
+
+// ─── Network Diagnostics ───
+
+export interface NetworkInterface {
+  name: string;
+  description: string;
+  status: string;
+  mac_address: string | null;
+  link_speed: string | null;
+  interface_type: string | null;
+  ipv4_address: string | null;
+  subnet_prefix: number | null;
+  ipv6_address: string | null;
+  gateway: string | null;
+  dns_servers: string | null;
+  dhcp_enabled: boolean | null;
+  interface_index: number | null;
+}
+
+export interface NetworkConnection {
+  local_address: string;
+  local_port: number;
+  remote_address: string;
+  remote_port: number;
+  state: string;
+  process_id: number;
+  process_name: string | null;
+}
+
+export interface DnsRecord {
+  name: string;
+  record_type: number | null;
+  data: string | null;
+  ttl: number | null;
+}
+
+export interface DnsLookupResult {
+  records: DnsRecord[];
+  query: string;
+}
+
+export interface WifiInfo {
+  connected: boolean;
+  ssid: string | null;
+  signal_strength: number | null;
+  channel: number | null;
+  band: string | null;
+  auth_type: string | null;
+  bssid: string | null;
+  radio_type: string | null;
+  receive_rate_mbps: number | null;
+  transmit_rate_mbps: number | null;
+  raw_interface: string;
+}
+
+export interface AdapterStatistics {
+  bytes_sent: number;
+  bytes_received: number;
+  unicast_packets_sent: number;
+  unicast_packets_received: number;
+  outbound_discarded: number;
+  inbound_discarded: number;
+  outbound_errors: number;
+  inbound_errors: number;
+}
+
+// ─── Crash Timeline ───
+
+export type CrashTimelineEventKind =
+  | "minidump"
+  | "bsod_record"
+  | "unexpected_shutdown"
+  | "wer_crash"
+  | "reliability_failure"
+  | "critical_event"
+  | "driver_change";
+
+export interface CrashTimelineEvent {
+  timestamp: string;
+  kind: CrashTimelineEventKind;
+  severity: "critical" | "warning" | "info";
+  title: string;
+  summary: string;
+  details: [string, string][];
+  correlated: boolean;
+}
+
+export interface CrashTimelineResult {
+  events: CrashTimelineEvent[];
+  crash_timestamps: string[];
+  total_crashes: number;
+  total_app_crashes: number;
+  date_range_days: number;
+}
+
+// ─── Smart Alerts ───
+
+export interface AlertRule {
+  id: string;
+  enabled: boolean;
+  category: string;
+  threshold: number;
+  label: string;
+  description: string;
+}
+
+export interface FiredAlert {
+  rule_id: string;
+  category: string;
+  severity: "warning" | "critical";
+  title: string;
+  message: string;
+  timestamp: number;
+  value: number;
+  threshold: number;
+}
+
+export interface AlertCheckResult {
+  fired: FiredAlert[];
+  cpu_pct: number;
+  ram_pct: number;
+  checked_at: number;
+}
+
+// ─── Hardware Health ───
+
+export interface CpuTempInfo {
+  zone: string;
+  temperature_c: number;
+}
+
+export interface GpuHealthInfo {
+  name: string;
+  temperature_c: number;
+  utilization_pct: number;
+  fan_speed_pct: number | null;
+}
+
+export interface HardwareDiskHealth {
+  name: string;
+  media_type: string;
+  health_status: string;
+  operational_status: string;
+  size_bytes: number;
+  temperature_c: number | null;
+  power_on_hours: number | null;
+  read_errors: number | null;
+  write_errors: number | null;
+  wear_percentage: number | null;
+}
+
+export interface RamModule {
+  manufacturer: string;
+  speed_mhz: number;
+  capacity_bytes: number;
+}
+
+export interface RamHealthInfo {
+  modules: RamModule[];
+  total_capacity_bytes: number;
+  speed_mhz: number;
+}
+
+export interface HardwareHealth {
+  cpu_temps: CpuTempInfo[];
+  gpu_info: GpuHealthInfo | null;
+  disk_health: HardwareDiskHealth[];
+  ram_info: RamHealthInfo;
+}
+
+// ─── Security Dashboard ───
+
+export interface DefenderStatus {
+  enabled: boolean;
+  real_time_protection: boolean;
+  last_scan_time: string;
+  signature_age_days: number;
+  threats_found: number;
+  quick_scan_age_days: number;
+}
+
+export interface FirewallProfile {
+  name: string;
+  enabled: boolean;
+  default_inbound_action: string;
+  default_outbound_action: string;
+}
+
+export interface BitLockerVolume {
+  drive_letter: string;
+  protection_status: string;
+  encryption_percentage: number;
+  encryption_method: string;
+}
+
+export interface UacInfo {
+  level: number;
+  description: string;
+}
+
+export interface OpenPort {
+  port: number;
+  protocol: string;
+  process_name: string;
+  process_id: number;
+  state: string;
+  suspicious: boolean;
+  reason: string;
+}
+
+export interface SecurityUpdate {
+  title: string;
+  kb_article: string;
+  severity: string;
+  published: string;
+}
+
+export interface SecurityDashboardData {
+  defender: DefenderStatus | null;
+  firewall_profiles: FirewallProfile[];
+  bitlocker_volumes: BitLockerVolume[];
+  uac: UacInfo | null;
+  open_ports: OpenPort[];
+  security_updates: SecurityUpdate[];
+  overall_score: number;
+  overall_status: string;
+  issues: string[];
+  last_checked: string;
+}
+

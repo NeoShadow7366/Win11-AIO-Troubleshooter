@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import {
   Search,
   RefreshCw,
@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { DriverInfo } from "../types";
 import { useToast } from "./ToastProvider";
+import { usePageVisible } from "./Layout";
 
 /* ─── Device Class Icons ─── */
 const CLASS_ICONS: Record<string, React.ReactNode> = {
@@ -143,23 +144,27 @@ export default function DriverManager() {
   const [selectedDriver, setSelectedDriver] = useState<DriverInfo | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const isVisible = usePageVisible("drivers");
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   const fetchDrivers = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<DriverInfo[]>("get_drivers");
+      const data = await api.maintenance.getDrivers();
       setDrivers(data);
     } catch (err) {
-      showToast(`Failed to load drivers: ${err}`, "error");
+      showToastRef.current(`Failed to load drivers: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchDrivers();
-  }, [fetchDrivers]);
+  }, [isVisible, fetchDrivers]);
 
   // Get unique device classes for filter
   const deviceClasses = useMemo(() => {

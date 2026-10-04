@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import {
   Lock,
   Unlock,
@@ -186,9 +186,7 @@ function BitLockerSection({ selectedDrive }: { selectedDrive: string }) {
     setLoading(true);
     setError(null);
     try {
-      const result = await invoke<BitLockerStatus[]>("get_bitlocker_status", {
-        drive: selectedDrive,
-      });
+      const result = await api.disks.getBitLockerStatus(selectedDrive);
       setData(result);
     } catch (err) {
       const msg = String(err);
@@ -400,10 +398,10 @@ function DriveLetterSection({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<PhysicalDiskLayout[]>("get_physical_disks");
+      const data = await api.disks.getPhysicalDisks();
       setDisks(data);
     } catch (err) {
-      showToast(`Failed to load disks: ${err}`, "error");
+      showToast(`Failed to load disks: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
@@ -443,11 +441,11 @@ function DriveLetterSection({
     const key = `${part.disk_number}-${part.partition_number}`;
     setChangingKey(key);
     try {
-      await invoke("change_drive_letter", {
-        diskNumber: part.disk_number,
-        partitionNumber: part.partition_number,
-        newLetter,
-      });
+      await api.disks.changeDriveLetter(
+        part.disk_number,
+        part.partition_number,
+        newLetter
+      );
       showToast(
         `Drive letter changed to ${newLetter}: successfully`,
         "success"
@@ -599,10 +597,10 @@ function FormatVolumeSection({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<PhysicalDiskLayout[]>("get_physical_disks");
+      const data = await api.disks.getPhysicalDisks();
       setDisks(data);
     } catch (err) {
-      showToast(`Failed to load disks: ${err}`, "error");
+      showToast(`Failed to load disks: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
@@ -641,12 +639,12 @@ function FormatVolumeSection({
     }
     setFormatting(true);
     try {
-      await invoke("format_volume", {
-        driveLetter: formatTarget.drive_letter,
+      await api.disks.formatVolume(
+        formatTarget.drive_letter,
         fileSystem,
         label,
-        quick,
-      });
+        quick
+      );
       showToast(
         `Volume ${formatTarget.drive_letter}: formatted successfully`,
         "success"
@@ -870,10 +868,10 @@ function StorageSenseSection() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<StorageSenseConfig>("get_storage_sense_config");
+      const data = await api.disks.getStorageSenseConfig();
       setConfig(data);
     } catch (err) {
-      showToast(`Failed to load Storage Sense config: ${err}`, "error");
+      showToast(`Failed to load Storage Sense config: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
@@ -887,14 +885,14 @@ function StorageSenseSection() {
     if (!config) return;
     setToggling(true);
     try {
-      await invoke("set_storage_sense_enabled", { enabled: !config.enabled });
+      await api.disks.setStorageSenseEnabled(!config.enabled);
       setConfig({ ...config, enabled: !config.enabled });
       showToast(
         `Storage Sense ${!config.enabled ? "enabled" : "disabled"}`,
         "success"
       );
     } catch (err) {
-      showToast(`Failed to toggle Storage Sense: ${err}`, "error");
+      showToast(`Failed to toggle Storage Sense: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setToggling(false);
     }
@@ -1022,12 +1020,10 @@ function QuotasSection({ selectedDrive }: { selectedDrive: string }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<DiskQuotaEntry[]>("get_disk_quotas", {
-        drive: selectedDrive,
-      });
+      const data = await api.disks.getDiskQuotas(selectedDrive);
       setQuotas(data);
     } catch (err) {
-      showToast(`Failed to load quotas: ${err}`, "error");
+      showToast(`Failed to load quotas: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
@@ -1150,12 +1146,10 @@ function ShadowCopiesSection({ selectedDrive }: { selectedDrive: string }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<ShadowCopy[]>("get_shadow_copies", {
-        drive: selectedDrive,
-      });
+      const data = await api.disks.getShadowCopies(selectedDrive);
       setCopies(data);
     } catch (err) {
-      showToast(`Failed to load shadow copies: ${err}`, "error");
+      showToast(`Failed to load shadow copies: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }

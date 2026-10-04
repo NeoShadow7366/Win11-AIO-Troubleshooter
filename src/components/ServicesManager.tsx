@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { open } from "@tauri-apps/plugin-shell";
 import { useAdmin } from "./Layout";
@@ -47,7 +47,7 @@ export default function ServicesManager() {
 
   const fetchFavorites = useCallback(async () => {
     try {
-      const favs = await invoke<FavoriteItem[]>("get_favorites");
+      const favs = await api.services.getFavorites();
       setFavorites(favs.filter((f) => f.item_type === "service"));
     } catch (err) {
       showToast("Failed to load favorites", "error");
@@ -65,9 +65,9 @@ export default function ServicesManager() {
   const handleToggleFavorite = async (svc: ServiceInfo) => {
     try {
       if (isFavorite(svc.name)) {
-        await invoke("remove_favorite", { itemType: "service", name: svc.name });
+        await api.services.removeFavorite("service", svc.name);
       } else {
-        await invoke("add_favorite", {
+        await api.services.addFavorite({
           itemType: "service",
           name: svc.name,
           displayName: svc.display_name,
@@ -96,7 +96,7 @@ export default function ServicesManager() {
 
   const fetchServices = useCallback(async () => {
     try {
-      const data = await invoke<ServiceInfo[]>("get_services");
+      const data = await api.services.getServices();
       setServices(data);
     } catch (err) {
       showToast("Failed to load services", "error");
@@ -116,9 +116,7 @@ export default function ServicesManager() {
     setInsightError(null);
     setInsightData(null);
     try {
-      const data = await invoke<ServiceInsightResult>("get_service_insights", {
-        serviceId: serviceName,
-      });
+      const data = await api.services.getServiceInsights(serviceName);
       setInsightData(data);
     } catch (err) {
       setInsightError(String(err));
@@ -148,8 +146,11 @@ export default function ServicesManager() {
     }
     setActionLoading(service.name);
     try {
-      const cmd = action === "start" ? "start_service" : action === "stop" ? "stop_service" : "restart_service";
-      const result = await invoke<string>(cmd, { name: service.name });
+      const result = action === "start"
+        ? await api.services.startService(service.name)
+        : action === "stop"
+        ? await api.services.stopService(service.name)
+        : await api.services.restartService(service.name);
       showToast(result, "success");
       await fetchServices();
       // Refresh insight if the actioned service is currently selected
@@ -415,7 +416,7 @@ export default function ServicesManager() {
                     <button
                       onClick={async () => {
                         try {
-                          await invoke("open_services_msc");
+                          await api.system.openServicesMsc();
                         } catch (err) {
                           showToast("Failed to open Service Properties", "error");
                         }
@@ -496,7 +497,7 @@ export default function ServicesManager() {
                                 || cleanPath.match(/^"?([^"]+)"/)
                                 || [null, cleanPath.split(" -")[0].split(" /")[0]];
                               const exePath = exeMatch[1] || cleanPath;
-                              await invoke("open_path_in_explorer", { path: exePath });
+                              await api.system.openPathInExplorer(exePath);
                             } catch {
                               showToast("Could not open file location", "error");
                             }

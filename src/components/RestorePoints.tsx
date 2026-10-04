@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { api } from "../api";
 import {
   RotateCcw,
   RefreshCw,
@@ -12,7 +12,7 @@ import {
   History,
 } from "lucide-react";
 import type { RestorePoint } from "../types";
-import { useAdmin } from "./Layout";
+import { useAdmin, usePageVisible } from "./Layout";
 import { useToast } from "./ToastProvider";
 import ConfirmDialog from "./ConfirmDialog";
 
@@ -82,27 +82,38 @@ export default function RestorePoints() {
   const [confirmRestore, setConfirmRestore] = useState<RestorePoint | null>(null);
   const [creating, setCreating] = useState(false);
   const { isAdmin, promptAdmin } = useAdmin();
+  const isVisible = usePageVisible("restore");
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+  const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  useEffect(() => {
+    return () => {
+      timeoutsRef.current.forEach(clearTimeout);
+    };
+  }, []);
 
   const fetchPoints = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await invoke<RestorePoint[]>("get_restore_points");
+      const data = await api.system.getRestorePoints();
       // Sort newest first
       data.sort((a, b) => b.sequence_number - a.sequence_number);
       setPoints(data);
     } catch (err) {
       setError(String(err));
-      showToast("Failed to load restore points", "error");
+      showToastRef.current("Failed to load restore points", "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchPoints();
-  }, [fetchPoints]);
+  }, [isVisible, fetchPoints]);
 
   const handleCreate = async () => {
     if (!isAdmin) {
@@ -111,15 +122,13 @@ export default function RestorePoints() {
     }
     setCreating(true);
     try {
-      await invoke("run_cli_tool", {
-        tool: "restore_point",
-        onEvent: null,
-      });
-      showToast("Restore point created successfully", "success");
+      await api.system.createRestorePoint();
+      showToastRef.current("Restore point created successfully", "success");
       // Refresh the list
-      setTimeout(() => fetchPoints(), 2000);
+      const tid = setTimeout(() => fetchPoints(), 2000);
+      timeoutsRef.current.push(tid);
     } catch (err) {
-      showToast(`Failed to create restore point: ${err}`, "error");
+      showToastRef.current(`Failed to create restore point: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setCreating(false);
     }
@@ -131,12 +140,10 @@ export default function RestorePoints() {
       return;
     }
     try {
-      const result = await invoke<string>("restore_to_point", {
-        sequenceNumber: point.sequence_number,
-      });
-      showToast(result, "info");
+      const result = await api.system.restoreToPoint(point.sequence_number);
+      showToastRef.current(result, "info");
     } catch (err) {
-      showToast(`Restore failed: ${err}`, "error");
+      showToastRef.current(`Restore failed: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   };
 

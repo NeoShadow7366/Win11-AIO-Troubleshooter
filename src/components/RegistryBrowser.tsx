@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { useAdmin } from "./Layout";
 import ConfirmDialog from "./ConfirmDialog";
@@ -394,12 +394,14 @@ export default function RegistryBrowser() {
 
   const { isAdmin, promptAdmin } = useAdmin();
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   // ─── Fetch children for a path ───
 
   const fetchChildren = useCallback(async (path: string): Promise<TreeNodeData[]> => {
     try {
-      const children = await invoke<RegistryKey[]>("get_registry_children", { path });
+      const children = await api.config.getRegistryChildren(path);
       return children.map((k) => ({
         key: k,
         children: null,
@@ -407,10 +409,10 @@ export default function RegistryBrowser() {
         loading: false,
       }));
     } catch (err) {
-      showToast(`Failed to load registry keys: ${err}`, "error");
+      showToastRef.current(`Failed to load registry keys: ${err instanceof Error ? err.message : String(err)}`, "error");
       return [];
     }
-  }, [showToast]);
+  }, []);
 
   // ─── Initialize tree ───
 
@@ -475,7 +477,7 @@ export default function RegistryBrowser() {
       setPathInput(path);
       setValuesLoading(true);
       try {
-        const vals = await invoke<RegistryValue[]>("get_registry_values", { path });
+        const vals = await api.config.getRegistryValues(path);
         // Sort: (Default) first, then alphabetical
         vals.sort((a, b) => {
           if (a.name === "(Default)") return -1;
@@ -484,13 +486,13 @@ export default function RegistryBrowser() {
         });
         setValues(vals);
       } catch (err) {
-        showToast(`Failed to load values: ${err}`, "error");
+        showToastRef.current(`Failed to load values: ${err instanceof Error ? err.message : String(err)}`, "error");
         setValues([]);
       } finally {
         setValuesLoading(false);
       }
     },
-    [showToast]
+    []
   );
 
   // ─── Navigate to path (expand tree to it) ───
@@ -573,20 +575,16 @@ export default function RegistryBrowser() {
           ? "HKEY_CURRENT_USER"
           : "HKEY_CURRENT_USER";
 
-        const results = await invoke<RegistrySearchResult[]>("search_registry", {
-          root,
-          query: q,
-          maxResults: 50,
-        });
+        const results = await api.config.searchRegistry(root, q, 50);
         setSearchResults(results);
       } catch (err) {
-        showToast(`Search failed: ${err}`, "error");
+        showToastRef.current(`Search failed: ${err instanceof Error ? err.message : String(err)}`, "error");
         setSearchResults([]);
       } finally {
         setSearching(false);
       }
     },
-    [selectedPath, showToast]
+    [selectedPath]
   );
 
   const handleSearchChange = useCallback(
@@ -614,7 +612,12 @@ export default function RegistryBrowser() {
       }
     };
     document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
+    };
   }, []);
 
   // ─── Edit handlers ───
@@ -630,23 +633,23 @@ export default function RegistryBrowser() {
 
       setSaving(true);
       try {
-        const result = await invoke<string>("set_registry_value", {
-          path: selectedPath,
+        const result = await api.config.setRegistryValue(
+          selectedPath,
           name,
           value,
-          regType,
-        });
-        showToast(result || "Value saved successfully", "success");
+          regType
+        );
+        showToastRef.current(result || "Value saved successfully", "success");
         setEditingValue(null);
         // Refresh values
         await handleSelect(selectedPath);
       } catch (err) {
-        showToast(`Failed to set value: ${err}`, "error");
+        showToastRef.current(`Failed to set value: ${err instanceof Error ? err.message : String(err)}`, "error");
       } finally {
         setSaving(false);
       }
     },
-    [selectedPath, isAdmin, promptAdmin, showToast, handleSelect]
+    [selectedPath, isAdmin, promptAdmin, handleSelect]
   );
 
   const handleDelete = useCallback(async () => {
@@ -659,18 +662,18 @@ export default function RegistryBrowser() {
     }
 
     try {
-      const result = await invoke<string>("delete_registry_value", {
-        path: selectedPath,
-        name: deleteTarget.name,
-      });
-      showToast(result || "Value deleted successfully", "success");
+      const result = await api.config.deleteRegistryValue(
+        selectedPath,
+        deleteTarget.name
+      );
+      showToastRef.current(result || "Value deleted successfully", "success");
       setDeleteTarget(null);
       await handleSelect(selectedPath);
     } catch (err) {
-      showToast(`Failed to delete value: ${err}`, "error");
+      showToastRef.current(`Failed to delete value: ${err instanceof Error ? err.message : String(err)}`, "error");
       setDeleteTarget(null);
     }
-  }, [deleteTarget, selectedPath, isAdmin, promptAdmin, showToast, handleSelect]);
+  }, [deleteTarget, selectedPath, isAdmin, promptAdmin, handleSelect]);
 
   // ─── Path bar submit ───
 
@@ -698,7 +701,7 @@ export default function RegistryBrowser() {
 
     for (const tweak of COMMON_TWEAKS) {
       try {
-        const vals = await invoke<RegistryValue[]>("get_registry_values", { path: tweak.path });
+        const vals = await api.config.getRegistryValues(tweak.path);
         const target = vals.find((v) => v.name === tweak.valueName);
         if (!target) {
           statuses[tweak.id] = "not_applied";
@@ -730,7 +733,7 @@ export default function RegistryBrowser() {
   const applyTweak = useCallback(
     async (tweak: CommonTweak) => {
       if (!editMode) {
-        showToast("Enable Edit Mode first to apply tweaks", "error");
+        showToastRef.current("Enable Edit Mode first to apply tweaks", "error");
         return;
       }
 
@@ -740,13 +743,13 @@ export default function RegistryBrowser() {
       }
 
       try {
-        const result = await invoke<string>("set_registry_value", {
-          path: tweak.path,
-          name: tweak.valueName,
-          value: tweak.enabledValue,
-          regType: tweak.regType,
-        });
-        showToast(`${tweak.label}: Applied! ${result}`, "success");
+        const result = await api.config.setRegistryValue(
+          tweak.path,
+          tweak.valueName,
+          tweak.enabledValue,
+          tweak.regType
+        );
+        showToastRef.current(`${tweak.label}: Applied! ${result}`, "success");
         // Refresh status
         checkTweakStatuses();
         // If we're looking at the relevant key, refresh values
@@ -754,10 +757,10 @@ export default function RegistryBrowser() {
           handleSelect(tweak.path);
         }
       } catch (err) {
-        showToast(`Failed to apply ${tweak.label}: ${err}`, "error");
+        showToastRef.current(`Failed to apply ${tweak.label}: ${err instanceof Error ? err.message : String(err)}`, "error");
       }
     },
-    [editMode, isAdmin, promptAdmin, showToast, checkTweakStatuses, selectedPath, handleSelect]
+    [editMode, isAdmin, promptAdmin, checkTweakStatuses, selectedPath, handleSelect]
   );
 
   // ─── Render ───

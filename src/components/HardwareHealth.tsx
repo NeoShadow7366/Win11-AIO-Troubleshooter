@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
+import type { HardwareHealth } from "../types";
 import { useToast } from "./ToastProvider";
 import { usePageVisible, useAdmin } from "./Layout";
 import { useSettings } from "../hooks/useSettings";
@@ -16,52 +17,6 @@ import {
   Play,
   Loader2,
 } from "lucide-react";
-
-// ─── Types ───
-
-interface CpuTempInfo {
-  zone: string;
-  temperature_c: number;
-}
-
-interface GpuHealthInfo {
-  name: string;
-  temperature_c: number;
-  utilization_pct: number;
-  fan_speed_pct: number | null;
-}
-
-interface DiskHealthInfo {
-  name: string;
-  media_type: string;
-  health_status: string;
-  operational_status: string;
-  size_bytes: number;
-  temperature_c: number | null;
-  power_on_hours: number | null;
-  read_errors: number | null;
-  write_errors: number | null;
-  wear_percentage: number | null;
-}
-
-interface RamModule {
-  manufacturer: string;
-  speed_mhz: number;
-  capacity_bytes: number;
-}
-
-interface RamHealthInfo {
-  modules: RamModule[];
-  total_capacity_bytes: number;
-  speed_mhz: number;
-}
-
-interface HardwareHealth {
-  cpu_temps: CpuTempInfo[];
-  gpu_info: GpuHealthInfo | null;
-  disk_health: DiskHealthInfo[];
-  ram_info: RamHealthInfo;
-}
 
 // ─── Helpers ───
 
@@ -121,8 +76,10 @@ export default function HardwareHealth() {
   const [loading, setLoading] = useState(true);
   const [isStartingLhm, setIsStartingLhm] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
   const errorShownRef = useRef(false);
   const isVisible = usePageVisible('hardware');
   const { hardwareRefreshMs } = useSettings();
@@ -130,12 +87,12 @@ export default function HardwareHealth() {
 
   const fetchData = useCallback(async () => {
     try {
-      const result = await invoke<HardwareHealth>("get_hardware_health");
+      const result = await api.hardware.getHardwareHealth();
       setData(result);
       setLastRefresh(new Date());
     } catch (err) {
       if (!errorShownRef.current) {
-        showToast("Failed to load hardware health data", "error");
+        showToastRef.current("Failed to load hardware health data", "error");
         errorShownRef.current = true;
       }
     } finally {
@@ -144,13 +101,17 @@ export default function HardwareHealth() {
   }, []);
 
   useEffect(() => {
-    fetchData();
-    if (isVisible) {
-      intervalRef.current = setInterval(fetchData, hardwareRefreshMs);
-    }
     return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
+      timeoutsRef.current.forEach(clearTimeout);
+      timeoutsRef.current = [];
     };
+  }, []);
+
+  useEffect(() => {
+    if (!isVisible) return;
+    fetchData();
+    const interval = setInterval(fetchData, hardwareRefreshMs);
+    return () => clearInterval(interval);
   }, [fetchData, isVisible, hardwareRefreshMs]);
 
   const startLhm = async () => {
@@ -160,14 +121,14 @@ export default function HardwareHealth() {
     }
     setIsStartingLhm(true);
     try {
-      await invoke("start_lhm");
+      await api.hardware.startLhm();
       showToast("Hardware Monitor started. Waiting for sensor data...", "success");
       // Force a few quick refreshes to catch the newly available data
-      setTimeout(fetchData, 2000);
-      setTimeout(fetchData, 5000);
-      setTimeout(fetchData, 8000);
+      timeoutsRef.current.push(setTimeout(fetchData, 2000));
+      timeoutsRef.current.push(setTimeout(fetchData, 5000));
+      timeoutsRef.current.push(setTimeout(fetchData, 8000));
     } catch (err) {
-      showToast(typeof err === "string" ? err : "Failed to start hardware monitor", "error");
+      showToast(err instanceof Error ? err.message : typeof err === "string" ? err : "Failed to start hardware monitor", "error");
     } finally {
       setIsStartingLhm(false);
     }

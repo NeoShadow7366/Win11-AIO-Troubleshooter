@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { api } from "../api";
 import {
   Zap,
   RefreshCw,
@@ -16,7 +16,7 @@ import {
   BatteryMedium,
 } from "lucide-react";
 import type { PowerPlan, PowerSetting } from "../types";
-import { useAdmin } from "./Layout";
+import { useAdmin, usePageVisible } from "./Layout";
 import { useToast } from "./ToastProvider";
 import ConfirmDialog from "./ConfirmDialog";
 
@@ -105,7 +105,10 @@ export default function PowerPlanManager() {
   const [loadingSettings, setLoadingSettings] = useState<string | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
   const { isAdmin, promptAdmin } = useAdmin();
+  const isVisible = usePageVisible("power");
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   // Confirm dialogs
   const [confirmSwitch, setConfirmSwitch] = useState<PowerPlan | null>(null);
@@ -114,18 +117,19 @@ export default function PowerPlanManager() {
   const fetchPlans = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await invoke<PowerPlan[]>("get_power_plans");
+      const result = await api.system.getPowerPlans();
       setPlans(result);
     } catch (err) {
-      showToast(`Failed to load power plans: ${err}`, "error");
+      showToastRef.current(`Failed to load power plans: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchPlans();
-  }, [fetchPlans]);
+  }, [isVisible, fetchPlans]);
 
   const handleExpand = async (guid: string) => {
     if (expandedPlan === guid) {
@@ -137,10 +141,10 @@ export default function PowerPlanManager() {
     if (!planSettings[guid]) {
       setLoadingSettings(guid);
       try {
-        const settings = await invoke<PowerSetting[]>("get_power_plan_settings", { guid });
+        const settings = await api.system.getPowerPlanSettings(guid);
         setPlanSettings((prev) => ({ ...prev, [guid]: settings }));
       } catch (err) {
-        showToast(`Failed to load settings: ${err}`, "error");
+        showToastRef.current(`Failed to load settings: ${err instanceof Error ? err.message : String(err)}`, "error");
       } finally {
         setLoadingSettings(null);
       }
@@ -154,8 +158,8 @@ export default function PowerPlanManager() {
     }
     setSwitching(plan.guid);
     try {
-      await invoke<string>("set_active_power_plan", { guid: plan.guid });
-      showToast(`Switched to "${plan.name}"`, "success");
+      await api.system.setActivePowerPlan(plan.guid);
+      showToastRef.current(`Switched to "${plan.name}"`, "success");
       // Optimistic update
       setPlans((prev) =>
         prev.map((p) => ({
@@ -164,7 +168,7 @@ export default function PowerPlanManager() {
         }))
       );
     } catch (err) {
-      showToast(`Failed to switch plan: ${err}`, "error");
+      showToastRef.current(`Failed to switch plan: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setSwitching(null);
       setConfirmSwitch(null);
@@ -177,12 +181,12 @@ export default function PowerPlanManager() {
       return;
     }
     try {
-      await invoke<string>("delete_power_plan", { guid: plan.guid });
-      showToast(`Deleted "${plan.name}"`, "success");
+      await api.system.deletePowerPlan(plan.guid);
+      showToastRef.current(`Deleted "${plan.name}"`, "success");
       setPlans((prev) => prev.filter((p) => p.guid !== plan.guid));
       if (expandedPlan === plan.guid) setExpandedPlan(null);
     } catch (err) {
-      showToast(`Failed to delete: ${err}`, "error");
+      showToastRef.current(`Failed to delete: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setConfirmDelete(null);
     }
@@ -321,6 +325,7 @@ export default function PowerPlanManager() {
                       {/* Expand */}
                       <button
                         onClick={() => handleExpand(plan.guid)}
+                        aria-label={`Expand ${plan.name} settings`}
                         className="flex items-center justify-center w-7 h-7 rounded-lg
                                    text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
                                    transition-all duration-200"

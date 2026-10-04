@@ -1,5 +1,6 @@
-import { useState, useRef, useEffect, useCallback } from "react";
-import { invoke, Channel } from "@tauri-apps/api/core";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { Channel } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { useAdmin } from "./Layout";
 import ConfirmDialog from "./ConfirmDialog";
 import {
@@ -255,6 +256,7 @@ export default function QuickTools() {
   const [copied, setCopied] = useState(false);
   const [expandedInfo, setExpandedInfo] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<Category>("all");
+  const [search, setSearch] = useState("");
   const terminalRef = useRef<HTMLDivElement>(null);
   const { isAdmin, promptAdmin } = useAdmin();
 
@@ -378,7 +380,7 @@ export default function QuickTools() {
             break;
         }
       };
-      await invoke("run_cli_tool", { toolId, onOutput });
+      await api.maintenance.runCliTool(toolId, onOutput);
     } catch (err) {
       setOutput((prev) => {
         const next = [...prev, { type: "stderr" as const, text: `Failed to start: ${err}` }];
@@ -442,43 +444,69 @@ export default function QuickTools() {
     setExpandedInfo((prev) => (prev === toolId ? null : toolId));
   };
 
-  const filteredTools =
-    activeCategory === "all" || activeCategory === "healthcare"
-      ? TOOLS
-      : TOOLS.filter((t) => t.category === activeCategory);
+  const filteredTools = useMemo(() => {
+    let list =
+      activeCategory === "all" || activeCategory === "healthcare"
+        ? TOOLS
+        : TOOLS.filter((t) => t.category === activeCategory);
+
+    if (search.trim()) {
+      const q = search.toLowerCase().trim();
+      list = list.filter(
+        (t) =>
+          t.label.toLowerCase().includes(q) ||
+          t.description.toLowerCase().includes(q) ||
+          t.id.toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [activeCategory, search]);
 
   return (
     <>
     <div className="flex flex-col gap-4 h-full animate-fade-in">
-      {/* Category Tabs */}
-      <div className="flex items-center gap-1.5 flex-wrap">
-        {CATEGORIES.map(({ key, label, icon }) => (
-          <button
-            key={key}
-            onClick={() => {
-              setActiveCategory(key);
-              if (key !== "healthcare") setHealthcareActive(false);
-            }}
-            className={`flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
-                       transition-all duration-200 border
-                       ${key === "healthcare"
-                         ? activeCategory === key
-                           ? "border-success/40 bg-success/15 text-success"
-                           : "border-success/20 bg-success/[0.05] text-success/60 hover:text-success hover:bg-success/10"
-                         : activeCategory === key
-                           ? "border-accent/30 bg-accent/15 text-accent"
-                           : "border-border bg-surface text-text-secondary hover:text-text-primary hover:bg-surface-hover"
-                       }`}
-          >
-            {icon}
-            {label}
-            {key !== "all" && key !== "healthcare" && (
-              <span className="text-[10px] opacity-50 ml-0.5">
-                {TOOLS.filter((t) => t.category === key).length}
-              </span>
-            )}
-          </button>
-        ))}
+      {/* Category Tabs & Search Bar */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {CATEGORIES.map(({ key, label, icon }) => (
+            <button
+              key={key}
+              onClick={() => {
+                setActiveCategory(key);
+                if (key !== "healthcare") setHealthcareActive(false);
+              }}
+              className={`flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
+                         transition-all duration-200 border
+                         ${key === "healthcare"
+                           ? activeCategory === key
+                             ? "border-success/40 bg-success/15 text-success"
+                             : "border-success/20 bg-success/[0.05] text-success/60 hover:text-success hover:bg-success/10"
+                           : activeCategory === key
+                             ? "border-accent/30 bg-accent/15 text-accent"
+                             : "border-border bg-surface text-text-secondary hover:text-text-primary hover:bg-surface-hover"
+                         }`}
+            >
+              {icon}
+              {label}
+              {key !== "all" && key !== "healthcare" && (
+                <span className="text-[10px] opacity-50 ml-0.5">
+                  {TOOLS.filter((t) => t.category === key).length}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative min-w-[200px] max-w-xs">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search tools..."
+            className="glass-input w-full h-8 pl-8 pr-3 text-[12px]"
+          />
+        </div>
       </div>
 
       {/* Healthcare Routine Panel */}

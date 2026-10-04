@@ -1,30 +1,14 @@
 import { useEffect, useState, useRef, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
-import { usePageVisible } from "./Layout";
+import { usePageVisible, useNavigate } from "./Layout";
 import { useSettings } from "../hooks/useSettings";
 import {
   Monitor, Cpu, HardDrive, Server, Clock, Globe, Wifi, Copy, Check,
   Heart, Shield, AlertTriangle, RefreshCw, MemoryStick, Rocket, ChevronRight,
-  ChevronDown, ChevronUp, Maximize2, X,
+  ChevronDown, ChevronUp, Maximize2, X, ArrowRight, CheckCircle2,
 } from "lucide-react";
-import type { SystemStats, SystemSpecs, DiskInfo } from "../types";
-
-/* ─── Health Score Types ─── */
-interface HealthCategory {
-  name: string;
-  score: number;
-  icon: string;
-  status: string;
-  detail: string;
-  action: string | null;
-}
-
-interface SystemHealthScore {
-  overall_score: number;
-  overall_status: string;
-  categories: HealthCategory[];
-}
+import type { SystemStats, SystemSpecs, DiskInfo, SystemHealthScore } from "../types";
 
 /* ─── Icon Mapper ─── */
 const ICON_MAP: Record<string, React.ReactNode> = {
@@ -181,16 +165,80 @@ function ExpandedSparkline({ data, color, max, label, unit, formatValue, onClose
   );
 }
 
-/* ─── Health Score Card ─── */
-function HealthScoreCard({ score }: { score: SystemHealthScore | null }) {
+/* ─── Health Score Triage Helper ─── */
+function getTriageRoute(categoryName: string): { page: string; label: string } {
+  const lower = categoryName.toLowerCase();
+  if (lower.includes("disk space") || lower.includes("storage")) {
+    return { page: "diskanalyzer", label: "Open Disk Analyzer" };
+  }
+  if (lower.includes("startup")) {
+    return { page: "startup", label: "Manage Startup Apps" };
+  }
+  if (lower.includes("update")) {
+    return { page: "windowsupdate", label: "Check Windows Updates" };
+  }
+  if (lower.includes("memory") || lower.includes("ram")) {
+    return { page: "processes", label: "Inspect Processes" };
+  }
+  if (lower.includes("error") || lower.includes("event") || lower.includes("log")) {
+    return { page: "eventviewer", label: "View Event Logs" };
+  }
+  if (lower.includes("disk health") || lower.includes("smart") || lower.includes("hardware")) {
+    return { page: "hardware", label: "Hardware Health" };
+  }
+  if (lower.includes("security") || lower.includes("defender") || lower.includes("antivirus")) {
+    return { page: "security", label: "Security Dashboard" };
+  }
+  if (lower.includes("uptime") || lower.includes("reboot")) {
+    return { page: "quicktools", label: "Open Quick Tools" };
+  }
+  return { page: "quicktools", label: "Troubleshoot" };
+}
+
+/* ─── Health Score Card (1-Click Triage Assistant) ─── */
+interface HealthScoreCardProps {
+  score: SystemHealthScore | null;
+  isLoading: boolean;
+  onRescan: () => void;
+  lastScannedAt: Date | null;
+}
+
+function HealthScoreCard({ score, isLoading, onRescan, lastScannedAt }: HealthScoreCardProps) {
+  const navigate = useNavigate();
+
+  if (!score && isLoading) {
+    return (
+      <div className="glass-panel p-5 flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <div className="w-[72px] h-[72px] rounded-full shimmer" />
+          <div className="flex flex-col gap-2">
+            <div className="h-4 w-44 shimmer" />
+            <div className="h-3 w-64 shimmer" />
+          </div>
+        </div>
+        <div className="flex items-center gap-2 text-text-tertiary text-xs">
+          <RefreshCw className="w-4 h-4 animate-spin text-accent" />
+          <span>Analyzing system health...</span>
+        </div>
+      </div>
+    );
+  }
+
   if (!score) {
     return (
-      <div className="glass-panel p-5 flex items-center gap-4">
-        <div className="w-[72px] h-[72px] rounded-full shimmer" />
-        <div className="flex flex-col gap-2 flex-1">
-          <div className="h-4 w-40 shimmer" />
-          <div className="h-3 w-56 shimmer" />
+      <div className="glass-panel p-5 flex items-center justify-between">
+        <div className="flex items-center gap-3 text-text-secondary text-sm">
+          <AlertTriangle className="w-5 h-5 text-warning" />
+          <span>System health diagnostic data is not yet loaded.</span>
         </div>
+        <button
+          onClick={onRescan}
+          disabled={isLoading}
+          className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium bg-accent/15 text-accent hover:bg-accent/25 transition-colors"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+          Run Health Scan
+        </button>
       </div>
     );
   }
@@ -203,75 +251,181 @@ function HealthScoreCard({ score }: { score: SystemHealthScore | null }) {
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - (score.overall_score / 100) * circumference;
 
+  const attentionCategories = score.categories.filter((c) => c.status !== "good");
+  const hasIssues = attentionCategories.length > 0;
+
   return (
-    <div className="glass-panel p-5 hover:bg-surface-hover transition-all duration-300">
-      <div className="flex items-center gap-5">
-        {/* Score ring */}
-        <div className="relative w-[72px] h-[72px] shrink-0">
-          <svg className="w-full h-full -rotate-90" viewBox="0 0 72 72">
-            <circle cx="36" cy="36" r={radius} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="5" />
-            <circle
-              cx="36" cy="36" r={radius}
-              fill="none" stroke={scoreColor} strokeWidth="5"
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={offset}
-              style={{
-                transition: "stroke-dashoffset 1s cubic-bezier(0.4,0,0.2,1), stroke 0.5s ease",
-                filter: `drop-shadow(0 0 6px ${scoreColor}40)`,
-              }}
-            />
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-[18px] font-bold tabular-nums" style={{ color: scoreColor }}>
-              {score.overall_score}
-            </span>
+    <div className="glass-panel p-5 hover:bg-surface-hover/50 transition-all duration-300">
+      {/* Top Bar: Score + Summary + Rescan */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-center gap-5">
+          {/* Circular Score Ring */}
+          <div className="relative w-[72px] h-[72px] shrink-0">
+            <svg className="w-full h-full -rotate-90" viewBox="0 0 72 72">
+              <circle cx="36" cy="36" r={radius} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="5" />
+              <circle
+                cx="36" cy="36" r={radius}
+                fill="none" stroke={scoreColor} strokeWidth="5"
+                strokeLinecap="round"
+                strokeDasharray={circumference}
+                strokeDashoffset={offset}
+                style={{
+                  transition: "stroke-dashoffset 1s cubic-bezier(0.4,0,0.2,1), stroke 0.5s ease",
+                  filter: `drop-shadow(0 0 6px ${scoreColor}40)`,
+                }}
+              />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <span className="text-[18px] font-bold tabular-nums" style={{ color: scoreColor }}>
+                {score.overall_score}
+              </span>
+            </div>
+          </div>
+
+          {/* Headline + Status */}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 mb-1.5">
+              <Heart className="w-4 h-4" style={{ color: scoreColor }} />
+              <span className="text-[14px] font-semibold text-text-primary">System Health Rating</span>
+              <span
+                className="text-[11px] px-2 py-0.5 rounded-full font-medium capitalize"
+                style={{ backgroundColor: `${scoreColor}15`, color: scoreColor }}
+              >
+                {score.overall_status}
+              </span>
+            </div>
+
+            <p className="text-[12px] text-text-secondary">
+              {hasIssues
+                ? `${attentionCategories.length} category${attentionCategories.length > 1 ? "ies" : ""} recommend${attentionCategories.length === 1 ? "s" : ""} optimization or attention.`
+                : "All diagnosed subsystems are operating in peak health with zero critical alerts."}
+            </p>
           </div>
         </div>
 
-        {/* Details */}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-2">
-            <Heart className="w-4 h-4" style={{ color: scoreColor }} />
-            <span className="text-[14px] font-semibold text-text-primary">System Health</span>
-            <span className="text-[11px] px-2 py-0.5 rounded-full font-medium capitalize"
-                  style={{ backgroundColor: `${scoreColor}15`, color: scoreColor }}>
-              {score.overall_status}
+        {/* Scan Actions & Timestamp */}
+        <div className="flex items-center gap-3 shrink-0 self-start md:self-center">
+          {lastScannedAt && (
+            <span className="text-[11px] text-text-tertiary hidden sm:inline">
+              Last scan: {lastScannedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+            </span>
+          )}
+          <button
+            onClick={onRescan}
+            disabled={isLoading}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-hover hover:bg-border text-text-primary border border-border transition-all hover:border-text-tertiary/40 active:scale-95 disabled:opacity-50"
+            title="Perform fresh diagnostic triage scan"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin text-accent" : "text-text-tertiary"}`} />
+            <span>{isLoading ? "Scanning..." : "Rescan System"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Category Pills Matrix */}
+      <div className="mt-4 pt-3 border-t border-border flex flex-wrap gap-x-4 gap-y-2">
+        {score.categories.map((cat) => {
+          const catColor = cat.status === "good" ? "#2ed573" :
+                           cat.status === "warning" ? "#ffa502" : "#ff4757";
+          return (
+            <div key={cat.name} className="flex items-center gap-1.5 bg-surface/40 px-2 py-1 rounded-md border border-border/40">
+              <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: catColor }} />
+              <span className="text-[11px] text-text-tertiary">{cat.name}</span>
+              <span className="text-[11px] font-bold tabular-nums" style={{ color: catColor }}>
+                {cat.score}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Actionable Triage Section */}
+      {hasIssues ? (
+        <div className="mt-4 pt-3 border-t border-border">
+          <div className="flex items-center gap-2 mb-2.5">
+            <AlertTriangle className="w-3.5 h-3.5 text-warning" />
+            <span className="text-[12px] font-semibold text-text-primary uppercase tracking-wide">
+              1-Click Triage Recommendations
             </span>
           </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {score.categories.map((cat) => {
-              const catColor = cat.status === "good" ? "#2ed573" :
-                               cat.status === "warning" ? "#ffa502" : "#ff4757";
+
+          <div className="flex flex-col gap-2">
+            {attentionCategories.map((cat) => {
+              const routeInfo = getTriageRoute(cat.name);
+              const isCrit = cat.status === "critical";
+
               return (
-                <div key={cat.name} className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: catColor }} />
-                  <span className="text-[10.5px] text-text-tertiary">{cat.name}</span>
-                  <span className="text-[10.5px] font-bold tabular-nums" style={{ color: catColor }}>
-                    {cat.score}
-                  </span>
+                <div
+                  key={cat.name}
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2.5 rounded-lg border transition-all ${
+                    isCrit
+                      ? "bg-danger/5 border-danger/20 hover:border-danger/40"
+                      : "bg-warning/5 border-warning/20 hover:border-warning/40"
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span className={`mt-0.5 shrink-0 ${isCrit ? "text-danger" : "text-warning"}`}>
+                      {getIcon(cat.icon)}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[12.5px] font-medium text-text-primary">
+                          {cat.name}
+                        </span>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.2 rounded font-semibold uppercase ${
+                            isCrit ? "bg-danger/20 text-danger" : "bg-warning/20 text-warning"
+                          }`}
+                        >
+                          {cat.status}
+                        </span>
+                      </div>
+                      <p className="text-[11.5px] text-text-secondary mt-0.5">
+                        {cat.detail}
+                      </p>
+                      {cat.action && (
+                        <p className="text-[11px] text-text-tertiary mt-0.5 italic">
+                          Action: {cat.action}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={() => navigate(routeInfo.page)}
+                    className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-accent text-black hover:bg-accent/90 transition-all active:scale-95 shadow-sm"
+                  >
+                    <span>{routeInfo.label}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               );
             })}
           </div>
         </div>
-      </div>
-
-      {/* Category details (warnings/critical only) */}
-      {score.categories.filter(c => c.status !== "good").length > 0 && (
-        <div className="mt-3 pt-3 border-t border-border flex flex-col gap-1.5">
-          {score.categories.filter(c => c.status !== "good").map((cat) => (
-            <div key={cat.name} className="flex items-center gap-2 text-[11px]">
-              <span className="text-text-tertiary">{getIcon(cat.icon)}</span>
-              <span className="text-text-secondary">{cat.detail}</span>
-              {cat.action && (
-                <>
-                  <ChevronRight className="w-3 h-3 text-text-tertiary" />
-                  <span className="text-accent/60">{cat.action}</span>
-                </>
-              )}
-            </div>
-          ))}
+      ) : (
+        <div className="mt-4 pt-3 border-t border-border flex items-center justify-between text-xs text-text-tertiary">
+          <div className="flex items-center gap-2 text-success">
+            <CheckCircle2 className="w-4 h-4" />
+            <span className="font-medium text-text-secondary">No critical issues detected. System is running at optimal health.</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => navigate("quicktools")}
+              className="text-accent/80 hover:text-accent hover:underline text-xs flex items-center gap-1"
+            >
+              <span>Quick Tools</span>
+              <ChevronRight className="w-3 h-3" />
+            </button>
+            <span className="text-border">|</span>
+            <button
+              onClick={() => navigate("diskanalyzer")}
+              className="text-accent/80 hover:text-accent hover:underline text-xs flex items-center gap-1"
+            >
+              <span>Disk Analyzer</span>
+              <ChevronRight className="w-3 h-3" />
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -554,6 +708,8 @@ export default function Dashboard() {
   const [specs, setSpecs] = useState<SystemSpecs | null>(null);
   const [loading, setLoading] = useState(true);
   const [healthScore, setHealthScore] = useState<SystemHealthScore | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [lastScannedAt, setLastScannedAt] = useState<Date | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const { showToast } = useToast();
   const errorShownRef = useRef(false);
@@ -593,7 +749,7 @@ export default function Dashboard() {
   // Fetch only stats (called every 2s)
   const fetchStats = useCallback(async () => {
     try {
-      const s = await invoke<SystemStats>("get_system_stats");
+      const s = await api.system.getSystemStats();
       setStats(s);
 
       // Update history
@@ -644,17 +800,28 @@ export default function Dashboard() {
 
   // Fetch specs once on mount (expensive, rarely changes)
   useEffect(() => {
-    invoke<SystemSpecs>("get_system_specs")
+    api.system.getSystemSpecs()
       .then(setSpecs)
       .catch(() => showToast("Failed to load system specs", "error"));
   }, []);
 
-  // Fetch health score once on mount (it's expensive)
-  useEffect(() => {
-    invoke<SystemHealthScore>("get_health_score")
-      .then(setHealthScore)
-      .catch(() => showToast("Failed to load health score", "error"));
+  // Fetch health score on mount or on demand
+  const scanHealth = useCallback(async () => {
+    setHealthLoading(true);
+    try {
+      const res = await api.system.getHealthScore();
+      setHealthScore(res);
+      setLastScannedAt(new Date());
+    } catch {
+      showToast("Failed to load health score", "error");
+    } finally {
+      setHealthLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    scanHealth();
+  }, [scanHealth]);
 
   useEffect(() => {
     fetchStats();
@@ -673,7 +840,12 @@ export default function Dashboard() {
         <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
           System Health
         </h2>
-        <HealthScoreCard score={healthScore} />
+        <HealthScoreCard
+          score={healthScore}
+          isLoading={healthLoading}
+          onRescan={scanHealth}
+          lastScannedAt={lastScannedAt}
+        />
       </section>
 
       {/* System Specs */}

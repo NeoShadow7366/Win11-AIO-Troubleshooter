@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
+import { usePageVisible } from "./Layout";
 import InputDialog from "./InputDialog";
 import EventViewerModals from "./EventViewerModals";
 import {
@@ -44,26 +45,9 @@ import {
   Zap as ZapIcon,
   Group,
 } from "lucide-react";
-import type { CrashLogResult, EventLogEntry } from "../types";
+import type { CrashLogResult, EventLogEntry, LogChannelInfo, LogProperties } from "../types";
 
 type ColumnKey = "time" | "level" | "source" | "eventId" | "message";
-
-interface LogChannelInfo {
-  name: string;
-  record_count: number;
-  max_size: number;
-  log_type: string;
-}
-
-interface LogProperties {
-  log_name: string;
-  record_count: number;
-  max_size_mb: number;
-  current_size_mb: number;
-  log_mode: string;
-  is_enabled: boolean;
-  log_file_path: string;
-}
 
 type LevelFilter = "All" | "Critical" | "Error" | "Warning" | "Information" | "Verbose";
 type DatePreset = "today" | "7days" | "30days" | "custom";
@@ -71,11 +55,6 @@ type SortField = "time_created" | "level" | "source" | "event_id" | "message";
 type SortDirection = "asc" | "desc";
 type DetailTab = "general" | "xml";
 type ExportFormat = "csv" | "json" | "txt" | "html";
-
-interface EventDetailResult {
-  full_message: string;
-  xml_content: string;
-}
 
 function getPresetDates(preset: DatePreset): { start: string; end: string } {
   const now = new Date();
@@ -413,6 +392,8 @@ export default function EventViewer() {
   const [psCommand, setPsCommand] = useState("");
 
   const activeAdvancedCount = [userFilter, keywordFilter].filter(Boolean).length;
+  const isVisible = usePageVisible("eventviewer");
+  const isFetchingRef = useRef(false);
 
   const fetchLogs = useCallback(
     async (
@@ -424,6 +405,8 @@ export default function EventViewer() {
       overrideSourceFilter?: string,
       overridePageSize?: number,
     ) => {
+      if (isFetchingRef.current) return;
+      isFetchingRef.current = true;
       setLoading(true);
       setSearched(true);
       setExpandedRow(null);
@@ -445,7 +428,7 @@ export default function EventViewer() {
       const finalPageSize = overridePageSize ?? pageSize;
 
       try {
-        const data = await invoke<CrashLogResult>("get_crash_logs", {
+        const data = await api.events.getCrashLogs({
           startDate: finalStart || null,
           endDate: finalEnd || null,
           sourceFilter: finalSourceFilter || null,
@@ -464,6 +447,7 @@ export default function EventViewer() {
         showToast(`Failed to load event logs: ${err}`, "error");
         setResult({ entries: [], total_count: 0 });
       } finally {
+        isFetchingRef.current = false;
         setLoading(false);
       }
     },
@@ -647,7 +631,7 @@ export default function EventViewer() {
     if (!remoteComputer) return;
     setLoadingRemote(true);
     try {
-      const data = await invoke<CrashLogResult>("query_remote_events", {
+      const data = await api.events.queryRemoteEvents({
         computerName: remoteComputer,
         logName: remoteLog,
         level: remoteLevel === "All" ? null : remoteLevel,
@@ -672,9 +656,13 @@ export default function EventViewer() {
       return;
     }
     try {
-      const msg = await invoke<string>("attach_task_to_event", {
-        taskName, logName: taskLogName, source: taskSource,
-        eventId: taskEventId, actionType: taskActionType, actionValue: taskActionValue,
+      const msg = await api.events.attachTaskToEvent({
+        taskName,
+        logName: taskLogName,
+        source: taskSource,
+        eventId: taskEventId,
+        actionType: taskActionType,
+        actionValue: taskActionValue,
       });
       showToast(msg, "success");
       setShowAttachTask(false);
@@ -727,9 +715,9 @@ export default function EventViewer() {
     return groups.sort((a, b) => b.events.length - a.events.length).slice(0, 20);
   }, [result]);
 
-  // Live mode effect
+  // Live mode effect (gated by isVisible to prevent hidden keep-alive resource drain)
   useEffect(() => {
-    if (liveMode) {
+    if (liveMode && isVisible) {
       liveIntervalRef.current = setInterval(() => {
         fetchLogs(0);
       }, 5000);
@@ -740,9 +728,10 @@ export default function EventViewer() {
     return () => {
       if (liveIntervalRef.current) {
         clearInterval(liveIntervalRef.current);
+        liveIntervalRef.current = null;
       }
     };
-  }, [liveMode, fetchLogs]);
+  }, [liveMode, isVisible, fetchLogs]);
 
   // Auto-load on mount
   useEffect(() => {
@@ -776,7 +765,7 @@ export default function EventViewer() {
   // Open .evtx file via PowerShell file dialog
   const handleOpenEvtx = async () => {
     try {
-      const filePath = await invoke<string>("open_evtx_dialog", {});
+      const filePath = await api.events.openEvtxDialog();
       
       const path = filePath?.trim();
       if (!path) return;
@@ -787,7 +776,7 @@ export default function EventViewer() {
       setLoading(true);
       setExpandedRow(null);
       try {
-        const data = await invoke<CrashLogResult>("get_evtx_file_logs", {
+        const data = await api.events.getEvtxFileLogs({
           filePath: path,
           page: 0,
           pageSize,
@@ -855,7 +844,7 @@ export default function EventViewer() {
     setShowBrowseLogs(true);
     setLoadingChannels(true);
     try {
-      const channels = await invoke<LogChannelInfo[]>("list_log_channels", {});
+      const channels = await api.events.listLogChannels();
       setLogChannels(channels);
     } catch {
       showToast("Failed to list log channels", "error");
@@ -878,7 +867,7 @@ export default function EventViewer() {
     setSearched(true);
     setLoading(true);
     setExpandedRow(null);
-    invoke<CrashLogResult>("get_crash_logs", {
+    api.events.getCrashLogs({
       startDate: start,
       endDate: end,
       sourceFilter: null,
@@ -906,7 +895,7 @@ export default function EventViewer() {
     setLoading(true);
     setExpandedRow(null);
     try {
-      const data = await invoke<CrashLogResult>("query_xpath", {
+      const data = await api.events.queryXpath({
         logName: xpathLogName,
         xpath: xpathQuery,
         maxEvents: xpathMaxEvents,
@@ -927,7 +916,7 @@ export default function EventViewer() {
     setLoadingProps(true);
     setLogProps(null);
     try {
-      const props = await invoke<LogProperties>("get_log_properties", { logName: logPropsName });
+      const props = await api.events.getLogProperties(logPropsName);
       setLogProps(props);
     } catch {
       showToast(`Failed to get properties for ${logPropsName}`, "error");
@@ -939,7 +928,7 @@ export default function EventViewer() {
   // Phase 4: Clear log
   const handleClearLog = async (name: string) => {
     try {
-      await invoke<string>("clear_event_log", { logName: name });
+      await api.events.clearEventLog(name);
       showToast(`${name} log cleared`, "success");
       fetchLogProperties();
     } catch (e) {
@@ -957,7 +946,7 @@ export default function EventViewer() {
     const logSources = ["System", "Application", "Security"];
     for (const src of logSources) {
       try {
-        const detail = await invoke<EventDetailResult>("get_event_detail", {
+        const detail = await api.events.getEventDetail({
           logSource: src,
           timeCreated: entry.time_created,
           eventId: entry.event_id,
@@ -1036,7 +1025,7 @@ export default function EventViewer() {
       if (showSetup) logSources.push("Setup");
       if (logSources.length === 0) logSources.push("System", "Application");
 
-      const data = await invoke<CrashLogResult>("export_all_crash_logs", {
+      const data = await api.events.exportAllCrashLogs({
         startDate: startDate || null,
         endDate: endDate || null,
         sourceFilter: sourceFilter || null,

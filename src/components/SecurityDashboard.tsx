@@ -1,5 +1,6 @@
-import { useState, useCallback, useEffect } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { api } from "../api";
+import { usePageVisible } from "./Layout";
 import {
   Shield,
   RefreshCw,
@@ -205,23 +206,28 @@ export default function SecurityDashboard() {
   const [issuesOpen, setIssuesOpen] = useState(true);
   const [portsOpen, setPortsOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
+  const isVisible = usePageVisible("security");
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   const fetchData = useCallback(async (refresh = false) => {
     setLoading(true);
     try {
-      const cmd = refresh ? "refresh_security_dashboard" : "get_security_dashboard";
-      const result = await invoke<SecurityDashboardData>(cmd);
+      const result = await api.diagnostics.getSecurityDashboard(refresh);
       setData(result);
     } catch (e) {
-      showToast(`Failed to load security data: ${e}`, "error");
+      showToastRef.current(`Failed to load security data: ${e instanceof Error ? e.message : String(e)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   // Load on mount
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => {
+    if (!isVisible) return;
+    fetchData();
+  }, [isVisible, fetchData]);
 
   if (!data && !loading) {
     return (

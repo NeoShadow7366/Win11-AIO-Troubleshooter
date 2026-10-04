@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
 import { useSettings } from "../hooks/useSettings";
@@ -7,7 +7,6 @@ import {
   Activity, Download, Upload, HardDrive, Cpu, Monitor,
   ChevronDown, ChevronUp, Circle,
 } from "lucide-react";
-import type { SystemStats } from "../types";
 
 /* ─── Constants ─── */
 const TIME_WINDOWS = [
@@ -320,6 +319,8 @@ interface CsvRow {
 /* ─── Performance Monitor Page ─── */
 export default function PerformanceMonitor() {
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
   const isVisible = usePageVisible("perfmon");
   const { dashboardRefreshMs } = useSettings();
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -360,7 +361,7 @@ export default function PerformanceMonitor() {
 
   const fetchStats = useCallback(async () => {
     try {
-      const s = await invoke<SystemStats>("get_system_stats");
+      const s = await api.system.getSystemStats();
       const mp = maxPointsRef.current;
 
       const ramPct = s.ram_total > 0 ? (s.ram_used / s.ram_total) * 100 : 0;
@@ -398,12 +399,12 @@ export default function PerformanceMonitor() {
       setLoading(false);
     } catch {
       if (!errorShownRef.current) {
-        showToast("Failed to fetch system stats", "error");
+        showToastRef.current("Failed to fetch system stats", "error");
         errorShownRef.current = true;
       }
       setLoading(false);
     }
-  }, [logging, showToast]);
+  }, []);
 
   // Append CSV row on each poll when logging is active
   const loggingRef = useRef(logging);
@@ -447,10 +448,9 @@ export default function PerformanceMonitor() {
 
   // Polling
   useEffect(() => {
+    if (!isVisible) return;
     fetchStats();
-    if (isVisible) {
-      intervalRef.current = setInterval(fetchStats, dashboardRefreshMs);
-    }
+    intervalRef.current = setInterval(fetchStats, dashboardRefreshMs);
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };

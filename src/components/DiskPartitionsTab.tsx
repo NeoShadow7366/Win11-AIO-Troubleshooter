@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { api } from "../api";
 import {
   HardDrive,
   Database,
@@ -124,20 +124,22 @@ export default function DiskPartitionsTab({ isAdmin, onAdminRequired }: DiskPart
   const [selectedPartition, setSelectedPartition] = useState<string | null>(null); // "diskNum-partNum"
   const [expandedDisks, setExpandedDisks] = useState<Set<number>>(new Set());
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   const fetchDisks = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<PhysicalDiskLayout[]>("get_physical_disks");
+      const data = await api.disks.getPhysicalDisks();
       setDisks(data);
       // Expand all disks by default
       setExpandedDisks(new Set(data.map((d) => d.disk_number)));
     } catch (err) {
-      showToast(`Failed to load physical disks: ${err}`, "error");
+      showToastRef.current(`Failed to load physical disks: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
     fetchDisks();
@@ -150,11 +152,11 @@ export default function DiskPartitionsTab({ isAdmin, onAdminRequired }: DiskPart
     }
     setRescanning(true);
     try {
-      await invoke("rescan_disks");
-      showToast("Disk rescan complete", "success");
+      await api.disks.rescanDisks();
+      showToastRef.current("Disk rescan complete", "success");
       await fetchDisks();
     } catch (err) {
-      showToast(`Rescan failed: ${err}`, "error");
+      showToastRef.current(`Rescan failed: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setRescanning(false);
     }

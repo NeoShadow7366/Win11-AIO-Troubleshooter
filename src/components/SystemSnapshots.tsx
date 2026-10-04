@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { api } from "../api";
 import {
   Camera,
   RefreshCw,
@@ -29,6 +29,7 @@ import type {
   SnapshotDiff,
 } from "../types";
 import { useToast } from "./ToastProvider";
+import { usePageVisible } from "./Layout";
 import ConfirmDialog from "./ConfirmDialog";
 
 /* ─── Helpers ─── */
@@ -455,8 +456,6 @@ function DiffSection({
    ═══════════════════════════════════════════════ */
 
 export default function SystemSnapshots() {
-  const { showToast } = useToast();
-
   /* ─── State ─── */
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -468,42 +467,48 @@ export default function SystemSnapshots() {
   const [diff, setDiff] = useState<SnapshotDiff | null>(null);
   const [comparing, setComparing] = useState(false);
 
+  const isVisible = usePageVisible("snapshots");
+  const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
   /* ─── Fetch ─── */
   const fetchSnapshots = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<SnapshotSummary[]>("list_snapshots");
+      const data = await api.snapshots.listSnapshots();
       data.sort(
         (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
       );
       setSnapshots(data);
     } catch (err) {
-      showToast(`Failed to load snapshots: ${err}`, "error");
+      showToastRef.current(`Failed to load snapshots: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchSnapshots();
-  }, [fetchSnapshots]);
+  }, [isVisible, fetchSnapshots]);
 
   /* ─── Take Snapshot ─── */
   const handleTake = async () => {
     const label = snapshotLabel.trim();
     if (!label) {
-      showToast("Please enter a snapshot label", "warning");
+      showToastRef.current("Please enter a snapshot label", "warning");
       return;
     }
     setTaking(true);
     try {
-      await invoke<SnapshotSummary>("take_snapshot", { label });
-      showToast("Snapshot captured successfully", "success");
+      await api.snapshots.takeSnapshot(label);
+      showToastRef.current("Snapshot captured successfully", "success");
       setSnapshotLabel("");
       setShowNewForm(false);
       fetchSnapshots();
     } catch (err) {
-      showToast(`Failed to take snapshot: ${err}`, "error");
+      showToastRef.current(`Failed to take snapshot: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setTaking(false);
     }
@@ -512,8 +517,8 @@ export default function SystemSnapshots() {
   /* ─── Delete ─── */
   const handleDelete = async (snap: SnapshotSummary) => {
     try {
-      await invoke("delete_snapshot", { snapshotId: snap.id });
-      showToast(`Snapshot "${snap.label}" deleted`, "success");
+      await api.snapshots.deleteSnapshot(snap.id);
+      showToastRef.current(`Snapshot "${snap.label}" deleted`, "success");
       setSelected((prev) => {
         const next = new Set(prev);
         next.delete(snap.id);
@@ -524,7 +529,7 @@ export default function SystemSnapshots() {
       }
       fetchSnapshots();
     } catch (err) {
-      showToast(`Failed to delete snapshot: ${err}`, "error");
+      showToastRef.current(`Failed to delete snapshot: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
     setDeleteConfirm(null);
   };
@@ -564,13 +569,10 @@ export default function SystemSnapshots() {
 
     setComparing(true);
     try {
-      const result = await invoke<SnapshotDiff>("compare_snapshots", {
-        beforeId,
-        afterId,
-      });
+      const result = await api.snapshots.compareSnapshots(beforeId, afterId);
       setDiff(result);
     } catch (err) {
-      showToast(`Failed to compare snapshots: ${err}`, "error");
+      showToastRef.current(`Failed to compare snapshots: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setComparing(false);
     }

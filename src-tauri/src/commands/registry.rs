@@ -46,124 +46,193 @@ pub struct RegistrySearchResult {
     pub value: Option<String>,
 }
 
-/// Gets child subkeys of a registry path.
+use winreg::enums::*;
+use winreg::{RegKey, RegValue};
+
+fn resolve_hive_and_subpath(path: &str) -> Result<(RegKey, String, &'static str), String> {
+    let lower = path.to_lowercase();
+    let (hive, prefix_len, prefix) = if lower.starts_with("hklm:\\") || lower == "hklm:" || lower == "hklm" {
+        (RegKey::predef(HKEY_LOCAL_MACHINE), if lower.starts_with("hklm:\\") { 6 } else { 5 }, "HKLM:")
+    } else if lower.starts_with("hkcu:\\") || lower == "hkcu:" || lower == "hkcu" {
+        (RegKey::predef(HKEY_CURRENT_USER), if lower.starts_with("hkcu:\\") { 6 } else { 5 }, "HKCU:")
+    } else if lower.starts_with("hkcr:\\") || lower == "hkcr:" || lower == "hkcr" {
+        (RegKey::predef(HKEY_CLASSES_ROOT), if lower.starts_with("hkcr:\\") { 6 } else { 5 }, "HKCR:")
+    } else if lower.starts_with("hku:\\") || lower == "hku:" || lower == "hku" {
+        (RegKey::predef(HKEY_USERS), if lower.starts_with("hku:\\") { 5 } else { 4 }, "HKU:")
+    } else if lower.starts_with("hkcc:\\") || lower == "hkcc:" || lower == "hkcc" {
+        (RegKey::predef(HKEY_CURRENT_CONFIG), if lower.starts_with("hkcc:\\") { 6 } else { 5 }, "HKCC:")
+    } else {
+        return Err(format!(
+            "Invalid registry path '{}': must start with HKLM:\\, HKCU:\\, HKCR:\\, HKU:\\, or HKCC:\\",
+            path
+        ));
+    };
+
+    let subpath = if path.len() > prefix_len {
+        path[prefix_len..].trim_matches('\\').to_string()
+    } else {
+        String::new()
+    };
+
+    Ok((hive, subpath, prefix))
+}
+
+fn format_native_reg_value(val: &RegValue) -> (String, String) {
+    match val.vtype {
+        REG_SZ => {
+            (decode_utf16_string(&val.bytes), "String".to_string())
+        }
+        REG_EXPAND_SZ => {
+            (decode_utf16_string(&val.bytes), "ExpandString".to_string())
+        }
+        REG_DWORD => {
+            let num = if val.bytes.len() >= 4 {
+                u32::from_ne_bytes([val.bytes[0], val.bytes[1], val.bytes[2], val.bytes[3]])
+            } else {
+                0
+            };
+            (format!("0x{:08X} ({})", num, num), "DWord".to_string())
+        }
+        REG_QWORD => {
+            let num = if val.bytes.len() >= 8 {
+                u64::from_ne_bytes(val.bytes[0..8].try_into().unwrap_or([0; 8]))
+            } else {
+                0
+            };
+            (format!("0x{:016X} ({})", num, num), "QWord".to_string())
+        }
+        REG_BINARY => {
+            let hex = val.bytes.iter().map(|b| format!("{:02X}", b)).collect::<Vec<_>>().join(" ");
+            (hex, "Binary".to_string())
+        }
+        REG_MULTI_SZ => {
+            (decode_multi_sz(&val.bytes), "MultiString".to_string())
+        }
+        _ => {
+            let hex = val.bytes.iter().map(|b| format!("{:02X}", b)).collect::<Vec<_>>().join(" ");
+            (hex, format!("{:?}", val.vtype))
+        }
+    }
+}
+
+fn decode_utf16_string(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    let u16_slice: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|chunk| u16::from_ne_bytes([chunk[0], chunk[1]]))
+        .collect();
+    let trimmed = match u16_slice.iter().position(|&c| c == 0) {
+        Some(pos) => &u16_slice[..pos],
+        None => &u16_slice[..],
+    };
+    String::from_utf16_lossy(trimmed)
+}
+
+fn decode_multi_sz(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    let u16_slice: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|chunk| u16::from_ne_bytes([chunk[0], chunk[1]]))
+        .collect();
+    let mut lines = Vec::new();
+    let mut current = Vec::new();
+    for &ch in &u16_slice {
+        if ch == 0 {
+            if !current.is_empty() {
+                lines.push(String::from_utf16_lossy(&current));
+                current.clear();
+            }
+        } else {
+            current.push(ch);
+        }
+    }
+    if !current.is_empty() {
+        lines.push(String::from_utf16_lossy(&current));
+    }
+    lines.join("\n")
+}
+
+/// Gets child subkeys of a registry path (Native Win32 implementation).
 #[tauri::command]
 pub async fn get_registry_children(path: String) -> Result<Vec<RegistryKey>, String> {
     tokio::task::spawn_blocking(move || {
-        let sanitized = path.replace('\'', "''");
-        let script = format!(
-            r#"
-$path = '{}'
-try {{
-    $children = Get-ChildItem "Registry::$path" -ErrorAction Stop | ForEach-Object {{
-        $childCount = 0
-        try {{ $childCount = @(Get-ChildItem $_.PSPath -ErrorAction SilentlyContinue).Count }} catch {{}}
-        [PSCustomObject]@{{
-            name = $_.PSChildName
-            path = $_.Name -replace '^HKEY_CURRENT_USER', 'HKCU:' -replace '^HKEY_LOCAL_MACHINE', 'HKLM:' -replace '^HKEY_CLASSES_ROOT', 'HKCR:' -replace '^HKEY_USERS', 'HKU:' -replace '^HKEY_CURRENT_CONFIG', 'HKCC:'
-            child_count = $childCount
-        }}
-    }}
-    if ($children) {{ $children | ConvertTo-Json -Depth 3 -Compress }} else {{ '[]' }}
-}} catch {{ Write-Error $_.Exception.Message }}
-"#,
-            sanitized
-        );
-
-        let raw = run_powershell(&script)?;
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed == "[]" {
-            return Ok(vec![]);
-        }
-
-        let parsed: serde_json::Value =
-            serde_json::from_str(trimmed).map_err(|e| format!("JSON parse error: {}", e))?;
-
-        let items = match &parsed {
-            serde_json::Value::Array(arr) => arr.clone(),
-            serde_json::Value::Object(_) => vec![parsed],
-            _ => return Ok(vec![]),
+        let (hive, subpath, prefix) = resolve_hive_and_subpath(&path)?;
+        let key = if subpath.is_empty() {
+            hive
+        } else {
+            hive.open_subkey_with_flags(&subpath, KEY_READ)
+                .map_err(|e| format!("Failed to open registry key '{}': {}", path, e))?
         };
 
-        let keys: Vec<RegistryKey> = items
-            .iter()
-            .filter_map(|v| {
-                Some(RegistryKey {
-                    name: v.get("name")?.as_str()?.to_string(),
-                    path: v.get("path")?.as_str()?.to_string(),
-                    child_count: v
-                        .get("child_count")
-                        .and_then(|c| c.as_u64())
-                        .unwrap_or(0) as u32,
-                })
-            })
-            .collect();
+        let mut keys = Vec::new();
+        for subkey_name in key.enum_keys().filter_map(|r| r.ok()) {
+            let child_path = if subpath.is_empty() {
+                format!("{}\\{}", prefix, subkey_name)
+            } else {
+                format!("{}\\{}\\{}", prefix, subpath, subkey_name)
+            };
 
+            let child_count = match key.open_subkey_with_flags(&subkey_name, KEY_READ) {
+                Ok(child_key) => child_key.enum_keys().count() as u32,
+                Err(_) => 0,
+            };
+
+            keys.push(RegistryKey {
+                name: subkey_name,
+                path: child_path,
+                child_count,
+            });
+        }
+
+        // Alphabetical sort by key name
+        keys.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
         Ok(keys)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
-/// Gets all values at a registry path.
+/// Gets all values at a registry path (Native Win32 implementation).
 #[tauri::command]
 pub async fn get_registry_values(path: String) -> Result<Vec<RegistryValue>, String> {
     tokio::task::spawn_blocking(move || {
-        let sanitized = path.replace('\'', "''");
-        let script = format!(
-            r#"
-$path = '{}'
-try {{
-    $key = Get-Item "Registry::$path" -ErrorAction Stop
-    $values = @()
-    foreach ($name in $key.GetValueNames()) {{
-        $kind = $key.GetValueKind($name)
-        $rawVal = $key.GetValue($name)
-        $data = switch ($kind) {{
-            'DWord' {{ '0x{{0:X8}} ({{0}})' -f $rawVal }}
-            'QWord' {{ '0x{{0:X16}} ({{0}})' -f $rawVal }}
-            'Binary' {{ ($rawVal | ForEach-Object {{ '{{0:X2}}' -f $_ }}) -join ' ' }}
-            'MultiString' {{ $rawVal -join "`n" }}
-            default {{ [string]$rawVal }}
-        }}
-        $displayName = if ($name -eq '') {{ '(Default)' }} else {{ $name }}
-        $values += [PSCustomObject]@{{
-            name = $displayName
-            data = $data
-            reg_type = $kind.ToString()
-        }}
-    }}
-    if ($values.Count -gt 0) {{ $values | ConvertTo-Json -Depth 3 -Compress }} else {{ '[]' }}
-}} catch {{ Write-Error $_.Exception.Message }}
-"#,
-            sanitized
-        );
-
-        let raw = run_powershell(&script)?;
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed == "[]" {
-            return Ok(vec![]);
-        }
-
-        let parsed: serde_json::Value =
-            serde_json::from_str(trimmed).map_err(|e| format!("JSON parse error: {}", e))?;
-
-        let items = match &parsed {
-            serde_json::Value::Array(arr) => arr.clone(),
-            serde_json::Value::Object(_) => vec![parsed],
-            _ => return Ok(vec![]),
+        let (hive, subpath, _) = resolve_hive_and_subpath(&path)?;
+        let key = if subpath.is_empty() {
+            hive
+        } else {
+            hive.open_subkey_with_flags(&subpath, KEY_READ)
+                .map_err(|e| format!("Failed to open registry key '{}': {}", path, e))?
         };
 
-        let values: Vec<RegistryValue> = items
-            .iter()
-            .filter_map(|v| {
-                Some(RegistryValue {
-                    name: v.get("name")?.as_str()?.to_string(),
-                    data: v.get("data")?.as_str().unwrap_or("").to_string(),
-                    reg_type: v.get("reg_type")?.as_str()?.to_string(),
-                })
-            })
-            .collect();
+        let mut values = Vec::new();
+        for (name, val) in key.enum_values().filter_map(|r| r.ok()) {
+            let (data, reg_type) = format_native_reg_value(&val);
+            let display_name = if name.is_empty() {
+                "(Default)".to_string()
+            } else {
+                name
+            };
+            values.push(RegistryValue {
+                name: display_name,
+                data,
+                reg_type,
+            });
+        }
+
+        // Sort: (Default) first, then alphabetical
+        values.sort_by(|a, b| {
+            if a.name == "(Default)" {
+                std::cmp::Ordering::Less
+            } else if b.name == "(Default)" {
+                std::cmp::Ordering::Greater
+            } else {
+                a.name.to_lowercase().cmp(&b.name.to_lowercase())
+            }
+        });
 
         Ok(values)
     })
@@ -394,3 +463,27 @@ if ($results.Count -gt 0) {{ $results | ConvertTo-Json -Depth 3 -Compress }} els
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_native_registry_children() {
+        let keys = get_registry_children("HKLM:\\SOFTWARE".to_string()).await;
+        assert!(keys.is_ok(), "HKLM:\\SOFTWARE should resolve");
+        let list = keys.unwrap();
+        assert!(!list.is_empty(), "HKLM:\\SOFTWARE should have child keys");
+        assert!(list.iter().any(|k| k.name.to_lowercase() == "microsoft"));
+    }
+
+    #[tokio::test]
+    async fn test_native_registry_values() {
+        let values = get_registry_values("HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion".to_string()).await;
+        assert!(values.is_ok(), "CurrentVersion key should resolve");
+        let list = values.unwrap();
+        assert!(!list.is_empty(), "CurrentVersion key should have values");
+        assert!(list.iter().any(|v| v.name == "ProductName" || v.name == "EditionID"));
+    }
+}
+

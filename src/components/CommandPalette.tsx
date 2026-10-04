@@ -3,68 +3,371 @@ import {
   LayoutDashboard, Cpu, Settings, FileText, Search, Wrench, Skull, Zap,
   Thermometer, Power, Network, History, CircuitBoard, CalendarClock, Package,
   PieChart, ShieldCheck, CloudDownload, Users, BarChart3, Activity,
-  Terminal, FileEdit, Battery, BookKey, Command,
+  Terminal, FileEdit, Battery, BookKey, Command, Sun, Trash2,
+  FileDown, Bell, MonitorCheck, Camera, Layers, HeartPulse, SlidersHorizontal,
+  Loader2, Sparkles, Check
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { api } from "../api";
+import { Channel } from "@tauri-apps/api/core";
+import { useToast } from "./ToastProvider";
+import { useTheme } from "./Layout";
+import type { CliOutput } from "../types";
 
-interface PageEntry {
+export type PaletteFilter = "all" | "pages" | "actions";
+
+export interface PaletteItem {
   id: string;
+  type: "page" | "action";
   label: string;
   section: string;
   icon: ReactNode;
+  description?: string;
   shortcut?: string;
+  keywords: string[];
 }
 
-// All pages with their icons and sections
-const ALL_PAGES: PageEntry[] = [
+const ALL_PAGES: PaletteItem[] = [
   // Overview
-  { id: "dashboard",       label: "Dashboard",         section: "Overview",  icon: <LayoutDashboard className="w-4 h-4" />, shortcut: "Ctrl+1" },
+  {
+    id: "dashboard",
+    type: "page",
+    label: "Dashboard",
+    section: "Overview",
+    icon: <LayoutDashboard className="w-4 h-4" />,
+    shortcut: "Ctrl+1",
+    keywords: ["home", "overview", "system stats", "cpu", "memory", "specs"],
+  },
+  {
+    id: "smartalerts",
+    type: "page",
+    label: "Smart Alerts",
+    section: "Overview",
+    icon: <Bell className="w-4 h-4" />,
+    keywords: ["notifications", "rules", "thresholds", "warnings", "health"],
+  },
+
   // Monitor
-  { id: "processes",       label: "Processes",         section: "Monitor",   icon: <Cpu className="w-4 h-4" />, shortcut: "Ctrl+2" },
-  { id: "services",        label: "Services",          section: "Monitor",   icon: <Settings className="w-4 h-4" />, shortcut: "Ctrl+3" },
-  { id: "hardware",        label: "Hardware Health",    section: "Monitor",   icon: <Thermometer className="w-4 h-4" />, shortcut: "Ctrl+4" },
-  { id: "perfmon",         label: "Performance",       section: "Monitor",   icon: <Activity className="w-4 h-4" /> },
-  { id: "network",         label: "Network Diag.",     section: "Monitor",   icon: <Network className="w-4 h-4" />, shortcut: "Ctrl+5" },
-  { id: "drivers",         label: "Driver Manager",    section: "Monitor",   icon: <CircuitBoard className="w-4 h-4" /> },
-  { id: "diskanalyzer",    label: "Disk Analyzer",     section: "Monitor",   icon: <PieChart className="w-4 h-4" /> },
-  { id: "firewall",        label: "Firewall Manager",  section: "Monitor",   icon: <ShieldCheck className="w-4 h-4" /> },
-  { id: "users",           label: "Users",             section: "Monitor",   icon: <Users className="w-4 h-4" /> },
+  {
+    id: "hardware",
+    type: "page",
+    label: "Hardware Health",
+    section: "Monitor",
+    icon: <Thermometer className="w-4 h-4" />,
+    shortcut: "Ctrl+4",
+    keywords: ["temperatures", "cpu temp", "gpu", "disks", "ram modules", "sensors"],
+  },
+  {
+    id: "processes",
+    type: "page",
+    label: "Processes",
+    section: "Monitor",
+    icon: <Cpu className="w-4 h-4" />,
+    shortcut: "Ctrl+2",
+    keywords: ["task manager", "kill", "cpu usage", "memory", "threads", "affinity"],
+  },
+  {
+    id: "services",
+    type: "page",
+    label: "Services",
+    section: "Monitor",
+    icon: <Settings className="w-4 h-4" />,
+    shortcut: "Ctrl+3",
+    keywords: ["services.msc", "background", "daemon", "windows services", "start", "stop"],
+  },
+  {
+    id: "perfmon",
+    type: "page",
+    label: "Performance",
+    section: "Monitor",
+    icon: <Activity className="w-4 h-4" />,
+    keywords: ["graphs", "live monitor", "charts", "network speed", "disk io", "metrics"],
+  },
+  {
+    id: "network",
+    type: "page",
+    label: "Network Diagnostics",
+    section: "Monitor",
+    icon: <Network className="w-4 h-4" />,
+    shortcut: "Ctrl+5",
+    keywords: ["ping", "dns", "traceroute", "wifi", "adapter", "ip", "ethernet"],
+  },
+  {
+    id: "drivers",
+    type: "page",
+    label: "Driver Manager",
+    section: "Monitor",
+    icon: <CircuitBoard className="w-4 h-4" />,
+    keywords: ["device manager", "inf", "hardware drivers", "signed", "devices"],
+  },
+  {
+    id: "diskanalyzer",
+    type: "page",
+    label: "Disk Analyzer",
+    section: "Monitor",
+    icon: <PieChart className="w-4 h-4" />,
+    keywords: ["storage", "disk space", "large files", "partitions", "bitlocker", "cleanup"],
+  },
+  {
+    id: "firewall",
+    type: "page",
+    label: "Firewall Manager",
+    section: "Monitor",
+    icon: <ShieldCheck className="w-4 h-4" />,
+    keywords: ["firewall rules", "ports", "inbound", "outbound", "security"],
+  },
+  {
+    id: "users",
+    type: "page",
+    label: "Users & Accounts",
+    section: "Monitor",
+    icon: <Users className="w-4 h-4" />,
+    keywords: ["accounts", "sessions", "local users", "administrators", "logon"],
+  },
+
   // Tools
-  { id: "quicktools",      label: "Quick Tools",       section: "Tools",     icon: <Wrench className="w-4 h-4" />, shortcut: "Ctrl+6" },
-  { id: "startup",         label: "Startup Manager",   section: "Tools",     icon: <Power className="w-4 h-4" />, shortcut: "Ctrl+7" },
-  { id: "restorepoints",   label: "Restore Points",    section: "Tools",     icon: <History className="w-4 h-4" /> },
-  { id: "taskscheduler",   label: "Task Scheduler",    section: "Tools",     icon: <CalendarClock className="w-4 h-4" /> },
-  { id: "programs",        label: "Programs",          section: "Tools",     icon: <Package className="w-4 h-4" /> },
-  { id: "envvars",         label: "Environment",       section: "Tools",     icon: <Terminal className="w-4 h-4" /> },
-  { id: "hostsfile",       label: "Hosts File",        section: "Tools",     icon: <FileEdit className="w-4 h-4" /> },
-  { id: "powerplans",      label: "Power Plans",       section: "Tools",     icon: <Battery className="w-4 h-4" /> },
-  { id: "registry",        label: "Registry",          section: "Tools",     icon: <BookKey className="w-4 h-4" /> },
-  { id: "windowsupdate",   label: "Windows Update",    section: "Tools",     icon: <CloudDownload className="w-4 h-4" /> },
+  {
+    id: "quicktools",
+    type: "page",
+    label: "Quick Tools",
+    section: "Tools",
+    icon: <Wrench className="w-4 h-4" />,
+    shortcut: "Ctrl+6",
+    keywords: ["repairs", "flush dns", "sfc", "dism", "chkdsk", "fixes", "maintenance"],
+  },
+  {
+    id: "startup",
+    type: "page",
+    label: "Startup Manager",
+    section: "Tools",
+    icon: <Power className="w-4 h-4" />,
+    shortcut: "Ctrl+7",
+    keywords: ["boot", "autorun", "startup apps", "registry run", "delay"],
+  },
+  {
+    id: "restorepoints",
+    type: "page",
+    label: "Restore Points",
+    section: "Tools",
+    icon: <History className="w-4 h-4" />,
+    keywords: ["backup", "checkpoint", "system protection", "revert"],
+  },
+  {
+    id: "taskscheduler",
+    type: "page",
+    label: "Task Scheduler",
+    section: "Tools",
+    icon: <CalendarClock className="w-4 h-4" />,
+    keywords: ["cron", "scheduled tasks", "triggers", "automation", "schtasks"],
+  },
+  {
+    id: "programs",
+    type: "page",
+    label: "Installed Programs",
+    section: "Tools",
+    icon: <Package className="w-4 h-4" />,
+    keywords: ["uninstall", "software", "applications", "apps", "control panel"],
+  },
+  {
+    id: "envvars",
+    type: "page",
+    label: "Environment Variables",
+    section: "Tools",
+    icon: <Terminal className="w-4 h-4" />,
+    keywords: ["path", "system variables", "user variables", "env", "powershell"],
+  },
+  {
+    id: "hostsfile",
+    type: "page",
+    label: "Hosts File Editor",
+    section: "Tools",
+    icon: <FileEdit className="w-4 h-4" />,
+    keywords: ["dns blocklist", "adblock", "domains", "etc hosts", "redirect"],
+  },
+  {
+    id: "powerplans",
+    type: "page",
+    label: "Power Plans",
+    section: "Tools",
+    icon: <Battery className="w-4 h-4" />,
+    keywords: ["battery", "energy", "high performance", "balanced", "powercfg"],
+  },
+  {
+    id: "registry",
+    type: "page",
+    label: "Registry Browser",
+    section: "Tools",
+    icon: <BookKey className="w-4 h-4" />,
+    keywords: ["regedit", "hkey", "hkcu", "hklm", "tweaks", "keys"],
+  },
+  {
+    id: "windowsupdate",
+    type: "page",
+    label: "Windows Update",
+    section: "Tools",
+    icon: <CloudDownload className="w-4 h-4" />,
+    keywords: ["patches", "kb", "update history", "check updates", "service"],
+  },
+  {
+    id: "ostools",
+    type: "page",
+    label: "OS Tools",
+    section: "Tools",
+    icon: <MonitorCheck className="w-4 h-4" />,
+    keywords: ["eventvwr", "devmgmt", "compmgmt", "resmon", "taskmgr", "sysinternals"],
+  },
+  {
+    id: "snapshots",
+    type: "page",
+    label: "System Snapshots",
+    section: "Tools",
+    icon: <Camera className="w-4 h-4" />,
+    keywords: ["compare", "diff", "before after", "changes", "delta"],
+  },
+
   // Insights
-  { id: "eventviewer",     label: "Event Viewer",      section: "Insights",  icon: <FileText className="w-4 h-4" />, shortcut: "Ctrl+8" },
-  { id: "appinsights",     label: "App Insights",      section: "Insights",  icon: <Search className="w-4 h-4" />, shortcut: "Ctrl+9" },
-  { id: "serviceinsights", label: "Service Insights",  section: "Insights",  icon: <Zap className="w-4 h-4" /> },
-  { id: "bsod",            label: "BSOD Analyzer",     section: "Insights",  icon: <Skull className="w-4 h-4" /> },
-  { id: "apphistory",      label: "App History",       section: "Insights",  icon: <BarChart3 className="w-4 h-4" /> },
+  {
+    id: "eventviewer",
+    type: "page",
+    label: "Event Viewer",
+    section: "Insights",
+    icon: <FileText className="w-4 h-4" />,
+    shortcut: "Ctrl+8",
+    keywords: ["logs", "system log", "application log", "errors", "warnings", "xpath"],
+  },
+  {
+    id: "appinsights",
+    type: "page",
+    label: "App Insights",
+    section: "Insights",
+    icon: <Search className="w-4 h-4" />,
+    shortcut: "Ctrl+9",
+    keywords: ["investigate app", "crash history", "process drilldown", "exe"],
+  },
+  {
+    id: "serviceinsights",
+    type: "page",
+    label: "Service Insights",
+    section: "Insights",
+    icon: <Zap className="w-4 h-4" />,
+    keywords: ["service dependencies", "service logs", "svchost", "rpc"],
+  },
+  {
+    id: "bsod",
+    type: "page",
+    label: "BSOD Analyzer",
+    section: "Insights",
+    icon: <Skull className="w-4 h-4" />,
+    keywords: ["blue screen", "minidump", "memory dump", "bug check", "crash", "driver"],
+  },
+  {
+    id: "crashtimeline",
+    type: "page",
+    label: "Crash Timeline",
+    section: "Insights",
+    icon: <Layers className="w-4 h-4" />,
+    keywords: ["timeline", "correlations", "shutdowns", "failure log", "history"],
+  },
+  {
+    id: "apphistory",
+    type: "page",
+    label: "App History",
+    section: "Insights",
+    icon: <BarChart3 className="w-4 h-4" />,
+    keywords: ["resource consumption", "cpu time", "data usage", "network usage"],
+  },
+  {
+    id: "reliability",
+    type: "page",
+    label: "Reliability Monitor",
+    section: "Insights",
+    icon: <HeartPulse className="w-4 h-4" />,
+    keywords: ["stability index", "reliability records", "chart", "racpndis"],
+  },
+  {
+    id: "security",
+    type: "page",
+    label: "Security Dashboard",
+    section: "Insights",
+    icon: <ShieldCheck className="w-4 h-4" />,
+    keywords: ["defender", "antivirus", "uac", "open ports", "bitlocker", "protection"],
+  },
+  {
+    id: "settings",
+    type: "page",
+    label: "Settings",
+    section: "Preferences",
+    icon: <SlidersHorizontal className="w-4 h-4" />,
+    keywords: ["config", "refresh intervals", "theme", "tray", "preferences"],
+  },
 ];
 
-// Simple fuzzy match: check if all chars of query appear in order in target
+const ALL_ACTIONS: PaletteItem[] = [
+  {
+    id: "action-toggle-theme",
+    type: "action",
+    label: "Toggle Theme (Dark / Light)",
+    description: "Switch appearance mode instantly",
+    section: "Quick Actions",
+    icon: <Sun className="w-4 h-4" />,
+    keywords: ["theme", "mode", "dark", "light", "appearance", "color"],
+  },
+  {
+    id: "action-flush-dns",
+    type: "action",
+    label: "Flush DNS Resolver Cache",
+    description: "Clear cached DNS entries to resolve connection errors",
+    section: "Quick Actions",
+    icon: <Network className="w-4 h-4" />,
+    keywords: ["dns", "flush", "ipconfig", "clear dns", "network", "resolver"],
+  },
+  {
+    id: "action-clean-temp",
+    type: "action",
+    label: "Clean Windows Temp Files",
+    description: "Free up disk space by clearing temporary folders",
+    section: "Quick Actions",
+    icon: <Trash2 className="w-4 h-4" />,
+    keywords: ["clean", "temp", "cache", "free disk", "delete", "storage"],
+  },
+  {
+    id: "action-restore-point",
+    type: "action",
+    label: "Create System Restore Point",
+    description: "Create a safe system snapshot point",
+    section: "Quick Actions",
+    icon: <History className="w-4 h-4" />,
+    keywords: ["restore", "backup", "checkpoint", "snapshot", "save"],
+  },
+  {
+    id: "action-generate-report",
+    type: "action",
+    label: "Export Diagnostic System Report",
+    description: "Generate and save a complete diagnostic HTML report",
+    section: "Quick Actions",
+    icon: <FileDown className="w-4 h-4" />,
+    keywords: ["report", "export", "html", "summary", "diagnostics", "save report"],
+  },
+];
+
+const ALL_PALETTE_ITEMS: PaletteItem[] = [...ALL_ACTIONS, ...ALL_PAGES];
+
 function fuzzyMatch(query: string, target: string): { match: boolean; score: number } {
-  const q = query.toLowerCase();
+  const q = query.toLowerCase().trim();
   const t = target.toLowerCase();
 
-  // Exact substring match gets highest score
+  if (t === q) return { match: true, score: 200 };
+  if (t.startsWith(q)) return { match: true, score: 150 };
   if (t.includes(q)) {
     const idx = t.indexOf(q);
     return { match: true, score: 100 - idx };
   }
 
-  // Fuzzy: all chars of query must appear in order
   let qi = 0;
   let score = 0;
   for (let ti = 0; ti < t.length && qi < q.length; ti++) {
     if (t[ti] === q[qi]) {
-      score += (ti === 0 || t[ti - 1] === " " || t[ti - 1] === "-") ? 10 : 1; // bonus for word boundaries
+      score += (ti === 0 || t[ti - 1] === " " || t[ti - 1] === "-") ? 10 : 1;
       qi++;
     }
   }
@@ -81,52 +384,133 @@ interface CommandPaletteProps {
 
 export default function CommandPalette({ open, onClose, onNavigate, activePage }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
+  const [filterType, setFilterType] = useState<PaletteFilter>("all");
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [runningAction, setRunningAction] = useState<string | null>(null);
+
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Filter and sort pages by fuzzy match score
-  const filtered = useMemo(() => {
-    if (!query.trim()) return ALL_PAGES;
+  const { toggleTheme } = useTheme();
+  const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
-    return ALL_PAGES
-      .map(page => {
-        const labelMatch = fuzzyMatch(query, page.label);
-        const sectionMatch = fuzzyMatch(query, page.section);
-        const idMatch = fuzzyMatch(query, page.id);
-        const bestScore = Math.max(labelMatch.score, sectionMatch.score * 0.5, idMatch.score * 0.7);
-        const isMatch = labelMatch.match || sectionMatch.match || idMatch.match;
-        return { page, score: bestScore, isMatch };
+  // Filter items by type and fuzzy search
+  const filtered = useMemo(() => {
+    let base = ALL_PALETTE_ITEMS;
+    if (filterType === "pages") base = ALL_PAGES;
+    if (filterType === "actions") base = ALL_ACTIONS;
+
+    const trimmed = query.trim().replace(/^>/, "").trim();
+    if (!trimmed) {
+      if (query.startsWith(">")) return ALL_ACTIONS;
+      return base;
+    }
+
+    return base
+      .map(item => {
+        const labelMatch = fuzzyMatch(trimmed, item.label);
+        const sectionMatch = fuzzyMatch(trimmed, item.section);
+        const idMatch = fuzzyMatch(trimmed, item.id);
+        const descMatch = item.description ? fuzzyMatch(trimmed, item.description) : { match: false, score: 0 };
+        
+        let keywordScore = 0;
+        let keywordMatch = false;
+        for (const kw of item.keywords) {
+          const m = fuzzyMatch(trimmed, kw);
+          if (m.match) {
+            keywordMatch = true;
+            keywordScore = Math.max(keywordScore, m.score + 20);
+          }
+        }
+
+        const bestScore = Math.max(
+          labelMatch.score * 1.5,
+          sectionMatch.score * 0.5,
+          idMatch.score * 0.8,
+          descMatch.score * 0.6,
+          keywordScore
+        );
+        const isMatch = labelMatch.match || sectionMatch.match || idMatch.match || descMatch.match || keywordMatch;
+        return { item, score: bestScore, isMatch };
       })
       .filter(r => r.isMatch)
       .sort((a, b) => b.score - a.score)
-      .map(r => r.page);
-  }, [query]);
+      .map(r => r.item);
+  }, [query, filterType]);
 
-  // Reset selection when query changes
-  useEffect(() => { setSelectedIndex(0); }, [query]);
+  // Reset selection index on search update
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [query, filterType]);
 
-  // Focus input when opened
+  // Focus input on open
   useEffect(() => {
     if (open) {
       setQuery("");
+      setFilterType("all");
       setSelectedIndex(0);
+      setRunningAction(null);
       setTimeout(() => inputRef.current?.focus(), 50);
     }
   }, [open]);
 
-  // Scroll selected item into view
+  // Ensure selected item is scrolled into view
   useEffect(() => {
     if (listRef.current) {
       const items = listRef.current.querySelectorAll("[data-palette-item]");
-      items[selectedIndex]?.scrollIntoView({ block: "nearest" });
+      items[selectedIndex]?.scrollIntoView?.({ block: "nearest" });
     }
   }, [selectedIndex]);
 
-  const handleSelect = useCallback((pageId: string) => {
-    onNavigate(pageId);
-    onClose();
-  }, [onNavigate, onClose]);
+  // Execute selected item
+  const handleExecute = useCallback(async (item: PaletteItem) => {
+    if (item.type === "page") {
+      onNavigate(item.id);
+      onClose();
+      return;
+    }
+
+    // Action handling
+    setRunningAction(item.id);
+    try {
+      if (item.id === "action-toggle-theme") {
+        toggleTheme();
+        showToastRef.current("Theme switched successfully", "success");
+      } else if (item.id === "action-flush-dns") {
+        const ch = new Channel<CliOutput>();
+        await api.maintenance.runCliTool("flush_dns", ch);
+        showToastRef.current("DNS resolver cache flushed successfully", "success");
+      } else if (item.id === "action-clean-temp") {
+        const ch = new Channel<CliOutput>();
+        await api.maintenance.runCliTool("clean_temp", ch);
+        showToastRef.current("Windows temp files cleanup initiated", "success");
+      } else if (item.id === "action-restore-point") {
+        await api.system.createRestorePoint();
+        showToastRef.current("System restore point created successfully", "success");
+      } else if (item.id === "action-generate-report") {
+        const html = await api.system.generateSystemReport();
+        const blob = new Blob([html], { type: "text/html" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        const dateStr = new Date().toISOString().slice(0, 10);
+        a.download = `System-Report-${dateStr}.html`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToastRef.current("Diagnostic report generated and downloaded", "success");
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showToastRef.current(`Action failed: ${msg}`, "error");
+    } finally {
+      setRunningAction(null);
+      onClose();
+    }
+  }, [onNavigate, onClose, toggleTheme]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     switch (e.key) {
@@ -141,43 +525,53 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
       case "Enter":
         e.preventDefault();
         if (filtered[selectedIndex]) {
-          handleSelect(filtered[selectedIndex].id);
+          handleExecute(filtered[selectedIndex]);
         }
+        break;
+      case "Tab":
+        e.preventDefault();
+        setFilterType(prev => (prev === "all" ? "pages" : prev === "pages" ? "actions" : "all"));
         break;
       case "Escape":
         e.preventDefault();
         onClose();
         break;
     }
-  }, [filtered, selectedIndex, handleSelect, onClose]);
+  }, [filtered, selectedIndex, handleExecute, onClose]);
 
   if (!open) return null;
 
-  // Group by section for display (when no query)
+  // Group items by section when no active search query
   const sections = !query.trim()
-    ? ["Overview", "Monitor", "Tools", "Insights"].map(s => ({
-        title: s,
-        items: filtered.filter(p => p.section === s),
-      })).filter(s => s.items.length > 0)
+    ? Array.from(new Set(filtered.map(i => i.section))).map(sec => ({
+        title: sec,
+        items: filtered.filter(i => i.section === sec),
+      }))
     : [{ title: "", items: filtered }];
 
   return (
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 z-[999] bg-black/50 backdrop-blur-sm animate-fade-in"
+        className="fixed inset-0 z-[999] bg-black/60 backdrop-blur-sm animate-fade-in"
         onClick={onClose}
+        data-testid="command-palette-backdrop"
       />
 
-      {/* Palette */}
-      <div className="fixed inset-0 z-[1000] flex items-start justify-center pt-[15vh] pointer-events-none">
+      {/* Palette Container */}
+      <div
+        className="fixed inset-0 z-[1000] flex items-start justify-center pt-[12vh] pointer-events-none"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command Palette"
+      >
         <div
-          className="w-full max-w-[520px] pointer-events-auto rounded-2xl overflow-hidden
-                     bg-bg-base/95 backdrop-blur-xl border border-border-light shadow-2xl
-                     animate-slide-up"
-          style={{ boxShadow: "0 25px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.06)" }}
+          className="w-full max-w-[560px] pointer-events-auto rounded-2xl overflow-hidden
+                     bg-bg-base/95 backdrop-blur-2xl border border-border-light shadow-2xl
+                     animate-slide-up flex flex-col"
+          style={{ boxShadow: "0 25px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.08)" }}
         >
-          {/* Search Input */}
+          {/* Search Header */}
           <div className="flex items-center gap-3 px-4 py-3.5 border-b border-border">
             <Command className="w-4 h-4 text-accent shrink-0" />
             <input
@@ -186,61 +580,104 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
               value={query}
               onChange={e => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Search pages..."
-              className="flex-1 bg-transparent text-[14px] text-text-primary placeholder:text-text-tertiary
-                         outline-none"
+              placeholder="Search views, tools, or type > for actions..."
+              className="flex-1 bg-transparent text-[14px] text-text-primary placeholder:text-text-tertiary outline-none"
               autoComplete="off"
               spellCheck={false}
+              aria-label="Search command palette"
             />
-            <kbd className="text-[10px] text-text-tertiary bg-surface px-1.5 py-0.5 rounded border border-border font-mono">
-              ESC
-            </kbd>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-[10px] text-text-tertiary bg-surface px-1.5 py-0.5 rounded border border-border font-mono">
+                Tab: {filterType}
+              </span>
+              <kbd className="text-[10px] text-text-tertiary bg-surface px-1.5 py-0.5 rounded border border-border font-mono">
+                ESC
+              </kbd>
+            </div>
           </div>
 
-          {/* Results */}
-          <div ref={listRef} className="max-h-[400px] overflow-y-auto py-2">
+          {/* Type Filter Tabs */}
+          <div className="flex items-center gap-1 px-4 py-2 border-b border-border/60 bg-surface/30">
+            {(["all", "pages", "actions"] as const).map(tab => (
+              <button
+                key={tab}
+                onClick={() => setFilterType(tab)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all duration-150 ${
+                  filterType === tab
+                    ? "bg-accent/15 text-accent border border-accent/20"
+                    : "text-text-tertiary hover:text-text-secondary hover:bg-surface-hover"
+                }`}
+              >
+                {tab.charAt(0).toUpperCase() + tab.slice(1)}
+              </button>
+            ))}
+          </div>
+
+          {/* Results List */}
+          <div ref={listRef} className="max-h-[380px] overflow-y-auto py-2 divide-y divide-border/20" role="listbox">
             {filtered.length === 0 ? (
-              <div className="flex flex-col items-center py-8 text-text-tertiary">
+              <div className="flex flex-col items-center py-10 text-text-tertiary">
                 <Search className="w-8 h-8 mb-2 opacity-30" />
-                <span className="text-[13px]">No pages match "{query}"</span>
+                <span className="text-[13px]">No results found for "{query}"</span>
+                <span className="text-[11px] text-text-tertiary/70 mt-1">Try searching for "dns", "ram", "bsod", or "disk"</span>
               </div>
             ) : (
               sections.map((section, si) => (
-                <div key={si}>
+                <div key={si} className="py-1">
                   {section.title && (
                     <div className="px-4 py-1.5 text-[10px] font-semibold text-text-tertiary uppercase tracking-[0.12em]">
                       {section.title}
                     </div>
                   )}
-                  {section.items.map(page => {
-                    const globalIdx = filtered.indexOf(page);
+                  {section.items.map(item => {
+                    const globalIdx = filtered.indexOf(item);
                     const isSelected = globalIdx === selectedIndex;
-                    const isActive = page.id === activePage;
+                    const isActive = item.type === "page" && item.id === activePage;
+                    const isExecuting = runningAction === item.id;
 
                     return (
                       <button
-                        key={page.id}
+                        key={item.id}
                         data-palette-item
-                        onClick={() => handleSelect(page.id)}
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => handleExecute(item)}
                         onMouseEnter={() => setSelectedIndex(globalIdx)}
-                        className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors duration-100
-                                   ${isSelected ? "bg-accent/10" : "hover:bg-surface-hover"}
-                                   ${isActive ? "text-accent" : "text-text-secondary"}`}
+                        className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors duration-100 ${
+                          isSelected ? "bg-accent/10" : "hover:bg-surface-hover"
+                        } ${isActive ? "text-accent" : "text-text-secondary"}`}
                       >
                         <span className={`shrink-0 ${isSelected ? "text-accent" : "text-text-tertiary"}`}>
-                          {page.icon}
+                          {isExecuting ? <Loader2 className="w-4 h-4 animate-spin text-accent" /> : item.icon}
                         </span>
-                        <span className="flex-1 text-[13px] font-medium truncate">
-                          {page.label}
-                        </span>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[13px] font-medium text-text-primary truncate">
+                              {item.label}
+                            </span>
+                            {item.type === "action" && (
+                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-accent/15 text-accent font-semibold uppercase tracking-wider">
+                                Action
+                              </span>
+                            )}
+                          </div>
+                          {item.description && (
+                            <p className="text-[11px] text-text-tertiary truncate mt-0.5">
+                              {item.description}
+                            </p>
+                          )}
+                        </div>
+
                         {isActive && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-accent/10 text-accent font-medium">
-                            active
+                          <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-accent/10 text-accent font-medium flex items-center gap-1">
+                            <Check className="w-2.5 h-2.5" /> active
                           </span>
                         )}
-                        {page.shortcut && (
+
+                        {item.shortcut && (
                           <kbd className="text-[10px] text-text-tertiary font-mono bg-surface px-1.5 py-0.5 rounded border border-border">
-                            {page.shortcut}
+                            {item.shortcut}
                           </kbd>
                         )}
                       </button>
@@ -251,20 +688,26 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
             )}
           </div>
 
-          {/* Footer hint */}
-          <div className="flex items-center gap-4 px-4 py-2.5 border-t border-border text-[10px] text-text-tertiary">
-            <span className="flex items-center gap-1">
-              <kbd className="bg-surface px-1 py-0.5 rounded border border-border font-mono">↑↓</kbd>
-              navigate
-            </span>
-            <span className="flex items-center gap-1">
-              <kbd className="bg-surface px-1 py-0.5 rounded border border-border font-mono">↵</kbd>
-              open
-            </span>
-            <span className="flex items-center gap-1">
-              <kbd className="bg-surface px-1 py-0.5 rounded border border-border font-mono">esc</kbd>
-              close
-            </span>
+          {/* Footer Guide */}
+          <div className="flex items-center justify-between px-4 py-2.5 border-t border-border bg-surface/20 text-[10px] text-text-tertiary">
+            <div className="flex items-center gap-3">
+              <span className="flex items-center gap-1">
+                <kbd className="bg-surface px-1 py-0.5 rounded border border-border font-mono">↑↓</kbd>
+                navigate
+              </span>
+              <span className="flex items-center gap-1">
+                <kbd className="bg-surface px-1 py-0.5 rounded border border-border font-mono">↵</kbd>
+                select / run
+              </span>
+              <span className="flex items-center gap-1">
+                <kbd className="bg-surface px-1 py-0.5 rounded border border-border font-mono">tab</kbd>
+                filter
+              </span>
+            </div>
+            <div className="flex items-center gap-1 text-accent/80 font-medium">
+              <Sparkles className="w-3 h-3" />
+              <span>Type &gt; for instant actions</span>
+            </div>
           </div>
         </div>
       </div>

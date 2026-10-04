@@ -46,8 +46,9 @@ A modern, beautiful desktop application for diagnosing, repairing, and maintaini
 | 📖 **Feature Guide** | Interactive help panel with step-by-step instructions for every feature |
 | 🔐 **Admin Detection** | Auto-detects privileges, one-click UAC elevation when needed |
 | 🌓 **Theme Toggle** | Dark/light mode with smooth transitions |
+| 🔍 **Command Palette** | Raycast-style spotlight (`Ctrl+K` / `F1`) indexing all 29 views + instant actions |
 | 📄 **Export Reports** | Generate comprehensive HTML system reports |
-| ⌨️ **Keyboard Shortcuts** | Ctrl+1-9 navigation, quick access to all pages |
+| ⌨️ **Keyboard Shortcuts** | `Ctrl+K`/`F1` palette, `Ctrl+,` settings, `Ctrl+Shift+T` theme, `Ctrl+1-9` pages |
 
 ---
 
@@ -520,18 +521,64 @@ Win11-AIO-Troubleshooter/
 │       │   ├── export.rs           # HTML report generation
 │       │   └── admin.rs            # Admin check, UAC relaunch
 │       ├── utils/powershell.rs     # PowerShell execution wrapper
-│       └── lib.rs                  # Command registration
+│       └── lib.rs                  # Command registration & tray telemetry
 └── package.json                    # Frontend dependencies
 ```
 
 ### Tech Stack
 | Layer | Technology |
 |-------|-----------|
-| **Frontend** | React 18, TypeScript, Tailwind CSS v4, Lucide Icons |
-| **Backend** | Rust, Tauri v2, Tokio (async), Serde (serialization) |
-| **System Queries** | PowerShell (Get-WinEvent, Get-Service, WMI/CIM), Win32 APIs |
-| **Data** | JSON file storage in `%APPDATA%/com.aio-troubleshooter.app/` |
-| **Build** | Vite (frontend bundler), Cargo (Rust compiler) |
+| **Frontend** | React 18, TypeScript (Strict), Tailwind CSS v4, Lucide Icons |
+| **Backend** | Rust, Tauri v2, Tokio (async), Serde (serialization), Sysinfo |
+| **IPC Layer** | 100% Strongly-Typed Services (`src/api/*`) |
+| **System Queries** | Win32 APIs, WMI/CIM, Registry (`winreg`), PowerShell |
+| **Testing** | Vitest, React Testing Library, jsdom (50 test suites, 143 unit tests) |
+| **Build & Release** | Vite (frontend), Cargo (native backend), NSIS, WiX (MSI) |
+
+---
+
+## 🧪 Testing & Quality Assurance
+
+The codebase includes an extensive automated test suite covering all 29 diagnostic pages, dialogs, titlebars, layouts, and API service wrappers:
+
+```bash
+# Run the complete automated test suite (50 files / 143 tests):
+npm test
+
+# Run frontend typechecking and production build:
+npm run build
+
+# Verify Rust backend compilation:
+cargo check --manifest-path src-tauri/Cargo.toml
+```
+
+---
+
+## 🚀 Release Process & Distribution
+
+Win11-AIO-Troubleshooter features an automated release pipeline for both local builds and GitHub Actions releases.
+
+For the complete guide, see [**Release Process & Distribution Guide**](docs/RELEASE_PROCESS.md).
+
+### Quick Local Release
+Run the PowerShell release script to automatically verify gates, synchronize versions, compile native binaries, package installers, and generate SHA-256 checksums:
+
+```powershell
+# Preview release without changes (Dry Run):
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump patch -DryRun
+
+# Build and package a patch release:
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump patch
+
+# Create Git release tag and push to GitHub:
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump minor -CreateTag -Push
+```
+
+Generated release artifacts in `dist-release/vX.Y.Z/`:
+- `AIO-Troubleshooter-vX.Y.Z-Setup.exe` (NSIS Installer)
+- `AIO-Troubleshooter-vX.Y.Z-x64.msi` (Enterprise MSI Installer)
+- `AIO-Troubleshooter-vX.Y.Z-Portable.zip` (Portable Edition)
+- `SHA256SUMS.txt` (Cryptographic verification manifest)
 
 ---
 

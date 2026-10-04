@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import {
   Search,
   RefreshCw,
@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { FirewallRule } from "../types";
 import { useToast } from "./ToastProvider";
+import { usePageVisible } from "./Layout";
 
 /* ─── Preset Data ─── */
 interface PresetRule {
@@ -175,7 +176,10 @@ export default function FirewallViewer() {
   const [filterAction, setFilterAction] = useState<string>("all");
   const [filterEnabled, setFilterEnabled] = useState<string>("enabled");
   const [selectedRule, setSelectedRule] = useState<FirewallRule | null>(null);
+  const isVisible = usePageVisible("firewall");
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   // Add-rule panel
   const [showAddPanel, setShowAddPanel] = useState(false);
@@ -197,18 +201,19 @@ export default function FirewallViewer() {
   const fetchRules = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<FirewallRule[]>("get_firewall_rules");
+      const data = await api.maintenance.getFirewallRules();
       setRules(data);
     } catch (err) {
-      showToast(`Failed to load firewall rules: ${err}`, "error");
+      showToastRef.current(`Failed to load firewall rules: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchRules();
-  }, [fetchRules]);
+  }, [isVisible, fetchRules]);
 
   // Close add-panel on Escape
   useEffect(() => {
@@ -228,64 +233,64 @@ export default function FirewallViewer() {
     const newEnabled = !rule.enabled;
     setTogglingRules((s) => new Set(s).add(rule.name));
     try {
-      await invoke("toggle_firewall_rule", { name: rule.name, enabled: newEnabled });
+      await api.maintenance.toggleFirewallRule(rule.name, newEnabled);
       setRules((prev) =>
         prev.map((r) => (r.name === rule.name ? { ...r, enabled: newEnabled } : r))
       );
       if (selectedRule?.name === rule.name) {
         setSelectedRule((prev) => prev ? { ...prev, enabled: newEnabled } : prev);
       }
-      showToast(`Rule "${rule.display_name}" ${newEnabled ? "enabled" : "disabled"}`, "success");
+      showToastRef.current(`Rule "${rule.display_name}" ${newEnabled ? "enabled" : "disabled"}`, "success");
     } catch (err) {
-      showToast(`Failed to toggle rule: ${err}`, "error");
+      showToastRef.current(`Failed to toggle rule: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setTogglingRules((s) => { const n = new Set(s); n.delete(rule.name); return n; });
     }
-  }, [showToast, selectedRule]);
+  }, [selectedRule]);
 
   const handleDelete = useCallback(async (rule: FirewallRule) => {
     setDeleting(true);
     setDeletingRules((s) => new Set(s).add(rule.name));
     try {
-      await invoke("remove_firewall_rule", { name: rule.name });
+      await api.maintenance.removeFirewallRule(rule.name);
       setRules((prev) => prev.filter((r) => r.name !== rule.name));
       if (selectedRule?.name === rule.name) setSelectedRule(null);
       setDeleteTarget(null);
-      showToast(`Rule "${rule.display_name}" deleted`, "success");
+      showToastRef.current(`Rule "${rule.display_name}" deleted`, "success");
     } catch (err) {
-      showToast(`Failed to delete rule: ${err}`, "error");
+      showToastRef.current(`Failed to delete rule: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setDeleting(false);
       setDeletingRules((s) => { const n = new Set(s); n.delete(rule.name); return n; });
     }
-  }, [showToast, selectedRule]);
+  }, [selectedRule]);
 
   const handleCreate = useCallback(async () => {
     if (!form.displayName.trim()) {
-      showToast("Display name is required", "error");
+      showToastRef.current("Display name is required", "error");
       return;
     }
     setCreating(true);
     try {
-      await invoke("create_firewall_rule", {
+      await api.maintenance.createFirewallRule({
         displayName: form.displayName.trim(),
         direction: form.direction,
         action: form.action,
-        protocol: form.protocol === "Any" ? null : form.protocol,
-        localPort: form.port.trim() || null,
-        program: form.program.trim() || null,
-        profile: form.profile === "Any" ? null : form.profile,
+        protocol: form.protocol === "Any" ? undefined : form.protocol,
+        localPort: form.port.trim() || undefined,
+        program: form.program.trim() || undefined,
+        profile: form.profile === "Any" ? undefined : form.profile,
       });
-      showToast(`Rule "${form.displayName}" created`, "success");
+      showToastRef.current(`Rule "${form.displayName}" created`, "success");
       setForm({ ...EMPTY_FORM });
       setShowAddPanel(false);
       await fetchRules();
     } catch (err) {
-      showToast(`Failed to create rule: ${err}`, "error");
+      showToastRef.current(`Failed to create rule: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setCreating(false);
     }
-  }, [form, showToast, fetchRules]);
+  }, [form, fetchRules]);
 
   const applyPreset = useCallback((preset: PresetRule) => {
     setForm({
@@ -457,11 +462,19 @@ export default function FirewallViewer() {
                 const isToggling = togglingRules.has(rule.name);
                 const isDeleting = deletingRules.has(rule.name);
                 return (
-                  <button
+                  <div
                     key={`${rule.name}-${i}`}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedRule(isSelected ? null : rule);
+                      }
+                    }}
                     onClick={() => setSelectedRule(isSelected ? null : rule)}
                     className={`w-full grid grid-cols-[1fr_80px_60px_80px_90px_72px] gap-2 px-4 py-2
-                               text-left text-[12.5px] border-b border-border transition-all duration-150
+                               text-left text-[12.5px] border-b border-border transition-all duration-150 cursor-pointer
                                ${isSelected ? "bg-accent/[0.06]" : "hover:bg-surface-hover"}
                                ${!rule.enabled ? "opacity-50" : ""}`}
                   >
@@ -500,7 +513,7 @@ export default function FirewallViewer() {
                         )}
                       </button>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>

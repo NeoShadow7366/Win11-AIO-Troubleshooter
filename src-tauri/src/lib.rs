@@ -23,12 +23,36 @@ fn get_close_to_tray() -> bool {
     CLOSE_TO_TRAY.load(Ordering::Relaxed)
 }
 
+#[tauri::command]
+async fn open_log_directory(app: tauri::AppHandle) -> Result<(), String> {
+    let log_dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    if !log_dir.exists() {
+        std::fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
+    }
+    let path_str = log_dir.to_string_lossy().to_string();
+    crate::commands::admin::open_path_in_explorer(path_str).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(Arc::new(Mutex::new(System::new())))
         .plugin(tauri_plugin_shell::init())
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .targets([
+                    tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout),
+                    tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir { file_name: None }),
+                    tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Webview),
+                ])
+                .max_file_size(10 * 1024 * 1024) // 10 MB rolling limit
+                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepAll)
+                .level(log::LevelFilter::Info)
+                .build(),
+        )
         .setup(|app| {
+            log::info!("AIO Troubleshooter initialized successfully. Version: {}", env!("CARGO_PKG_VERSION"));
+            log::info!("Telemetry engine, Win32 registry acceleration, and background monitoring active.");
             // ─── System Tray ───
             let show_item = MenuItemBuilder::with_id("show", "Show Window").build(app)?;
             let quit_item = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
@@ -112,9 +136,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            // Tray settings
+            // Tray and app settings
             set_close_to_tray,
             get_close_to_tray,
+            open_log_directory,
             // System info
             commands::system_info::get_system_stats,
             commands::system_info::get_system_specs,
@@ -178,6 +203,7 @@ pub fn run() {
             commands::admin::relaunch_as_admin,
             commands::admin::open_path_in_explorer,
             commands::admin::open_downloads_folder,
+            open_log_directory,
             commands::admin::open_services_msc,
             commands::admin::launch_os_tool,
             // App history

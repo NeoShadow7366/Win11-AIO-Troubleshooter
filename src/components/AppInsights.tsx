@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { open } from "@tauri-apps/plugin-shell";
 import {
@@ -68,7 +68,7 @@ export default function AppInsights() {
 
   const openPath = async (path: string) => {
     try {
-      await invoke("open_path_in_explorer", { path });
+      await api.system.openPathInExplorer(path);
     } catch {
       showToast("Failed to open path in Explorer", "error");
     }
@@ -91,8 +91,8 @@ export default function AppInsights() {
     setLoading(true);
     try {
       const [procs, favs] = await Promise.all([
-        invoke<ProcessInfo[]>("get_processes"),
-        invoke<FavoriteItem[]>("get_favorites"),
+        api.processes.getProcesses(),
+        api.system.getFavorites(),
       ]);
       setAllProcesses(procs.filter((p) => p.memory_mb > 0));
       setFavorites(favs.filter((f) => f.item_type === "process"));
@@ -120,6 +120,7 @@ export default function AppInsights() {
   useEffect(() => {
     if (loading || groups.length === 0 || badgeFetchRef.current) return;
     badgeFetchRef.current = true;
+    let isCancelled = false;
 
     const BATCH_SIZE = 5;
     const BATCH_DELAY = 200; // ms between batches
@@ -127,10 +128,11 @@ export default function AppInsights() {
     const fetchBadges = async () => {
       const names = groups.map((g) => g.name);
       for (let i = 0; i < names.length; i += BATCH_SIZE) {
+        if (isCancelled) break;
         const batch = names.slice(i, i + BATCH_SIZE);
         const results = await Promise.allSettled(
           batch.map((name) =>
-            invoke<AppInsightResult>("get_app_insights", { name }).then((data) => ({
+            api.processes.getAppInsights(name).then((data) => ({
               name,
               warnings: data.event_logs.filter((e) => e.level.toLowerCase().includes("warning")).length,
               errors: data.event_logs.filter(
@@ -139,6 +141,7 @@ export default function AppInsights() {
             }))
           )
         );
+        if (isCancelled) break;
         setEventBadges((prev) => {
           const next = new Map(prev);
           for (const r of results) {
@@ -155,6 +158,10 @@ export default function AppInsights() {
     };
 
     fetchBadges();
+
+    return () => {
+      isCancelled = true;
+    };
   }, [loading, groups]);
 
   const isFavorite = (name: string) => favorites.some((f) => f.name.toLowerCase() === name.toLowerCase());
@@ -170,7 +177,7 @@ export default function AppInsights() {
     setInsightLoading(true);
     setInsightData(null);
     try {
-      const data = await invoke<AppInsightResult>("get_app_insights", { name: appName });
+      const data = await api.processes.getAppInsights(appName);
       setInsightData(data);
     } catch (err) {
       showToast("Failed to load app details", "error");
@@ -182,11 +189,11 @@ export default function AppInsights() {
   const handleToggleFavorite = async (name: string) => {
     try {
       if (isFavorite(name)) {
-        await invoke("remove_favorite", { itemType: "process", name });
+        await api.system.removeFavorite("process", name);
       } else {
-        await invoke("add_favorite", { itemType: "process", name, displayName: name, path: null });
+        await api.system.addFavorite({ itemType: "process", name, displayName: name, path: null });
       }
-      const favs = await invoke<FavoriteItem[]>("get_favorites");
+      const favs = await api.system.getFavorites();
       setFavorites(favs.filter((f) => f.item_type === "process"));
     } catch (err) {
       showToast("Failed to update favorite", "error");

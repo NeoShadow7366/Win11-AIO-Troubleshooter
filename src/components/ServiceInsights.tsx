@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
+import { usePageVisible } from "./Layout";
 import { open } from "@tauri-apps/plugin-shell";
 import {
   Search,
@@ -29,7 +30,10 @@ export default function ServiceInsights() {
   const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const isVisible = usePageVisible("serviceinsights");
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   // Detail panel state
   const [selectedService, setSelectedService] = useState<string | null>(null);
@@ -45,21 +49,22 @@ export default function ServiceInsights() {
   const fetchData = useCallback(async () => {
     try {
       const [svcs, favs] = await Promise.all([
-        invoke<ServiceInfo[]>("get_services"),
-        invoke<FavoriteItem[]>("get_favorites"),
+        api.services.getServices(),
+        api.services.getFavorites(),
       ]);
       setServices(svcs);
       setFavorites(favs.filter((f) => f.item_type === "service"));
     } catch (err) {
-      showToast("Failed to load services", "error");
+      showToastRef.current(`Failed to load services: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchData();
-  }, [fetchData]);
+  }, [isVisible, fetchData]);
 
   // Lazy fetch event badges: single System log fetch, distributed by service
   useEffect(() => {
@@ -68,11 +73,7 @@ export default function ServiceInsights() {
 
     const fetchBadges = async () => {
       try {
-        const logs = await invoke<EventLogEntry[]>("get_event_logs", {
-          logName: "System",
-          level: "All",
-          limit: 500,
-        });
+        const logs = await api.events.getEventLogs("System", "All", 500);
         const badgeMap = new Map<string, EventBadgeData>();
         for (const svc of services) {
           const svcLower = svc.name.toLowerCase();
@@ -101,19 +102,19 @@ export default function ServiceInsights() {
   const handleToggleFavorite = async (svc: ServiceInfo) => {
     try {
       if (isFavorite(svc.name)) {
-        await invoke("remove_favorite", { itemType: "service", name: svc.name });
+        await api.services.removeFavorite("service", svc.name);
       } else {
-        await invoke("add_favorite", {
+        await api.services.addFavorite({
           itemType: "service",
           name: svc.name,
           displayName: svc.display_name,
           path: null,
         });
       }
-      const favs = await invoke<FavoriteItem[]>("get_favorites");
+      const favs = await api.services.getFavorites();
       setFavorites(favs.filter((f) => f.item_type === "service"));
     } catch (err) {
-      showToast("Failed to update favorite", "error");
+      showToastRef.current(`Failed to update favorite: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   };
 
@@ -130,10 +131,10 @@ export default function ServiceInsights() {
     setEventLogs([]);
 
     try {
-      const data = await invoke<ServiceInsightResult>("get_service_insights", { serviceId: serviceName });
+      const data = await api.services.getServiceInsights(serviceName);
       setInsightData(data);
     } catch (err) {
-      showToast("Failed to load service details", "error");
+      showToastRef.current(`Failed to load service details: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setInsightLoading(false);
     }
@@ -141,11 +142,7 @@ export default function ServiceInsights() {
     // Fetch related event logs
     setEventLogsLoading(true);
     try {
-      const logs = await invoke<EventLogEntry[]>("get_event_logs", {
-        logName: "System",
-        level: "All",
-        limit: 50,
-      });
+      const logs = await api.events.getEventLogs("System", "All", 50);
       // Filter by service name
       const filtered = logs.filter(
         (l) => l.source.toLowerCase().includes(serviceName.toLowerCase())

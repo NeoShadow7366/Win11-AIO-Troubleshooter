@@ -1,5 +1,5 @@
-import { useState, useCallback, useEffect } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { api } from "../api";
 import {
   RefreshCw,
   Search,
@@ -39,23 +39,26 @@ export default function AppHistory() {
     return saved !== null ? saved === 'true' : true;
   });
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
   const isVisible = usePageVisible("apphistory");
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await invoke<AppHistoryEntry[]>("get_app_history");
+      const result = await api.diagnostics.getAppHistory();
       setData(result);
     } catch {
-      showToast("Failed to load app history", "error");
+      showToastRef.current("Failed to load app history", "error");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchData();
-  }, [fetchData]);
+  }, [isVisible, fetchData]);
 
   // Auto-refresh every 10s
   useEffect(() => {

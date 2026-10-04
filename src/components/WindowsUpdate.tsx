@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { open } from "@tauri-apps/plugin-shell";
 import {
   Search,
@@ -77,19 +77,19 @@ export default function WindowsUpdate() {
   const fetchHistory = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<WindowsUpdateInfo[]>("get_update_history");
+      const data = await api.updates.getUpdateHistory();
       setHistory(data);
     } catch (err) {
       showToast(`Failed to load update history: ${err}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   const fetchPending = useCallback(async () => {
     setChecking(true);
     try {
-      const data = await invoke<PendingUpdate[]>("check_pending_updates");
+      const data = await api.updates.checkPendingUpdates();
       setPending(data);
       if (data.length === 0) {
         showToast("Your system is up to date!", "success");
@@ -101,7 +101,7 @@ export default function WindowsUpdate() {
     } finally {
       setChecking(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
     fetchHistory();

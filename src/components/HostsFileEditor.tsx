@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import {
   Search,
   RefreshCw,
@@ -18,8 +18,8 @@ import {
   Trash2,
   Link,
 } from "lucide-react";
-import type { HostsEntry, HostsFileData } from "../types";
-import { useAdmin } from "./Layout";
+import type { HostsEntry } from "../types";
+import { useAdmin, usePageVisible } from "./Layout";
 import { useToast } from "./ToastProvider";
 import ConfirmDialog from "./ConfirmDialog";
 
@@ -101,8 +101,11 @@ export default function HostsFileEditor() {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
   const [hasChanges, setHasChanges] = useState(false);
+  const isVisible = usePageVisible("hostsfile");
   const { isAdmin, promptAdmin } = useAdmin();
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   // Add entry form
   const [newIp, setNewIp] = useState("0.0.0.0");
@@ -127,20 +130,21 @@ export default function HostsFileEditor() {
   const fetchEntries = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await invoke<HostsFileData>("get_hosts_entries");
+      const result = await api.config.getHostsEntries();
       setEntries(result.entries);
       originalEntriesRef.current = JSON.stringify(result.entries);
       setHasChanges(false);
     } catch (err) {
-      showToast(`Failed to load hosts file: ${err}`, "error");
+      showToastRef.current(`Failed to load hosts file: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchEntries();
-  }, [fetchEntries]);
+  }, [isVisible, fetchEntries]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -207,12 +211,12 @@ export default function HostsFileEditor() {
     }
     setSaving(true);
     try {
-      const result = await invoke<string>("save_hosts_file", { entries });
-      showToast(result || "Hosts file saved successfully", "success");
+      const result = await api.config.saveHostsFile(entries);
+      showToastRef.current(result || "Hosts file saved successfully", "success");
       originalEntriesRef.current = JSON.stringify(entries);
       setHasChanges(false);
     } catch (err) {
-      showToast(`Failed to save: ${err}`, "error");
+      showToastRef.current(`Failed to save: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setSaving(false);
     }
@@ -223,9 +227,9 @@ export default function HostsFileEditor() {
     setImporting(true);
     setImportSourceName(sourceName);
     try {
-      const result = await invoke<HostsEntry[]>("import_hosts_blocklist", { url });
+      const result = await api.config.importHostsBlocklist(url);
       if (result.length === 0) {
-        showToast("No entries found in blocklist", "info");
+        showToastRef.current("No entries found in blocklist", "info");
         setImporting(false);
         return;
       }
@@ -235,13 +239,13 @@ export default function HostsFileEditor() {
       const autoSelectCount = Math.min(result.length, MAX_AUTO_SELECT);
       setSelectedImports(new Set(Array.from({ length: autoSelectCount }, (_, i) => i)));
       if (result.length > MAX_AUTO_SELECT) {
-        showToast(
+        showToastRef.current(
           `Large blocklist (${result.length.toLocaleString()} entries). First ${MAX_AUTO_SELECT.toLocaleString()} auto-selected — use Select All to include all.`,
           "info"
         );
       }
     } catch (err) {
-      showToast(`Failed to import: ${err}`, "error");
+      showToastRef.current(`Failed to import: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setImporting(false);
     }

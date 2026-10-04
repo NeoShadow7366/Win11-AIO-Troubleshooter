@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { open } from "@tauri-apps/plugin-shell";
 import {
@@ -43,8 +43,8 @@ export default function BsodAnalyzer() {
     setLoading(true);
     try {
       const [d, b] = await Promise.all([
-        invoke<MinidumpInfo[]>("get_minidumps"),
-        invoke<BsodRecord[]>("get_bsod_history"),
+        api.events.getMinidumps(),
+        api.events.getBsodHistory(),
       ]);
       setDumps(d);
       setBsods(b);
@@ -70,7 +70,7 @@ export default function BsodAnalyzer() {
     setAnalyzing(true);
     setAnalysis(null);
     try {
-      const result = await invoke<DumpAnalysis>("analyze_dump", { dumpFile: dump.full_path });
+      const result = await api.events.analyzeDump(dump.full_path);
       setAnalysis(result);
     } catch (err) {
       showToast("Failed to analyze dump file", "error");
@@ -108,12 +108,12 @@ export default function BsodAnalyzer() {
 
   const handleOpenFile = () => {
     if (!selectedDump) return;
-    invoke("open_dump_file", { path: selectedDump.full_path });
+    api.events.openDumpFile(selectedDump.full_path);
   };
 
   const handleOpenFolder = () => {
     if (!selectedDump) return;
-    invoke("open_dump_folder", { path: selectedDump.full_path });
+    api.events.openDumpFolder(selectedDump.full_path);
   };
 
   const formatKB = (kb: number): string => {

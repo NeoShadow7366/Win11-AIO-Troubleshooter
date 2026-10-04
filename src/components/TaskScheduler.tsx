@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { api } from "../api";
 import {
   Search,
   RefreshCw,
@@ -10,7 +10,7 @@ import {
   Pause,
 } from "lucide-react";
 import type { ScheduledTaskInfo } from "../types";
-import { useAdmin } from "./Layout";
+import { useAdmin, usePageVisible } from "./Layout";
 import { useToast } from "./ToastProvider";
 
 /* ─── State Badge ─── */
@@ -60,7 +60,8 @@ function formatDateTime(iso: string): string {
   }
 }
 
-function resultToString(code: number): string {
+function resultToString(code?: number | null): string {
+  if (code == null) return "—";
   if (code === 0) return "Success";
   if (code === 0x00041301) return "Running";
   if (code === 0x00041303) return "Never run";
@@ -78,23 +79,27 @@ export default function TaskScheduler() {
   const [filterTrigger, setFilterTrigger] = useState<string>("all");
   const [selectedTask, setSelectedTask] = useState<ScheduledTaskInfo | null>(null);
   const { isAdmin, promptAdmin } = useAdmin();
+  const isVisible = usePageVisible("tasks");
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   const fetchTasks = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await invoke<ScheduledTaskInfo[]>("get_all_scheduled_tasks");
+      const data = await api.maintenance.getAllScheduledTasks();
       setTasks(data);
     } catch (err) {
-      showToast(`Failed to load tasks: ${err}`, "error");
+      showToastRef.current(`Failed to load tasks: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchTasks();
-  }, [fetchTasks]);
+  }, [isVisible, fetchTasks]);
 
   // Trigger types for filter
   const triggerTypes = useMemo(() => {
@@ -125,28 +130,21 @@ export default function TaskScheduler() {
     if (!isAdmin) { promptAdmin(); return; }
     const enable = task.state === "Disabled";
     try {
-      await invoke("toggle_scheduled_task_state", {
-        taskName: task.task_name,
-        taskPath: task.task_path,
-        enable,
-      });
-      showToast(`Task ${enable ? "enabled" : "disabled"}: ${task.task_name}`, "success");
+      await api.maintenance.toggleScheduledTaskState(task.task_path, task.task_name, enable);
+      showToastRef.current(`Task ${enable ? "enabled" : "disabled"}: ${task.task_name}`, "success");
       fetchTasks();
     } catch (err) {
-      showToast(`Failed: ${err}`, "error");
+      showToastRef.current(`Failed: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   };
 
   const handleRun = async (task: ScheduledTaskInfo) => {
     if (!isAdmin) { promptAdmin(); return; }
     try {
-      await invoke("run_scheduled_task", {
-        taskName: task.task_name,
-        taskPath: task.task_path,
-      });
-      showToast(`Task started: ${task.task_name}`, "success");
+      await api.maintenance.runScheduledTask(task.task_path, task.task_name);
+      showToastRef.current(`Task started: ${task.task_name}`, "success");
     } catch (err) {
-      showToast(`Failed to run task: ${err}`, "error");
+      showToastRef.current(`Failed to run task: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   };
 

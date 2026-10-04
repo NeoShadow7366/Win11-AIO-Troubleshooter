@@ -1,6 +1,7 @@
-import { useEffect, useState, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState, useCallback, useRef } from "react";
+import { api } from "../api";
 import { useToast } from "./ToastProvider";
+import { usePageVisible } from "./Layout";
 import { open } from "@tauri-apps/plugin-shell";
 import {
   RefreshCw,
@@ -24,7 +25,10 @@ export default function CrashInvestigationPanel() {
   const [data, setData] = useState<CrashInvestigation | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const isVisible = usePageVisible("bsod");
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   // Expanded sections
   const [expandedHypothesis, setExpandedHypothesis] = useState<number | null>(0);
@@ -37,20 +41,21 @@ export default function CrashInvestigationPanel() {
     setLoading(true);
     setError(null);
     try {
-      const result = await invoke<CrashInvestigation>("run_crash_investigation");
+      const result = await api.diagnostics.runCrashInvestigation();
       setData(result);
     } catch (err) {
       const msg = String(err);
       setError(msg);
-      showToast("Failed to run crash investigation", "error");
+      showToastRef.current("Failed to run crash investigation", "error");
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchData();
-  }, [fetchData]);
+  }, [isVisible, fetchData]);
 
   if (loading) {
     return (
@@ -204,12 +209,12 @@ export default function CrashInvestigationPanel() {
             Recent Driver Changes
           </h2>
           <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-surface-hover text-text-secondary">
-            {data.recent_driver_changes.length} change{data.recent_driver_changes.length !== 1 ? "s" : ""}
+            {(data.recent_driver_changes || []).length} change{(data.recent_driver_changes || []).length !== 1 ? "s" : ""}
           </span>
           {showDrivers ? <ChevronUp className="w-4 h-4 text-text-secondary" /> : <ChevronDown className="w-4 h-4 text-text-secondary" />}
         </button>
         <div className={`overflow-hidden transition-all duration-300 ${showDrivers ? "max-h-[2000px] opacity-100" : "max-h-0 opacity-0"}`}>
-          <DriverChangesList changes={data.recent_driver_changes} />
+          <DriverChangesList changes={data.recent_driver_changes || []} />
         </div>
       </section>
     </div>
