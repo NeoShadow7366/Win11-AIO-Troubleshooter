@@ -152,23 +152,24 @@ if ($NewVersion -ne $CurrentVersion) {
     Write-Step "Synchronizing Version Numbers to v$NewVersion"
     if ($DryRun) {
         Write-Host "[DRY RUN] Would update package.json, src-tauri/Cargo.toml, and src-tauri/tauri.conf.json to v$NewVersion"
+    } else {
         $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
         # 1. package.json
         $pkgContent = Get-Content $packageJsonPath -Raw
-        $pkgContent = $pkgContent -replace '("version":\s*")[^"]+(")', "`$1$NewVersion`$2"
+        $pkgContent = $pkgContent -replace '"version":\s*"[^"]+"', ('"version": "' + $NewVersion + '"')
         [System.IO.File]::WriteAllText($packageJsonPath, $pkgContent, $utf8NoBom)
         Write-Success "Updated package.json"
 
         # 2. src-tauri/Cargo.toml
         $cargoContent = Get-Content $cargoTomlPath -Raw
-        $cargoContent = $cargoContent -replace '(?m)^version\s*=\s*"[^"]+"', "version = `"$NewVersion`""
+        $cargoContent = $cargoContent -replace '(?m)^version\s*=\s*"[^"]+"', ('version = "' + $NewVersion + '"')
         [System.IO.File]::WriteAllText($cargoTomlPath, $cargoContent, $utf8NoBom)
         Write-Success "Updated src-tauri/Cargo.toml"
 
         # 3. src-tauri/tauri.conf.json
         $tauriContent = Get-Content $tauriConfPath -Raw
-        $tauriContent = $tauriContent -replace '("version":\s*")[^"]+(")', "`$1$NewVersion`$2"
+        $tauriContent = $tauriContent -replace '"version":\s*"[^"]+"', ('"version": "' + $NewVersion + '"')
         [System.IO.File]::WriteAllText($tauriConfPath, $tauriContent, $utf8NoBom)
         Write-Success "Updated src-tauri/tauri.conf.json"
     }
