@@ -42,6 +42,14 @@ import {
 import type { ProcessInfo, ProcessDetails, FavoriteItem, AffinityInfo, ProcessDll, ProcessConnection } from "../types";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
+import { useSettings, loadSettings, saveSettings } from "../hooks/useSettings";
+import { useVirtualList } from "../hooks/useVirtualList";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
+
+function normalizeAppName(name: string): string {
+  return name.replace(/\.exe$/i, "").toLowerCase();
+}
 
 type SortKey = "pid" | "name" | "cpu_usage" | "memory_mb" | "status" | "disk_io";
 type SortDir = "asc" | "desc";
@@ -80,14 +88,30 @@ export default function ProcessManager() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const appSettings = useSettings();
   const [sortKey, setSortKey] = useState<SortKey>("cpu_usage");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
-  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [autoRefresh, setAutoRefresh] = useState(() => appSettings.processAutoRefresh);
+
+  useEffect(() => {
+    setAutoRefresh(appSettings.processAutoRefresh);
+  }, [appSettings.processAutoRefresh]);
   const [killTarget, setKillTarget] = useState<ProcessInfo | null>(null);
   const [killTreeTarget, setKillTreeTarget] = useState<ProcessInfo | null>(null);
   const [killing, setKilling] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const killTrapRef = useRef<HTMLDivElement>(null);
+  const killTreeTrapRef = useRef<HTMLDivElement>(null);
+  const killCancelRef = useRef<HTMLButtonElement>(null);
+  const killTreeCancelRef = useRef<HTMLButtonElement>(null);
+  useDialogFocusTrap(killTrapRef, Boolean(killTarget), {
+    onClose: () => { if (!killing) setKillTarget(null); },
+    initialFocusRef: killCancelRef,
+  });
+  useDialogFocusTrap(killTreeTrapRef, Boolean(killTreeTarget), {
+    onClose: () => { if (!killing) setKillTreeTarget(null); },
+    initialFocusRef: killTreeCancelRef,
+  });
 
   // Info panel state
   const [selectedPid, setSelectedPid] = useState<number | null>(null);
@@ -97,8 +121,16 @@ export default function ProcessManager() {
   // Favorites state
   const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
 
-  // Icon cache
+  // Icon cache (batched via post-commit effect, never mutated during render)
   const [iconCache, setIconCache] = useState<Record<string, string>>({});
+  const requestedIconsRef = useRef<Set<string>>(new Set());
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const { showToast } = useToast();
   const [priorityDropdown, setPriorityDropdown] = useState(false);
   const isVisible = usePageVisible('processes');
@@ -161,6 +193,34 @@ export default function ProcessManager() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  // Consume cross-page navigation intents (e.g. from BSOD Analyzer, Security Ports, or Services)
+  const { intent } = useNavigationIntent();
+  const lastIntentNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!intent || intent.nonce === lastIntentNonceRef.current) return;
+    if (intent.targetPage && intent.targetPage !== "processes") return;
+    if (intent.tab && intent.tab !== "processes") return;
+    lastIntentNonceRef.current = intent.nonce;
+    if (intent.query !== undefined) {
+      setSearch(intent.query);
+      setDebouncedSearch(intent.query);
+    }
+    if (intent.pid && intent.pid > 0) {
+      setSelectedPid(intent.pid);
+      setDetailsLoading(true);
+      setDetails(null);
+      api.processes
+        .getProcessDetails(intent.pid)
+        .then((d) => {
+          if (isMountedRef.current) setDetails(d);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (isMountedRef.current) setDetailsLoading(false);
+        });
+    }
+  }, [intent]);
+
   // Context menu
   const [contextMenu, setContextMenu] = useState<{
     x: number; y: number; proc: ProcessInfo;
@@ -175,16 +235,9 @@ export default function ProcessManager() {
   }, []);
 
   const fetchProcesses = useCallback(async () => {
-    const scrollTop = scrollContainerRef.current?.scrollTop ?? 0;
     try {
       const data = await api.processes.getProcesses();
       setProcesses(data);
-      // Restore scroll position after re-render
-      requestAnimationFrame(() => {
-        if (scrollContainerRef.current) {
-          scrollContainerRef.current.scrollTop = scrollTop;
-        }
-      });
     } catch (err: any) {
       const msg = typeof err === "string" ? err : err?.message || "Failed to fetch processes";
       showToast(msg, "error");
@@ -215,21 +268,6 @@ export default function ProcessManager() {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
   }, [autoRefresh, fetchProcesses, isVisible]);
-
-  // Load icon for a process path
-  const loadIcon = useCallback(async (path: string) => {
-    if (iconCache[path] !== undefined) return;
-    // Mark as loading
-    setIconCache((prev) => ({ ...prev, [path]: "" }));
-    try {
-      const icon = await api.processes.getProcessIcon(path);
-      if (icon) {
-        setIconCache((prev) => ({ ...prev, [path]: icon }));
-      }
-    } catch {
-      // Failed to load icon, leave as empty
-    }
-  }, [iconCache]);
 
   // Load details when process is selected
   const handleRowClick = useCallback(async (proc: ProcessInfo) => {
@@ -284,14 +322,15 @@ export default function ProcessManager() {
   };
 
   const handleToggleFavorite = async (proc: ProcessInfo | ProcessDetails) => {
-    const isFav = favorites.some((f) => f.name === proc.name);
+    const matching = favorites.filter((f) => normalizeAppName(f.name) === normalizeAppName(proc.name));
     try {
-      if (isFav) {
-        await api.system.removeFavorite("process", proc.name);
+      if (matching.length > 0) {
+        await Promise.all(matching.map((f) => api.system.removeFavorite("process", f.name)));
       } else {
+        const cleanName = proc.name.replace(/\.exe$/i, "");
         await api.system.addFavorite({
           itemType: "process",
-          name: proc.name,
+          name: cleanName,
           displayName: proc.name,
           path: proc.path || null,
         });
@@ -400,10 +439,11 @@ export default function ProcessManager() {
 
   const toggleAffinityCore = (core: number) => {
     if (pendingAffinity === null) return;
-    const bit = 1 << core;
-    const newMask = pendingAffinity ^ bit;
+    const bit = 2 ** core;
+    const isCurrentlySet = Math.floor(pendingAffinity / bit) % 2 === 1;
+    const newMask = isCurrentlySet ? pendingAffinity - bit : pendingAffinity + bit;
     // Don't allow setting mask to 0
-    if (newMask === 0) return;
+    if (newMask <= 0) return;
     setPendingAffinity(newMask);
   };
 
@@ -582,6 +622,81 @@ export default function ProcessManager() {
       return sortDir === "asc" ? cmp : -cmp;
     }), [processes, debouncedSearch, sortKey, sortDir]);
 
+  const displayRows = useMemo(
+    () =>
+      treeView && treeFiltered
+        ? treeFiltered
+        : filtered.map((proc) => ({ proc, depth: 0, hasChildren: false })),
+    [treeView, treeFiltered, filtered],
+  );
+
+  const {
+    containerRef: scrollContainerRef,
+    virtualItems: virtualProcessRows,
+    paddingTop: processPaddingTop,
+    paddingBottom: processPaddingBottom,
+  } = useVirtualList({
+    count: groupView ? 0 : displayRows.length,
+    estimateSize: 38,
+    overscan: 10,
+  });
+
+  // Batched post-render icon loader for visible rows only (eliminates render-phase setState)
+  useEffect(() => {
+    if (loading) return;
+    const candidatePaths: string[] = [];
+    if (groupView && groupedData) {
+      for (const group of groupedData) {
+        if (!expandedGroups.has(group.name.toLowerCase())) continue;
+        for (const p of group.procs) {
+          if (p.path && !requestedIconsRef.current.has(p.path)) {
+            candidatePaths.push(p.path);
+          }
+        }
+      }
+    } else {
+      for (const item of virtualProcessRows) {
+        const row = displayRows[item.index];
+        if (row?.proc.path && !requestedIconsRef.current.has(row.proc.path)) {
+          candidatePaths.push(row.proc.path);
+        }
+      }
+    }
+    if (details?.path && !requestedIconsRef.current.has(details.path)) {
+      candidatePaths.push(details.path);
+    }
+    if (candidatePaths.length === 0) return;
+
+    const uniquePaths = [...new Set(candidatePaths)];
+    for (const p of uniquePaths) {
+      requestedIconsRef.current.add(p);
+    }
+
+    Promise.all(
+      uniquePaths.map(async (p) => {
+        try {
+          const icon = await api.processes.getProcessIcon(p);
+          return [p, icon || ""] as const;
+        } catch {
+          return [p, ""] as const;
+        }
+      }),
+    ).then((results) => {
+      if (!isMountedRef.current) return;
+      const updates: Record<string, string> = {};
+      let hasNonEmpty = false;
+      for (const [p, icon] of results) {
+        if (icon) {
+          updates[p] = icon;
+          hasNonEmpty = true;
+        }
+      }
+      if (hasNonEmpty) {
+        setIconCache((prev) => ({ ...prev, ...updates }));
+      }
+    });
+  }, [loading, groupView, groupedData, expandedGroups, virtualProcessRows, displayRows, details?.path]);
+
   const SortIcon = ({ col }: { col: SortKey }) => {
     if (sortKey !== col) return <ArrowUpDown className="w-3 h-3 text-text-tertiary" />;
     return sortDir === "asc"
@@ -591,7 +706,7 @@ export default function ProcessManager() {
 
   const columns = ALL_COLUMNS.filter((c) => visibleCols.has(c.key));
 
-  const isFavorite = (name: string) => favorites.some((f) => f.name === name);
+  const isFavorite = (name: string) => favorites.some((f) => normalizeAppName(f.name) === normalizeAppName(name));
 
   return (
     <div className="flex flex-col gap-4 h-full animate-fade-in">
@@ -706,7 +821,14 @@ export default function ProcessManager() {
         {/* Auto Refresh Toggle — placed next to manual Refresh */}
         <button
           id="process-auto-refresh"
-          onClick={() => setAutoRefresh(!autoRefresh)}
+          type="button"
+          aria-label={autoRefresh ? "Disable auto-refresh" : "Enable auto-refresh"}
+          aria-pressed={autoRefresh}
+          onClick={() => {
+            const next = !autoRefresh;
+            setAutoRefresh(next);
+            saveSettings({ ...loadSettings(), processAutoRefresh: next });
+          }}
           className={`flex items-center justify-center w-9 h-9 rounded-lg text-[12px] font-medium
                      transition-all duration-200 border
                      ${autoRefresh
@@ -723,6 +845,8 @@ export default function ProcessManager() {
         {/* Refresh */}
         <button
           id="process-refresh"
+          type="button"
+          aria-label="Refresh process list"
           onClick={fetchProcesses}
           className="flex items-center justify-center w-9 h-9 rounded-lg
                      bg-surface border border-border text-text-secondary
@@ -758,7 +882,7 @@ export default function ProcessManager() {
           </div>
 
           {/* Body */}
-          <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
+          <div ref={scrollContainerRef} role="grid" aria-label="Processes" className="flex-1 overflow-y-auto">
             {loading ? (
               <div className="flex flex-col gap-0">
                 {Array.from({ length: 12 }).map((_, i) => (
@@ -784,6 +908,9 @@ export default function ProcessManager() {
                     <div key={group.name}>
                       {/* Group Header */}
                       <div
+                        role="row"
+                        tabIndex={0}
+                        aria-expanded={isExpanded}
                         className={`flex items-center px-4 h-[40px] cursor-pointer transition-colors duration-150
                                    border-b border-border
                                    ${gIdx % 2 === 0 ? "bg-surface" : "bg-transparent"}
@@ -795,6 +922,17 @@ export default function ProcessManager() {
                             if (next.has(key)) next.delete(key); else next.add(key);
                             return next;
                           });
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                            e.preventDefault();
+                            setExpandedGroups((prev) => {
+                              const next = new Set(prev);
+                              const key = group.name.toLowerCase();
+                              if (next.has(key)) next.delete(key); else next.add(key);
+                              return next;
+                            });
+                          }
                         }}
                       >
                         <div className="w-[28px] flex items-center justify-center shrink-0 text-text-tertiary">
@@ -830,15 +968,24 @@ export default function ProcessManager() {
                         return (
                           <div
                             key={proc.pid}
+                            role="row"
+                            tabIndex={0}
+                            aria-selected={selectedPid === proc.pid}
                             className={`flex items-center px-4 h-[36px] text-[13px] cursor-pointer
                                        transition-colors duration-150 border-b border-border
                                        bg-transparent hover:bg-surface
                                        ${selectedPid === proc.pid ? "!bg-accent/10 border-l-2 border-l-accent" : ""}`}
-                            onClick={() => setSelectedPid(selectedPid === proc.pid ? null : proc.pid)}
+                            onClick={() => handleRowClick(proc)}
+                            onKeyDown={(e) => {
+                              if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                                e.preventDefault();
+                                handleRowClick(proc);
+                              }
+                            }}
                           >
                             <div className="w-[28px] flex items-center justify-center shrink-0 pl-3">
                               {hasIcon ? (
-                                <img src={`data:image/png;base64,${iconCache[proc.path!]}`} className="w-4 h-4" />
+                                <img src={`data:image/png;base64,${iconCache[proc.path!]}`} alt="" className="w-4 h-4" />
                               ) : (
                                 <div className="w-4 h-4 rounded bg-surface" />
                               )}
@@ -862,123 +1009,143 @@ export default function ProcessManager() {
                   );
                 })
               )
-            ) : (treeView && treeFiltered ? treeFiltered.length === 0 : filtered.length === 0) ? (
+            ) : displayRows.length === 0 ? (
               <div className="flex items-center justify-center h-32 text-text-tertiary text-[13px]">
                 No processes found
               </div>
             ) : (
-              (treeView && treeFiltered ? treeFiltered : filtered.map((proc) => ({ proc, depth: 0, hasChildren: false }))).map(({ proc, depth, hasChildren }, idx) => {
-                const hasIcon = proc.path && iconCache[proc.path];
-                // Trigger lazy icon loading
-                if (proc.path && iconCache[proc.path] === undefined && idx < 50) {
-                  loadIcon(proc.path);
-                }
+              <>
+                {processPaddingTop > 0 && <div style={{ height: processPaddingTop }} aria-hidden="true" />}
+                {virtualProcessRows.map(({ index: idx }) => {
+                  const { proc, depth, hasChildren } = displayRows[idx];
+                  const hasIcon = proc.path && iconCache[proc.path];
+                  const isSuspended = proc.status === "Stopped" || proc.status === "Suspended";
 
-                const isSuspended = proc.status === "Stopped" || proc.status === "Suspended";
+                  return (
+                    <div
+                      key={proc.pid}
+                      role="row"
+                      aria-selected={selectedPid === proc.pid}
+                      tabIndex={0}
+                      onClick={() => handleRowClick(proc)}
+                      onKeyDown={(e) => {
+                        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          handleRowClick(proc);
+                        } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+                          e.preventDefault();
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setContextMenu({ x: rect.left + 80, y: rect.bottom, proc });
+                        }
+                      }}
+                      className={`flex items-center px-4 h-[38px] text-[13px] cursor-pointer
+                                 transition-colors duration-150 border-b border-border
+                                 ${selectedPid === proc.pid
+                                   ? "bg-accent/[0.08] border-l-2 border-l-accent"
+                                   : idx % 2 === 0
+                                     ? "bg-transparent hover:bg-surface"
+                                     : "bg-surface hover:bg-surface-hover"
+                                 }`}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setContextMenu({ x: e.clientX, y: e.clientY, proc });
+                      }}
+                    >
+                      {/* Tree indent + expand/collapse */}
+                      <div className="w-[28px] flex items-center justify-center shrink-0"
+                           style={treeView ? { marginLeft: `${depth * 16}px` } : undefined}>
+                        {treeView && hasChildren ? (
+                          <button
+                            type="button"
+                            aria-label={expandedPids.has(proc.pid) ? `Collapse ${proc.name}` : `Expand ${proc.name}`}
+                            aria-expanded={expandedPids.has(proc.pid)}
+                            onClick={(e) => { e.stopPropagation(); toggleExpand(proc.pid); }}
+                            className="flex items-center justify-center w-5 h-5 rounded text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all"
+                          >
+                            {expandedPids.has(proc.pid)
+                              ? <ChevronDown className="w-3.5 h-3.5" />
+                              : <ChevronRight className="w-3.5 h-3.5" />}
+                          </button>
+                        ) : hasIcon ? (
+                          <img
+                            src={`data:image/png;base64,${iconCache[proc.path!]}`}
+                            alt=""
+                            className="w-4 h-4 object-contain"
+                          />
+                        ) : (
+                          <Cpu className="w-3.5 h-3.5 text-text-tertiary" />
+                        )}
+                      </div>
 
-                return (
-                  <div
-                    key={proc.pid}
-                    onClick={() => handleRowClick(proc)}
-                    className={`flex items-center px-4 h-[38px] text-[13px] cursor-pointer
-                               transition-colors duration-150 border-b border-border
-                               ${selectedPid === proc.pid
-                                 ? "bg-accent/[0.08] border-l-2 border-l-accent"
-                                 : idx % 2 === 0
-                                   ? "bg-transparent hover:bg-surface"
-                                   : "bg-surface hover:bg-surface-hover"
-                               }`}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      setContextMenu({ x: e.clientX, y: e.clientY, proc });
-                    }}
-                  >
-                    {/* Tree indent + expand/collapse */}
-                    <div className="w-[28px] flex items-center justify-center shrink-0"
-                         style={treeView ? { marginLeft: `${depth * 16}px` } : undefined}>
-                      {treeView && hasChildren ? (
+                      {columns.map((col) => (
+                        <span key={col.key} className={`${col.width} ${col.align || ""} truncate text-[12px]`}>
+                          {col.key === "pid" ? (
+                            <span className="text-text-secondary font-mono tabular-nums">{proc.pid}</span>
+                          ) : col.key === "name" ? (
+                            <span className="text-text-primary flex items-center gap-1.5 truncate pr-2">
+                              {isFavorite(proc.name) && <Star className="w-3 h-3 text-warning fill-warning shrink-0" />}
+                              {proc.name}
+                              {treeView && hasChildren && (
+                                <span className="text-[10px] text-text-tertiary font-mono">({childCount.get(proc.pid) || 0})</span>
+                              )}
+                            </span>
+                          ) : col.key === "cpu_usage" ? (
+                            <span className={`font-mono tabular-nums ${proc.cpu_usage > 50 ? "text-danger" : proc.cpu_usage > 20 ? "text-warning" : "text-text-secondary"}`}>
+                              {proc.cpu_usage.toFixed(1)}
+                            </span>
+                          ) : col.key === "memory_mb" ? (
+                            <span className="font-mono tabular-nums text-text-secondary">{proc.memory_mb.toFixed(1)}</span>
+                          ) : col.key === "disk_io" ? (
+                            <span className="font-mono text-[10px] tabular-nums text-text-tertiary" title={`R: ${formatBytes(proc.disk_read_bytes)} / W: ${formatBytes(proc.disk_write_bytes)}`}>
+                              {formatBytes(proc.disk_read_bytes + proc.disk_write_bytes)}
+                            </span>
+                          ) : col.key === "status" ? (
+                            <span className={`inline-flex items-center h-5 px-2 rounded-full text-[10px] font-semibold
+                              ${proc.status === "Running"
+                                ? "bg-success/15 text-success"
+                                : isSuspended
+                                  ? "bg-warning/15 text-warning"
+                                  : "bg-surface-hover text-text-tertiary"
+                              }`}>
+                              {proc.status}
+                            </span>
+                          ) : null}
+                        </span>
+                      ))}
+                      <div className="w-[70px] flex justify-end gap-1">
                         <button
-                          onClick={(e) => { e.stopPropagation(); toggleExpand(proc.pid); }}
-                          className="flex items-center justify-center w-5 h-5 rounded text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all"
+                          id={`fav-${proc.pid}`}
+                          type="button"
+                          aria-label={isFavorite(proc.name) ? `Remove ${proc.name} from favorites` : `Add ${proc.name} to favorites`}
+                          onClick={(e) => { e.stopPropagation(); handleToggleFavorite(proc); }}
+                          className={`flex items-center justify-center w-7 h-7 rounded-md
+                                     transition-all duration-200
+                                     ${isFavorite(proc.name)
+                                       ? "text-warning hover:text-warning/70"
+                                       : "text-text-tertiary hover:text-warning/60"
+                                     }`}
+                          title={isFavorite(proc.name) ? "Remove from favorites" : "Add to favorites"}
                         >
-                          {expandedPids.has(proc.pid)
-                            ? <ChevronDown className="w-3.5 h-3.5" />
-                            : <ChevronRight className="w-3.5 h-3.5" />}
+                          <Star className={`w-3.5 h-3.5 ${isFavorite(proc.name) ? "fill-warning" : ""}`} />
                         </button>
-                      ) : hasIcon ? (
-                        <img
-                          src={`data:image/png;base64,${iconCache[proc.path!]}`}
-                          alt=""
-                          className="w-4 h-4 object-contain"
-                        />
-                      ) : (
-                        <Cpu className="w-3.5 h-3.5 text-text-tertiary" />
-                      )}
+                        <button
+                          id={`kill-${proc.pid}`}
+                          type="button"
+                          aria-label={`Kill ${proc.name}`}
+                          onClick={(e) => { e.stopPropagation(); setKillTarget(proc); }}
+                          className="flex items-center justify-center w-7 h-7 rounded-md
+                                     text-text-tertiary hover:text-danger hover:bg-danger/10
+                                     transition-all duration-200"
+                          title={`Kill ${proc.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-
-                    {columns.map((col) => (
-                      <span key={col.key} className={`${col.width} ${col.align || ""} truncate text-[12px]`}>
-                        {col.key === "pid" ? (
-                          <span className="text-text-secondary font-mono tabular-nums">{proc.pid}</span>
-                        ) : col.key === "name" ? (
-                          <span className="text-text-primary flex items-center gap-1.5 truncate pr-2">
-                            {isFavorite(proc.name) && <Star className="w-3 h-3 text-warning fill-warning shrink-0" />}
-                            {proc.name}
-                            {treeView && hasChildren && (
-                              <span className="text-[10px] text-text-tertiary font-mono">({childCount.get(proc.pid) || 0})</span>
-                            )}
-                          </span>
-                        ) : col.key === "cpu_usage" ? (
-                          <span className={`font-mono tabular-nums ${proc.cpu_usage > 50 ? "text-danger" : proc.cpu_usage > 20 ? "text-warning" : "text-text-secondary"}`}>
-                            {proc.cpu_usage.toFixed(1)}
-                          </span>
-                        ) : col.key === "memory_mb" ? (
-                          <span className="font-mono tabular-nums text-text-secondary">{proc.memory_mb.toFixed(1)}</span>
-                        ) : col.key === "disk_io" ? (
-                          <span className="font-mono text-[10px] tabular-nums text-text-tertiary" title={`R: ${formatBytes(proc.disk_read_bytes)} / W: ${formatBytes(proc.disk_write_bytes)}`}>
-                            {formatBytes(proc.disk_read_bytes + proc.disk_write_bytes)}
-                          </span>
-                        ) : col.key === "status" ? (
-                          <span className={`inline-flex items-center h-5 px-2 rounded-full text-[10px] font-semibold
-                            ${proc.status === "Running"
-                              ? "bg-success/15 text-success"
-                              : isSuspended
-                                ? "bg-warning/15 text-warning"
-                                : "bg-surface-hover text-text-tertiary"
-                            }`}>
-                            {proc.status}
-                          </span>
-                        ) : null}
-                      </span>
-                    ))}
-                    <div className="w-[70px] flex justify-end gap-1">
-                      <button
-                        id={`fav-${proc.pid}`}
-                        onClick={(e) => { e.stopPropagation(); handleToggleFavorite(proc); }}
-                        className={`flex items-center justify-center w-7 h-7 rounded-md
-                                   transition-all duration-200
-                                   ${isFavorite(proc.name)
-                                     ? "text-warning hover:text-warning/70"
-                                     : "text-text-tertiary hover:text-warning/60"
-                                   }`}
-                        title={isFavorite(proc.name) ? "Remove from favorites" : "Add to favorites"}
-                      >
-                        <Star className={`w-3.5 h-3.5 ${isFavorite(proc.name) ? "fill-warning" : ""}`} />
-                      </button>
-                      <button
-                        id={`kill-${proc.pid}`}
-                        onClick={(e) => { e.stopPropagation(); setKillTarget(proc); }}
-                        className="flex items-center justify-center w-7 h-7 rounded-md
-                                   text-text-tertiary hover:text-danger hover:bg-danger/10
-                                   transition-all duration-200"
-                        title={`Kill ${proc.name}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
+                  );
+                })}
+                {processPaddingBottom > 0 && <div style={{ height: processPaddingBottom }} aria-hidden="true" />}
+              </>
             )}
           </div>
         </div>
@@ -997,6 +1164,8 @@ export default function ProcessManager() {
               </div>
               <button
                 id="close-process-panel"
+                type="button"
+                aria-label="Close process details"
                 onClick={() => { setSelectedPid(null); setDetails(null); }}
                 className="flex items-center justify-center w-7 h-7 rounded-md
                            text-text-tertiary hover:text-text-primary hover:bg-surface-hover
@@ -1072,17 +1241,19 @@ export default function ProcessManager() {
                           </button>
                           <div className="relative group">
                             <button
+                              type="button"
+                              aria-label="About VirusTotal"
                               className="flex items-center justify-center w-5 h-5 rounded-full text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all"
                               title="About VirusTotal"
                             >
                               <Info className="w-3 h-3" />
                             </button>
                             <div className="absolute right-0 top-full mt-2 w-[220px] px-3 py-2 rounded-lg
-                                            bg-[#1a1a2e]/95 border border-white/10 shadow-xl text-[11px] text-white/60 leading-relaxed
+                                            info-panel-opaque shadow-xl text-[11px] text-text-secondary leading-relaxed
                                             opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto
+                                            group-focus-within:opacity-100 group-focus-within:pointer-events-auto
                                             transition-opacity duration-200 z-50">
                               VirusTotal scans files against 70+ antivirus engines. Click to compute the SHA256 hash and check if this file has been flagged as malicious.
-                              <div className="absolute right-3 bottom-full w-2 h-2 bg-[#1a1a2e]/95 border-l border-t border-white/10 rotate-45 mb-[-5px]" />
                             </div>
                           </div>
                         </div>
@@ -1239,7 +1410,7 @@ export default function ProcessManager() {
                           <>
                             <div className="flex flex-wrap gap-1.5">
                               {Array.from({ length: affinity.core_count }).map((_, i) => {
-                                const isSet = (pendingAffinity & (1 << i)) !== 0;
+                                const isSet = Math.floor(pendingAffinity / (2 ** i)) % 2 === 1;
                                 return (
                                   <button
                                     key={i}
@@ -1262,7 +1433,7 @@ export default function ProcessManager() {
                                 onClick={handleApplyAffinity}
                                 disabled={pendingAffinity === affinity.process_mask}
                                 className="h-6 px-3 rounded-md text-[10px] font-semibold
-                                           bg-accent/90 text-black hover:bg-accent
+                                           bg-accent/90 text-on-accent hover:bg-accent
                                            disabled:opacity-30 disabled:cursor-not-allowed
                                            transition-all duration-200"
                               >
@@ -1487,14 +1658,25 @@ export default function ProcessManager() {
 
       {/* Kill Confirmation Modal */}
       {killTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="glass-panel-strong w-[380px] p-6 flex flex-col gap-4 animate-slide-up">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !killing) setKillTarget(null);
+          }}
+        >
+          <div
+            ref={killTrapRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="process-kill-dialog-title"
+            className="glass-panel-strong w-[380px] p-6 flex flex-col gap-4 animate-slide-up"
+          >
             <div className="flex items-center gap-3">
               <div className="flex items-center justify-center w-10 h-10 rounded-full bg-danger/15">
                 <AlertTriangle className="w-5 h-5 text-danger" />
               </div>
               <div>
-                <h3 className="text-[14px] font-semibold text-text-primary">Kill Process</h3>
+                <h3 id="process-kill-dialog-title" className="text-[14px] font-semibold text-text-primary">Kill Process</h3>
                 <p className="text-[12px] text-text-secondary">This action cannot be undone</p>
               </div>
             </div>
@@ -1507,7 +1689,9 @@ export default function ProcessManager() {
 
             <div className="flex justify-end gap-2 pt-1">
               <button
+                ref={killCancelRef}
                 id="kill-cancel"
+                type="button"
                 onClick={() => setKillTarget(null)}
                 className="h-8 px-4 rounded-lg text-[12.5px] font-medium
                            bg-surface-hover text-text-secondary hover:bg-surface-hover
@@ -1517,6 +1701,7 @@ export default function ProcessManager() {
               </button>
               <button
                 id="kill-confirm"
+                type="button"
                 onClick={handleKill}
                 disabled={killing}
                 className="h-8 px-4 rounded-lg text-[12.5px] font-medium
@@ -1532,14 +1717,25 @@ export default function ProcessManager() {
 
       {/* Kill Process Tree Confirmation Modal */}
       {killTreeTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="glass-panel-strong w-[400px] p-6 flex flex-col gap-4 animate-slide-up">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !killing) setKillTreeTarget(null);
+          }}
+        >
+          <div
+            ref={killTreeTrapRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="process-kill-tree-dialog-title"
+            className="glass-panel-strong w-[400px] p-6 flex flex-col gap-4 animate-slide-up"
+          >
             <div className="flex items-center gap-3">
               <div className="flex items-center justify-center w-10 h-10 rounded-full bg-danger/15">
                 <GitBranch className="w-5 h-5 text-danger" />
               </div>
               <div>
-                <h3 className="text-[14px] font-semibold text-text-primary">End Process Tree</h3>
+                <h3 id="process-kill-tree-dialog-title" className="text-[14px] font-semibold text-text-primary">End Process Tree</h3>
                 <p className="text-[12px] text-text-secondary">Kill process and all child processes</p>
               </div>
             </div>
@@ -1561,6 +1757,8 @@ export default function ProcessManager() {
 
             <div className="flex justify-end gap-2 pt-1">
               <button
+                ref={killTreeCancelRef}
+                type="button"
                 onClick={() => setKillTreeTarget(null)}
                 className="h-8 px-4 rounded-lg text-[12.5px] font-medium
                            bg-surface-hover text-text-secondary hover:bg-surface-hover
@@ -1569,6 +1767,7 @@ export default function ProcessManager() {
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleKillTree}
                 disabled={killing}
                 className="h-8 px-4 rounded-lg text-[12.5px] font-medium
@@ -1587,6 +1786,14 @@ export default function ProcessManager() {
       {contextMenu && (
         <div
           ref={contextRef}
+          role="menu"
+          aria-label="Process actions"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setContextMenu(null);
+            }
+          }}
           className="fixed z-50 glass-panel-strong rounded-lg overflow-hidden py-1 shadow-2xl min-w-[180px]
                      animate-fade-in border border-border"
           style={{
@@ -1595,6 +1802,8 @@ export default function ProcessManager() {
           }}
         >
           <button
+            type="button"
+            role="menuitem"
             onClick={() => { handleRowClick(contextMenu.proc); setContextMenu(null); }}
             className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-text-secondary
                        hover:bg-surface-hover transition-colors"
@@ -1602,6 +1811,8 @@ export default function ProcessManager() {
             <Info className="w-3.5 h-3.5" /> View Details
           </button>
           <button
+            type="button"
+            role="menuitem"
             onClick={() => { handleToggleFavorite(contextMenu.proc); setContextMenu(null); }}
             className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-text-secondary
                        hover:bg-surface-hover transition-colors"
@@ -1609,9 +1820,11 @@ export default function ProcessManager() {
             <Star className={`w-3.5 h-3.5 ${isFavorite(contextMenu.proc.name) ? "fill-warning text-warning" : ""}`} />
             {isFavorite(contextMenu.proc.name) ? "Remove Favorite" : "Add Favorite"}
           </button>
-          <div className="h-px bg-border my-1" />
+          <div className="h-px bg-border my-1" role="separator" />
           {contextMenu.proc.path && (
             <button
+              type="button"
+              role="menuitem"
               onClick={() => { handleOpenFileLocation(contextMenu.proc); setContextMenu(null); }}
               className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-text-secondary
                          hover:bg-surface-hover transition-colors"
@@ -1620,6 +1833,8 @@ export default function ProcessManager() {
             </button>
           )}
           <button
+            type="button"
+            role="menuitem"
             onClick={async () => {
               const name = contextMenu.proc.name.replace(/\.exe$/i, "");
               const q = encodeURIComponent(`What is ${name} Windows process`);
@@ -1631,10 +1846,12 @@ export default function ProcessManager() {
           >
             <ExternalLink className="w-3.5 h-3.5" /> What is This?
           </button>
-          <div className="h-px bg-border my-1" />
+          <div className="h-px bg-border my-1" role="separator" />
           {/* Suspend / Resume */}
           {contextMenu.proc.status === "Stopped" || contextMenu.proc.status === "Suspended" ? (
             <button
+              type="button"
+              role="menuitem"
               onClick={() => { handleResume(contextMenu.proc.pid); setContextMenu(null); }}
               className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-success/80
                          hover:bg-success/10 transition-colors"
@@ -1643,6 +1860,8 @@ export default function ProcessManager() {
             </button>
           ) : (
             <button
+              type="button"
+              role="menuitem"
               onClick={() => { handleSuspend(contextMenu.proc.pid); setContextMenu(null); }}
               className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-warning/80
                          hover:bg-warning/10 transition-colors"
@@ -1650,8 +1869,10 @@ export default function ProcessManager() {
               <Pause className="w-3.5 h-3.5" /> Suspend Process
             </button>
           )}
-          <div className="h-px bg-border my-1" />
+          <div className="h-px bg-border my-1" role="separator" />
           <button
+            type="button"
+            role="menuitem"
             onClick={() => { setKillTarget(contextMenu.proc); setContextMenu(null); }}
             className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-danger/80
                        hover:bg-danger/10 transition-colors"
@@ -1659,15 +1880,19 @@ export default function ProcessManager() {
             <Trash2 className="w-3.5 h-3.5" /> Kill Process
           </button>
           <button
+            type="button"
+            role="menuitem"
             onClick={() => { setKillTreeTarget(contextMenu.proc); setContextMenu(null); }}
             className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-danger/80
                        hover:bg-danger/10 transition-colors"
           >
             <GitBranch className="w-3.5 h-3.5" /> End Process Tree
           </button>
-          <div className="h-px bg-border my-1" />
+          <div className="h-px bg-border my-1" role="separator" />
           {/* Efficiency Mode */}
           <button
+            type="button"
+            role="menuitem"
             onClick={async () => {
               const proc = contextMenu.proc;
               setContextMenu(null);

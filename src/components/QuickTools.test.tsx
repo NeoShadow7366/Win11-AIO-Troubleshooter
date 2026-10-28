@@ -15,6 +15,7 @@ vi.mock("../api", () => ({
   api: {
     maintenance: {
       runCliTool: vi.fn().mockResolvedValue(undefined),
+      cancelCliTool: vi.fn().mockResolvedValue("Cancelled"),
     },
   },
 }));
@@ -24,12 +25,13 @@ describe("QuickTools component", () => {
     vi.clearAllMocks();
   });
 
-  it("renders tools overview and category tabs", () => {
+  it("renders tools overview, CLI command previews, and category tabs", () => {
     render(<QuickTools />);
 
     expect(screen.getByText("PC Healthcare")).toBeInTheDocument();
     expect(screen.getByText("Clear Temp Files")).toBeInTheDocument();
     expect(screen.getByText("Flush DNS")).toBeInTheDocument();
+    expect(screen.getByText("ipconfig /flushdns")).toBeInTheDocument();
   });
 
   it("filters tools list when category tab is clicked", () => {
@@ -65,5 +67,24 @@ describe("QuickTools component", () => {
     await waitFor(() => {
       expect(api.maintenance.runCliTool).toHaveBeenCalledWith("clear_temp", expect.anything());
     });
+  });
+
+  it("requires confirmation dialog before running destructive network reset tools", () => {
+    render(<QuickTools />);
+
+    const searchInput = screen.getByPlaceholderText(/Search tools/i);
+    fireEvent.change(searchInput, { target: { value: "Reset IP Stack" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Run$/i }));
+    expect(api.maintenance.runCliTool).not.toHaveBeenCalled();
+    expect(screen.getByText("Reset TCP/IP Stack")).toBeInTheDocument();
+  });
+
+  it("offers Quick Tune-Up and Deep OS Repair modes inside PC Healthcare", () => {
+    render(<QuickTools />);
+
+    fireEvent.click(screen.getByRole("button", { name: /PC Healthcare/i }));
+    expect(screen.getByRole("button", { name: /Quick Tune-Up/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Deep OS Repair/i })).toBeInTheDocument();
   });
 });

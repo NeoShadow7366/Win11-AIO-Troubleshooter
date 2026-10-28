@@ -18,6 +18,9 @@ export const servicesApi = {
   restartService: (name: string, opts?: RequestOptions) =>
     invokeTyped<string>("restart_service", { name }, opts),
 
+  setServiceStartType: (name: string, startType: "Automatic" | "Manual" | "Disabled", opts?: RequestOptions) =>
+    invokeTyped<string>("set_service_start_type", { name, startType }, opts),
+
   getServiceInsights: (serviceId: string, opts?: RequestOptions) =>
     invokeTyped<ServiceInsightResult>("get_service_insights", { serviceId }, opts),
 

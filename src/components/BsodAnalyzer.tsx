@@ -21,17 +21,20 @@ import {
 } from "lucide-react";
 import type { MinidumpInfo, BsodRecord, DumpAnalysis } from "../types";
 import { useAdmin } from "./Layout";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import CrashInvestigation from "./CrashInvestigation";
 
 type BsodTab = "analysis" | "investigation";
 
-export default function BsodAnalyzer() {
+export default function BsodAnalyzer({ embeddedInHub = false }: { embeddedInHub?: boolean } = {}) {
   const [dumps, setDumps] = useState<MinidumpInfo[]>([]);
   const [bsods, setBsods] = useState<BsodRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const { isAdmin, promptAdmin } = useAdmin();
+  const { navigateWithIntent } = useNavigationIntent();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<BsodTab>("analysis");
+  const effectiveTab: BsodTab = embeddedInHub ? "analysis" : activeTab;
 
   // Selected dump analysis
   const [selectedDump, setSelectedDump] = useState<MinidumpInfo | null>(null);
@@ -125,35 +128,37 @@ export default function BsodAnalyzer() {
 
   return (
     <div className="flex flex-col gap-5 h-full animate-fade-in">
-      {/* Tab Navigation */}
-      <div className="flex items-center gap-1 bg-surface rounded-lg p-1 border border-border w-fit">
-        <button
-          onClick={() => setActiveTab("analysis")}
-          className={`px-4 py-2 rounded-md text-xs font-medium transition-all duration-200 ${
-            activeTab === "analysis"
-              ? "bg-accent/10 text-accent shadow-sm"
-              : "text-text-secondary hover:text-text-primary hover:bg-surface-hover"
-          }`}
-        >
-          BSOD Analysis
-        </button>
-        <button
-          onClick={() => setActiveTab("investigation")}
-          className={`px-4 py-2 rounded-md text-xs font-medium transition-all duration-200 ${
-            activeTab === "investigation"
-              ? "bg-accent/10 text-accent shadow-sm"
-              : "text-text-secondary hover:text-text-primary hover:bg-surface-hover"
-          }`}
-        >
-          🔍 Crash Investigation
-        </button>
-      </div>
+      {/* Tab Navigation (hidden when embedded inside StabilityCenterHub) */}
+      {!embeddedInHub && (
+        <div className="flex items-center gap-1 bg-surface rounded-lg p-1 border border-border w-fit">
+          <button
+            onClick={() => setActiveTab("analysis")}
+            className={`px-4 py-2 rounded-md text-xs font-medium transition-all duration-200 ${
+              activeTab === "analysis"
+                ? "bg-accent/10 text-accent shadow-sm"
+                : "text-text-secondary hover:text-text-primary hover:bg-surface-hover"
+            }`}
+          >
+            BSOD Analysis
+          </button>
+          <button
+            onClick={() => setActiveTab("investigation")}
+            className={`px-4 py-2 rounded-md text-xs font-medium transition-all duration-200 ${
+              activeTab === "investigation"
+                ? "bg-accent/10 text-accent shadow-sm"
+                : "text-text-secondary hover:text-text-primary hover:bg-surface-hover"
+            }`}
+          >
+            🔍 Crash Investigation
+          </button>
+        </div>
+      )}
 
       {/* Crash Investigation Tab */}
-      {activeTab === "investigation" && <CrashInvestigation />}
+      {effectiveTab === "investigation" && <CrashInvestigation />}
 
       {/* BSOD Analysis Tab */}
-      {activeTab === "analysis" && <>
+      {effectiveTab === "analysis" && <>
       {/* Toolbar */}
       <div className="flex items-center justify-between">
         <span className="text-[12px] text-text-tertiary">
@@ -194,7 +199,7 @@ export default function BsodAnalyzer() {
                 const color = count >= 3 ? "#ff4757" : count >= 2 ? "#ffa502" : "#60CDFF";
                 return (
                   <div key={month} className="flex-1 flex flex-col items-center gap-1 group" title={`${month}: ${count} crash${count !== 1 ? "es" : ""}`}>
-                    <span className="text-[9px] text-white/0 group-hover:text-text-secondary transition-colors tabular-nums">
+                    <span className="text-[10.5px] text-white/0 group-hover:text-text-secondary transition-colors tabular-nums">
                       {count}
                     </span>
                     <div className="w-full flex flex-col justify-end" style={{ height: "40px" }}>
@@ -207,7 +212,7 @@ export default function BsodAnalyzer() {
                         }}
                       />
                     </div>
-                    <span className="text-[8px] text-text-tertiary tabular-nums">
+                    <span className="text-[10.5px] text-text-tertiary tabular-nums">
                       {month.slice(5)}
                     </span>
                   </div>
@@ -243,9 +248,10 @@ export default function BsodAnalyzer() {
                   to access. Relaunch the app as admin to view crash history.
                 </p>
                 <button
+                  type="button"
                   onClick={promptAdmin}
                   className="mt-3 inline-flex items-center gap-2 h-9 px-4 rounded-lg text-[12.5px] font-medium
-                             bg-accent/90 text-black hover:bg-accent transition-all duration-200"
+                             bg-accent/90 text-on-accent hover:bg-accent transition-all duration-200"
                 >
                   <Shield className="w-3.5 h-3.5" />
                   Relaunch as Admin
@@ -287,7 +293,15 @@ export default function BsodAnalyzer() {
                   {dumps.map((dump, idx) => (
                     <div
                       key={dump.filename}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => handleSelectDump(dump)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          handleSelectDump(dump);
+                        }
+                      }}
                       className={`flex items-center px-4 h-[42px] text-[13px] cursor-pointer
                                  border-b border-border transition-all duration-200
                                  ${selectedDump?.filename === dump.filename
@@ -327,7 +341,15 @@ export default function BsodAnalyzer() {
                     return (
                       <div
                         key={idx}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => handleSelectBsod(idx)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleSelectBsod(idx);
+                          }
+                        }}
                         className={`glass-panel p-4 cursor-pointer transition-all duration-300
                                    border-l-2 ${isSelected
                                      ? "border-l-accent bg-accent/[0.04]"
@@ -357,7 +379,7 @@ export default function BsodAnalyzer() {
 
                         {bsod.parameters && (
                           <div className="bg-surface rounded-md px-2.5 py-1.5 mt-1">
-                            <span className="text-[9px] text-text-tertiary uppercase tracking-wider font-semibold">
+                            <span className="text-[10.5px] text-text-tertiary uppercase tracking-wider font-semibold">
                               Parameters
                             </span>
                             <p className="text-[11px] text-text-secondary font-mono truncate mt-0.5">
@@ -382,7 +404,22 @@ export default function BsodAnalyzer() {
                   <Info className="w-4 h-4 text-accent" />
                   <span className="text-[13px] font-semibold text-text-primary">Dump Analysis</span>
                 </div>
-                <span className="text-[11px] text-text-tertiary font-mono">{selectedDump.filename}</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-text-tertiary font-mono truncate max-w-[200px]">{selectedDump.filename}</span>
+                  <button
+                    type="button"
+                    aria-label="Close dump analysis"
+                    onClick={() => {
+                      setSelectedDump(null);
+                      setAnalysis(null);
+                    }}
+                    className="flex items-center justify-center w-7 h-7 rounded-md
+                               text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
+                               transition-all duration-200"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
 
               {/* Action Buttons */}
@@ -459,21 +496,45 @@ export default function BsodAnalyzer() {
                         label="Timestamp"
                         value={analysis.timestamp}
                       />
-                      {analysis.faulting_module && (
-                        <AnalysisField
-                          icon={<Cpu className="w-3.5 h-3.5" />}
-                          label="Faulting Module"
-                          value={analysis.faulting_module}
-                          highlight
-                        />
-                      )}
-                      {analysis.process_at_crash && (
-                        <AnalysisField
-                          icon={<Cpu className="w-3.5 h-3.5" />}
-                          label="Process at Crash"
-                          value={analysis.process_at_crash}
-                        />
-                      )}
+                      {analysis.faulting_module && (() => {
+                        const modName = analysis.faulting_module;
+                        return (
+                          <AnalysisField
+                            icon={<Cpu className="w-3.5 h-3.5" />}
+                            label="Faulting Module"
+                            value={modName}
+                            highlight
+                            action={{
+                              label: "Inspect in Drivers →",
+                              onClick: () =>
+                                navigateWithIntent("drivers", {
+                                  query: modName.replace(/\.(sys|dll|exe)$/i, ""),
+                                }),
+                            }}
+                          />
+                        );
+                      })()}
+                      {analysis.process_at_crash && (() => {
+                        const crashProc = analysis.process_at_crash;
+                        return (
+                          <AnalysisField
+                            icon={<Cpu className="w-3.5 h-3.5" />}
+                            label="Process at Crash"
+                            value={crashProc}
+                            action={
+                              crashProc.toLowerCase() !== "system"
+                                ? {
+                                    label: "Inspect Process →",
+                                    onClick: () =>
+                                      navigateWithIntent("processes", {
+                                        query: crashProc,
+                                      }),
+                                  }
+                                : undefined
+                            }
+                          />
+                        );
+                      })()}
                       {analysis.os_version && (
                         <AnalysisField
                           icon={<Info className="w-3.5 h-3.5" />}
@@ -496,7 +557,7 @@ export default function BsodAnalyzer() {
                               key={i}
                               className="bg-surface rounded-md px-3 py-2 border border-border"
                             >
-                              <span className="text-[9px] text-text-tertiary uppercase font-semibold">
+                              <span className="text-[10.5px] text-text-tertiary uppercase font-semibold">
                                 Param {i + 1}
                               </span>
                               <p className="text-[12px] text-accent/70 font-mono mt-0.5">
@@ -554,6 +615,8 @@ export default function BsodAnalyzer() {
                   <span className="text-[13px] font-semibold text-text-primary">BSOD Details</span>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close BSOD details"
                   onClick={() => setSelectedBsod(null)}
                   className="flex items-center justify-center w-7 h-7 rounded-md
                              text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
@@ -657,17 +720,30 @@ function AnalysisField({
   label,
   value,
   highlight,
+  action,
 }: {
   icon: React.ReactNode;
   label: string;
   value: string;
   highlight?: boolean;
+  action?: { label: string; onClick: () => void };
 }) {
   return (
     <div className="glass-panel p-3 flex flex-col gap-1">
-      <div className="flex items-center gap-1.5 text-text-tertiary">
-        {icon}
-        <span className="text-[10px] font-semibold uppercase tracking-wider">{label}</span>
+      <div className="flex items-center justify-between gap-1.5 text-text-tertiary">
+        <div className="flex items-center gap-1.5">
+          {icon}
+          <span className="text-[10px] font-semibold uppercase tracking-wider">{label}</span>
+        </div>
+        {action && (
+          <button
+            type="button"
+            onClick={action.onClick}
+            className="text-[10px] font-medium text-accent hover:underline shrink-0"
+          >
+            {action.label}
+          </button>
+        )}
       </div>
       <span className={`text-[12.5px] font-mono break-all ${
         highlight ? "text-danger/80" : "text-text-secondary"

@@ -75,4 +75,38 @@ describe("HostsFileEditor component", () => {
       expect(api.config.saveHostsFile).toHaveBeenCalled();
     });
   });
+
+  it("discards unsaved changes back to the last saved snapshot", async () => {
+    render(<HostsFileEditor />);
+
+    expect(await screen.findByText("localhost")).toBeInTheDocument();
+
+    const hostnameInput = screen.getByPlaceholderText(/hostname \(e\.g\./i);
+    fireEvent.change(hostnameInput, { target: { value: "tracker.bad.example" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Add$/i }));
+
+    expect(screen.getByText("tracker.bad.example")).toBeInTheDocument();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Discard/i }));
+
+    expect(screen.queryByText("tracker.bad.example")).not.toBeInTheDocument();
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+  });
+
+  it("restores clean Windows default loopback entries after confirmation", async () => {
+    render(<HostsFileEditor />);
+
+    expect(await screen.findByText("telemetry.ads.example.com")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Restore Default/i }));
+    expect(await screen.findByText("Restore Default Windows Hosts?")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Reset Entries/i }));
+
+    expect(screen.queryByText("telemetry.ads.example.com")).not.toBeInTheDocument();
+    expect(screen.getByText("IPv4 loopback")).toBeInTheDocument();
+    expect(screen.getByText("IPv6 loopback")).toBeInTheDocument();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+  });
 });

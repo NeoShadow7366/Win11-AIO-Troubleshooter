@@ -1,12 +1,19 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Shield, Minus, Square, Copy, X } from "lucide-react";
 
 export default function TitleBar() {
   const [isMaximized, setIsMaximized] = useState(false);
-  const appWindow = getCurrentWindow();
+  const appWindow = useMemo(() => {
+    try {
+      return getCurrentWindow();
+    } catch {
+      return null;
+    }
+  }, []);
 
   const syncMaximized = useCallback(async () => {
+    if (!appWindow) return;
     try {
       setIsMaximized(await appWindow.isMaximized());
     } catch {
@@ -15,12 +22,17 @@ export default function TitleBar() {
   }, [appWindow]);
 
   useEffect(() => {
+    if (!appWindow) return;
+    let disposed = false;
     syncMaximized();
-    const unlisten = appWindow.onResized(() => {
-      syncMaximized();
-    });
+    const unlistenPromise = appWindow
+      .onResized(() => {
+        if (!disposed) syncMaximized();
+      })
+      .catch(() => null);
     return () => {
-      unlisten.then((fn) => fn());
+      disposed = true;
+      unlistenPromise.then((fn) => fn?.()).catch(() => {});
     };
   }, [appWindow, syncMaximized]);
 
@@ -29,7 +41,7 @@ export default function TitleBar() {
       id="titlebar"
       data-tauri-drag-region
       className="flex items-center justify-between h-[36px] min-h-[36px] select-none
-                 bg-black/50 backdrop-blur-xl border-b border-border z-50"
+                 bg-bg-panel backdrop-blur-xl border-b border-border z-50"
     >
       {/* Left: Branding */}
       <div data-tauri-drag-region className="flex items-center gap-2.5 pl-3.5">
@@ -49,7 +61,7 @@ export default function TitleBar() {
       <div className="flex items-center h-full">
         <button
           id="titlebar-minimize"
-          onClick={() => appWindow.minimize()}
+          onClick={() => appWindow?.minimize()}
           className="inline-flex items-center justify-center w-[46px] h-full
                      text-text-secondary hover:bg-surface-hover hover:text-text-primary
                      transition-colors duration-150"
@@ -60,7 +72,7 @@ export default function TitleBar() {
 
         <button
           id="titlebar-maximize"
-          onClick={() => appWindow.toggleMaximize()}
+          onClick={() => appWindow?.toggleMaximize()}
           className="inline-flex items-center justify-center w-[46px] h-full
                      text-text-secondary hover:bg-surface-hover hover:text-text-primary
                      transition-colors duration-150"
@@ -75,7 +87,7 @@ export default function TitleBar() {
 
         <button
           id="titlebar-close"
-          onClick={() => appWindow.close()}
+          onClick={() => appWindow?.close()}
           className="inline-flex items-center justify-center w-[46px] h-full
                      text-text-secondary hover:bg-[#c42b1c] hover:text-white
                      transition-colors duration-150"

@@ -20,6 +20,8 @@ import {
 import type { DriverInfo } from "../types";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
+import { useVirtualList } from "../hooks/useVirtualList";
 
 /* ─── Device Class Icons ─── */
 const CLASS_ICONS: Record<string, React.ReactNode> = {
@@ -136,6 +138,8 @@ type SortDir = "asc" | "desc";
 export default function DriverManager() {
   const [drivers, setDrivers] = useState<DriverInfo[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [search, setSearch] = useState("");
   const [filterClass, setFilterClass] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<string>("all");
@@ -145,19 +149,41 @@ export default function DriverManager() {
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const isVisible = usePageVisible("drivers");
+  const { intent } = useNavigationIntent();
+  const lastIntentNonceRef = useRef<number | null>(null);
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
 
+  useEffect(() => {
+    if (!intent || intent.nonce === lastIntentNonceRef.current) return;
+    if (intent.tab && intent.tab !== "drivers") return;
+    if (intent.targetPage && intent.targetPage !== "services" && intent.targetPage !== "drivers") return;
+    lastIntentNonceRef.current = intent.nonce;
+    if (intent.query !== undefined) {
+      setSearch(intent.query);
+      setFilterClass("all");
+      setFilterManufacturer("all");
+      setFilterStatus("all");
+      setFilterSigned("all");
+    }
+  }, [intent]);
+
   const fetchDrivers = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setLoading(true);
+    } else {
+      setRefreshing(true);
+    }
     try {
       const data = await api.maintenance.getDrivers();
       setDrivers(data);
+      hasLoadedRef.current = true;
     } catch (err) {
       showToastRef.current(`Failed to load drivers: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -185,6 +211,8 @@ export default function DriverManager() {
         const q = search.toLowerCase();
         if (
           !d.name.toLowerCase().includes(q) &&
+          !(d.device_name || "").toLowerCase().includes(q) &&
+          !(d.inf_name || "").toLowerCase().includes(q) &&
           !d.manufacturer.toLowerCase().includes(q) &&
           !d.device_class.toLowerCase().includes(q) &&
           !d.driver_version.toLowerCase().includes(q)
@@ -229,6 +257,12 @@ export default function DriverManager() {
   // Stats
   const problemCount = drivers.filter((d) => d.has_problem).length;
   const unsignedCount = drivers.filter((d) => !d.is_signed).length;
+
+  const { containerRef, virtualItems, paddingTop, paddingBottom } = useVirtualList({
+    count: filtered.length,
+    estimateSize: 41,
+    overscan: 10,
+  });
 
   // Sort handler
   const handleSort = (key: SortKey) => {
@@ -345,13 +379,16 @@ export default function DriverManager() {
         </div>
 
         <button
+          type="button"
+          aria-label="Refresh drivers"
+          title="Refresh drivers"
           onClick={fetchDrivers}
-          disabled={loading}
+          disabled={loading || refreshing}
           className="flex items-center justify-center w-9 h-9 rounded-lg
                      border border-border bg-surface text-text-tertiary
                      hover:bg-surface-hover disabled:opacity-50 transition-all"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+          <RefreshCw className={`w-4 h-4 ${loading || refreshing ? "animate-spin" : ""}`} />
         </button>
       </div>
 
@@ -415,13 +452,16 @@ export default function DriverManager() {
               {search ? "No drivers match your search" : "No drivers found"}
             </div>
           ) : (
-            <div className="flex-1 overflow-y-auto">
-              {filtered.map((driver, i) => {
+            <div ref={containerRef} className="flex-1 overflow-y-auto">
+              {paddingTop > 0 && <div style={{ height: paddingTop }} aria-hidden="true" />}
+              {virtualItems.map(({ index: i }) => {
+                const driver = filtered[i];
                 const isSelected = selectedDriver?.name === driver.name &&
                   selectedDriver?.device_class === driver.device_class &&
                   selectedDriver?.manufacturer === driver.manufacturer;
                 return (
                   <button
+                    type="button"
                     key={`${driver.device_class}-${driver.name}-${i}`}
                     onClick={() => setSelectedDriver(isSelected ? null : driver)}
                     className={`w-full flex items-center gap-2 px-4 py-2.5
@@ -445,6 +485,7 @@ export default function DriverManager() {
                   </button>
                 );
               })}
+              {paddingBottom > 0 && <div style={{ height: paddingBottom }} aria-hidden="true" />}
             </div>
           )}
         </div>
@@ -462,6 +503,8 @@ export default function DriverManager() {
                 </h3>
               </div>
               <button
+                type="button"
+                aria-label="Close driver details"
                 onClick={() => setSelectedDriver(null)}
                 className="flex items-center justify-center w-6 h-6 rounded
                            text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all"

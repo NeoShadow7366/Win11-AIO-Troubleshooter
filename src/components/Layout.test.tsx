@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import Layout from "./Layout";
+import Layout, { usePageVisible } from "./Layout";
 import { api } from "../api";
 
 const mockShowToast = vi.fn();
@@ -15,6 +15,27 @@ vi.mock("./TitleBar", () => ({
 
 vi.mock("./Dashboard", () => ({
   default: () => <div data-testid="dashboard-page">Dashboard</div>,
+}));
+
+vi.mock("./RestorePoints", () => ({
+  default: () => {
+    const visible = usePageVisible("restorepoints");
+    return <div data-testid="restorepoints-probe" data-visible={String(visible)} />;
+  },
+}));
+
+vi.mock("./TaskScheduler", () => ({
+  default: () => {
+    const visible = usePageVisible("taskscheduler");
+    return <div data-testid="taskscheduler-probe" data-visible={String(visible)} />;
+  },
+}));
+
+vi.mock("./PowerPlanManager", () => ({
+  default: () => {
+    const visible = usePageVisible("powerplans");
+    return <div data-testid="powerplans-probe" data-visible={String(visible)} />;
+  },
 }));
 
 vi.mock("./Sidebar", () => ({
@@ -92,6 +113,46 @@ describe("Layout component", () => {
     // Trigger F1
     fireEvent.keyDown(window, { key: "F1" });
     expect(screen.getByTestId("command-palette")).toBeInTheDocument();
+  });
+
+  it("opens command palette when header Open command palette (Ctrl+K) button is clicked", () => {
+    render(<Layout activePage="dashboard" onNavigate={vi.fn()} />);
+
+    expect(screen.queryByTestId("command-palette")).not.toBeInTheDocument();
+
+    const openPaletteBtn = screen.getByRole("button", { name: "Open command palette (Ctrl+K)" });
+    fireEvent.click(openPaletteBtn);
+
+    expect(screen.getByTestId("command-palette")).toBeInTheDocument();
+  });
+
+  it("does not flash 100% zoom badge on initial mount, and displays indicator on user zoom", () => {
+    render(<Layout activePage="dashboard" onNavigate={vi.fn()} />);
+
+    expect(screen.queryByText("100%")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    expect(screen.getByText("105%")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "0", ctrlKey: true });
+    expect(screen.getByText("100%")).toBeInTheDocument();
+  });
+
+  it("returns true from real usePageVisible for restorepoints, taskscheduler, and powerplans when activePage matches", async () => {
+    const { rerender } = render(<Layout activePage="restorepoints" onNavigate={vi.fn()} />);
+
+    const restoreProbe = await screen.findByTestId("restorepoints-probe");
+    expect(restoreProbe).toHaveAttribute("data-visible", "true");
+
+    rerender(<Layout activePage="taskscheduler" onNavigate={vi.fn()} />);
+    const taskProbe = await screen.findByTestId("taskscheduler-probe");
+    expect(taskProbe).toHaveAttribute("data-visible", "true");
+    expect(screen.getByTestId("restorepoints-probe")).toHaveAttribute("data-visible", "false");
+
+    rerender(<Layout activePage="powerplans" onNavigate={vi.fn()} />);
+    const powerProbe = await screen.findByTestId("powerplans-probe");
+    expect(powerProbe).toHaveAttribute("data-visible", "true");
+    expect(screen.getByTestId("taskscheduler-probe")).toHaveAttribute("data-visible", "false");
   });
 
   it("navigates to settings on Ctrl+, shortcut", () => {

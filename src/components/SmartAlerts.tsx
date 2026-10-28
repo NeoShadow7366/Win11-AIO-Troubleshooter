@@ -20,12 +20,14 @@ import {
 } from "lucide-react";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
+import FluentSwitch from "./FluentSwitch";
 import type { AlertRule, FiredAlert, AlertCheckResult } from "../types";
 
 // ─── Helpers ───
 
 const STORAGE_KEY = "smart_alert_rules";
 const HISTORY_KEY = "smart_alert_history";
+const INTERVAL_KEY = "smart_alert_interval_sec";
 const MAX_HISTORY = 50;
 
 function loadRules(defaults: AlertRule[]): AlertRule[] {
@@ -40,6 +42,7 @@ function loadRules(defaults: AlertRule[]): AlertRule[] {
 
 function saveRules(rules: AlertRule[]) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(rules));
+  window.dispatchEvent(new Event("smart-alerts-config-changed"));
 }
 
 function loadHistory(): FiredAlert[] {
@@ -112,6 +115,9 @@ function RuleCard({ rule, onChange }: { rule: AlertRule; onChange: (r: AlertRule
         <div className="flex items-center gap-2 shrink-0">
           {hasThreshold && (
             <button
+              type="button"
+              aria-label={`Configure ${rule.label} threshold`}
+              aria-expanded={expanded}
               onClick={() => setExpanded(e => !e)}
               className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all"
             >
@@ -120,12 +126,11 @@ function RuleCard({ rule, onChange }: { rule: AlertRule; onChange: (r: AlertRule
             </button>
           )}
           {/* Toggle */}
-          <button
-            onClick={() => onChange({ ...rule, enabled: !rule.enabled })}
-            className={`relative w-9 h-5 rounded-full transition-all duration-300 ${rule.enabled ? "bg-accent" : "bg-surface border border-border"}`}
-          >
-            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-all duration-300 ${rule.enabled ? "left-[18px]" : "left-0.5"}`} />
-          </button>
+          <FluentSwitch
+            checked={rule.enabled}
+            onChange={(enabled) => onChange({ ...rule, enabled })}
+            ariaLabel={`Enable ${rule.label}`}
+          />
         </div>
       </div>
 
@@ -138,6 +143,7 @@ function RuleCard({ rule, onChange }: { rule: AlertRule; onChange: (r: AlertRule
           </div>
           <input
             type="range"
+            aria-label={`${rule.label} threshold`}
             min={rule.category === "disk" ? 2 : rule.category === "events" ? 1 : 50}
             max={rule.category === "disk" ? 40 : rule.category === "events" ? 50 : 99}
             step={rule.category === "events" ? 1 : 1}
@@ -216,7 +222,10 @@ export default function SmartAlerts() {
   const [activeAlerts, setActiveAlerts] = useState<FiredAlert[]>([]);
   const [history, setHistory] = useState<FiredAlert[]>(loadHistory());
   const [tab, setTab] = useState<"alerts" | "rules" | "history">("alerts");
-  const [pollingInterval, setPollingInterval] = useState(60); // seconds
+  const [pollingInterval, setPollingInterval] = useState(() => {
+    const saved = Number(localStorage.getItem(INTERVAL_KEY) || "60");
+    return [30, 60, 120, 300].includes(saved) ? saved : 60;
+  }); // seconds
   const [countdown, setCountdown] = useState(0);
 
   const isVisible = usePageVisible("smartalerts");
@@ -226,10 +235,12 @@ export default function SmartAlerts() {
 
   const rulesRef = useRef(rules);
   rulesRef.current = rules;
+  const isCheckingRef = useRef(false);
 
   const runCheck = useCallback(async (silent = false) => {
     const currentRules = rulesRef.current;
-    if (currentRules.length === 0) return;
+    if (currentRules.length === 0 || isCheckingRef.current) return;
+    isCheckingRef.current = true;
     setChecking(true);
     try {
       const result = await api.maintenance.checkAlerts(currentRules);
@@ -252,6 +263,7 @@ export default function SmartAlerts() {
     } catch (e) {
       if (!silent) showToastRef.current(`Alert check failed: ${e instanceof Error ? e.message : String(e)}`, "error");
     } finally {
+      isCheckingRef.current = false;
       setChecking(false);
       setCountdown(pollingInterval);
     }
@@ -266,9 +278,6 @@ export default function SmartAlerts() {
         const loaded = loadRules(defaults);
         setRules(loaded);
         rulesRef.current = loaded;
-        if (loaded.length > 0) {
-          runCheck(true);
-        }
       })
       .catch(() => {
         if (!mounted) return;
@@ -280,7 +289,7 @@ export default function SmartAlerts() {
     return () => {
       mounted = false;
     };
-  }, [runCheck]);
+  }, []);
 
   // Countdown timer for automatic re-check
   useEffect(() => {
@@ -327,8 +336,8 @@ export default function SmartAlerts() {
              <BellOff className="w-5 h-5" />}
           </div>
           <div>
-            <h1 className="text-lg font-bold text-text-primary">Smart Alerts</h1>
-            <p className="text-xs text-text-tertiary">
+            <h2 className="sr-only">Smart Alerts</h2>
+            <p className="text-xs font-medium text-text-secondary">
               {lastResult
                 ? `Last checked ${formatTs(lastResult.checked_at)} · next in ${countdown}s`
                 : "Ready to monitor"}
@@ -342,7 +351,14 @@ export default function SmartAlerts() {
             <Gauge className="w-3.5 h-3.5 text-text-tertiary" />
             <select
               value={pollingInterval}
-              onChange={e => { setPollingInterval(Number(e.target.value)); setCountdown(Number(e.target.value)); }}
+              onChange={e => {
+                const next = Number(e.target.value);
+                setPollingInterval(next);
+                setCountdown(next);
+                localStorage.setItem(INTERVAL_KEY, String(next));
+                window.dispatchEvent(new Event("smart-alerts-config-changed"));
+              }}
+              aria-label="Alert polling interval"
               className="bg-transparent text-xs text-text-secondary border-none outline-none"
             >
               <option value={30}>30s</option>
@@ -394,12 +410,14 @@ export default function SmartAlerts() {
             key={key}
             onClick={() => setTab(key)}
             className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 ${
-              tab === key ? "bg-accent text-white shadow-sm" : "text-text-secondary hover:text-text-primary"
+              tab === key ? "bg-accent text-on-accent shadow-sm" : "text-text-secondary hover:text-text-primary"
             }`}
           >
             {label}
             {key === "alerts" && activeAlerts.length > 0 && (
-              <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-white/20">{activeAlerts.length}</span>
+              <span className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                tab === key ? "bg-black/15" : "bg-accent/15 text-accent"
+              }`}>{activeAlerts.length}</span>
             )}
           </button>
         ))}

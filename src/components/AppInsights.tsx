@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { AppInsightResult, FavoriteItem, ProcessInfo } from "../types";
 import { useNavigate } from "./Layout";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
 
 /* ─── Types ─── */
 interface AppGroup {
@@ -65,6 +66,18 @@ export default function AppInsights() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const { showToast } = useToast();
+  const { intent } = useNavigationIntent();
+  const lastIntentNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!intent || intent.nonce === lastIntentNonceRef.current) return;
+    if (intent.tab && intent.tab !== "appinsights") return;
+    if (intent.targetPage && intent.targetPage !== "processes" && intent.targetPage !== "appinsights") return;
+    lastIntentNonceRef.current = intent.nonce;
+    if (intent.query !== undefined) {
+      setSearch(intent.query.replace(/\.exe$/i, ""));
+    }
+  }, [intent]);
 
   const openPath = async (path: string) => {
     try {
@@ -164,7 +177,8 @@ export default function AppInsights() {
     };
   }, [loading, groups]);
 
-  const isFavorite = (name: string) => favorites.some((f) => f.name.toLowerCase() === name.toLowerCase());
+  const normalizeAppName = (n: string) => n.replace(/\.exe$/i, "").toLowerCase();
+  const isFavorite = (name: string) => favorites.some((f) => normalizeAppName(f.name) === normalizeAppName(name));
   const favGroups = useMemo(() => groups.filter((g) => isFavorite(g.name)), [groups, favorites]);
 
   const handleSelect = async (appName: string) => {
@@ -188,10 +202,12 @@ export default function AppInsights() {
 
   const handleToggleFavorite = async (name: string) => {
     try {
-      if (isFavorite(name)) {
-        await api.system.removeFavorite("process", name);
+      const matching = favorites.filter((f) => normalizeAppName(f.name) === normalizeAppName(name));
+      if (matching.length > 0) {
+        await Promise.all(matching.map((f) => api.system.removeFavorite("process", f.name)));
       } else {
-        await api.system.addFavorite({ itemType: "process", name, displayName: name, path: null });
+        const cleanName = name.replace(/\.exe$/i, "");
+        await api.system.addFavorite({ itemType: "process", name: cleanName, displayName: cleanName, path: null });
       }
       const favs = await api.system.getFavorites();
       setFavorites(favs.filter((f) => f.item_type === "process"));

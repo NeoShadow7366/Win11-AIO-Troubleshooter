@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import { open } from "@tauri-apps/plugin-shell";
 import {
   RefreshCw,
@@ -434,6 +435,7 @@ function ShutdownsList({ shutdowns }: { shutdowns: UnexpectedShutdown[] }) {
 
 /* ─── WER Reports List ─── */
 function WerReportsList({ reports }: { reports: WerReport[] }) {
+  const { navigateWithIntent } = useNavigationIntent();
   if (reports.length === 0) {
     return (
       <div className="glass-panel p-6 text-center">
@@ -448,15 +450,24 @@ function WerReportsList({ reports }: { reports: WerReport[] }) {
       <div className="max-h-[400px] overflow-y-auto divide-y divide-border">
         {reports.map((r, i) => (
           <div key={i} className="px-4 py-3 hover:bg-surface-hover transition-colors">
-            <div className="flex items-center gap-2 mb-1">
+            <div className="flex items-center gap-2 mb-1 flex-wrap">
               <span className="text-xs text-text-tertiary font-mono">{r.date_created}</span>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-hover text-text-secondary">
                 {r.event_type}
               </span>
               {r.application && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-accent/10 text-accent font-mono">
-                  {r.application}
-                </span>
+                <>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-accent/10 text-accent font-mono">
+                    {r.application}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigateWithIntent("appinsights", { query: r.application })}
+                    className="ml-auto text-[11px] font-medium text-accent hover:underline"
+                  >
+                    App Insights →
+                  </button>
+                </>
               )}
             </div>
             {r.description && (
@@ -472,6 +483,7 @@ function WerReportsList({ reports }: { reports: WerReport[] }) {
 
 /* ─── Driver Changes List ─── */
 function DriverChangesList({ changes }: { changes: DriverChange[] }) {
+  const { navigateWithIntent } = useNavigationIntent();
   if (changes.length === 0) {
     return (
       <div className="glass-panel p-6 text-center">
@@ -484,21 +496,33 @@ function DriverChangesList({ changes }: { changes: DriverChange[] }) {
   return (
     <div className="glass-panel overflow-hidden">
       <div className="max-h-[400px] overflow-y-auto divide-y divide-border">
-        {changes.map((d, i) => (
-          <div key={i} className="px-4 py-3 hover:bg-surface-hover transition-colors">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-xs text-text-tertiary font-mono">{d.date}</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-hover text-text-secondary">
-                {d.change_type}
-              </span>
+        {changes.map((d, i) => {
+          const queryTarget = (d.driver_name || d.device_name || "").replace(/\.inf$/i, "");
+          return (
+            <div key={i} className="px-4 py-3 hover:bg-surface-hover transition-colors">
+              <div className="flex items-center gap-2 mb-1">
+                <span className="text-xs text-text-tertiary font-mono">{d.date}</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-hover text-text-secondary">
+                  {d.change_type}
+                </span>
+                {queryTarget && (
+                  <button
+                    type="button"
+                    onClick={() => navigateWithIntent("drivers", { query: queryTarget })}
+                    className="ml-auto text-[11px] font-medium text-accent hover:underline"
+                  >
+                    Inspect Driver →
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {d.driver_name && <span className="text-xs text-text-primary font-mono">{d.driver_name}</span>}
+                {d.driver_version && <span className="text-[10px] text-text-tertiary">v{d.driver_version}</span>}
+              </div>
+              {d.device_name && <p className="text-[10px] text-text-tertiary mt-0.5">{d.device_name}</p>}
             </div>
-            <div className="flex items-center gap-2">
-              {d.driver_name && <span className="text-xs text-text-primary font-mono">{d.driver_name}</span>}
-              {d.driver_version && <span className="text-[10px] text-text-tertiary">v{d.driver_version}</span>}
-            </div>
-            {d.device_name && <p className="text-[10px] text-text-tertiary mt-0.5">{d.device_name}</p>}
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

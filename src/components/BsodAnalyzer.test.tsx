@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import BsodAnalyzer from "./BsodAnalyzer";
+import { NavigationIntentContext } from "../hooks/useNavigationIntent";
 import { api } from "../api";
 import type { MinidumpInfo, BsodRecord } from "../types";
 
@@ -99,5 +100,42 @@ describe("BsodAnalyzer component", () => {
     fireEvent.click(investigationTab);
 
     expect(await screen.findByText("Crash Investigation Subview")).toBeInTheDocument();
+  });
+
+  it("hides duplicate internal tab switcher when embeddedInHub is true and dispatches driver/process deep-links", async () => {
+    const navigateWithIntent = vi.fn();
+    vi.mocked(api.events.analyzeDump).mockResolvedValueOnce({
+      bug_check_code: "0x00000116",
+      bug_check_description: "VIDEO_TDR_FAILURE",
+      timestamp: "2026-09-20 14:22:10",
+      parameters: ["0xfffffa80"],
+      faulting_module: "nvlddmkm.sys",
+      process_at_crash: "game.exe",
+      system_uptime: "1 hour",
+      dump_type: "Kernel Minidump",
+      os_version: "Windows 11 Build 26100",
+      raw_output: "Dump analysis output",
+    });
+
+    render(
+      <NavigationIntentContext.Provider
+        value={{ intent: null, navigateWithIntent, clearIntent: vi.fn() }}
+      >
+        <BsodAnalyzer embeddedInHub />
+      </NavigationIntentContext.Provider>
+    );
+
+    expect(await screen.findByText("092026-10234-01.dmp")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /BSOD Analysis/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Crash Investigation/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("092026-10234-01.dmp"));
+    expect(await screen.findByText("nvlddmkm.sys")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Inspect in Drivers →" }));
+    expect(navigateWithIntent).toHaveBeenCalledWith("drivers", { query: "nvlddmkm" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Inspect Process →" }));
+    expect(navigateWithIntent).toHaveBeenCalledWith("processes", { query: "game.exe" });
   });
 });

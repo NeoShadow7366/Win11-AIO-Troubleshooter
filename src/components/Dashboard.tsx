@@ -1,8 +1,10 @@
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useId, useState, useRef, useCallback } from "react";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { usePageVisible, useNavigate } from "./Layout";
 import { useSettings } from "../hooks/useSettings";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
+import SymptomTroubleshooter from "./SymptomTroubleshooter";
 import {
   Monitor, Cpu, HardDrive, Server, Clock, Globe, Wifi, Copy, Check,
   Heart, Shield, AlertTriangle, RefreshCw, MemoryStick, Rocket, ChevronRight,
@@ -41,11 +43,16 @@ function Sparkline({ data, color, max, label, unit, formatValue, onExpand }: {
   const effectiveMax = max > 0 ? max : 100;
   const displayValue = formatValue ? formatValue(latest) : `${latest.toFixed(1)}${unit}`;
 
-  const points = data.map((v, i) => {
-    const x = (i / Math.max(data.length - 1, 1)) * width;
-    const y = height - (Math.min(v / effectiveMax, 1) * (height - 4)) - 2;
-    return `${x},${y}`;
-  }).join(" ");
+  const points = data.length === 1
+    ? (() => {
+        const y = height - (Math.min(data[0] / effectiveMax, 1) * (height - 4)) - 2;
+        return `0,${y} ${width},${y}`;
+      })()
+    : data.map((v, i) => {
+        const x = (i / Math.max(data.length - 1, 1)) * width;
+        const y = height - (Math.min(v / effectiveMax, 1) * (height - 4)) - 2;
+        return `${x},${y}`;
+      }).join(" ");
 
   const fillPoints = data.length > 0
     ? `0,${height} ${points} ${width},${height}`
@@ -53,13 +60,22 @@ function Sparkline({ data, color, max, label, unit, formatValue, onExpand }: {
 
   return (
     <div
+      role={onExpand ? "button" : undefined}
+      tabIndex={onExpand ? 0 : undefined}
+      aria-label={onExpand ? `Expand ${label} chart` : undefined}
       className="glass-panel p-3 hover:bg-surface-hover transition-all duration-300 group cursor-pointer"
       onClick={onExpand}
+      onKeyDown={onExpand ? (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onExpand();
+        }
+      } : undefined}
     >
       <div className="flex items-center justify-between mb-1.5">
         <span className="text-[11px] text-text-tertiary font-medium flex items-center gap-1.5">
           {label}
-          {onExpand && <Maximize2 className="w-3 h-3 text-text-tertiary group-hover:text-text-tertiary transition-colors" />}
+          {onExpand && <Maximize2 className="w-3 h-3 text-text-tertiary group-hover:text-accent transition-colors" />}
         </span>
         <span className="text-[13px] font-bold tabular-nums" style={{ color }}>
           {displayValue}
@@ -69,7 +85,7 @@ function Sparkline({ data, color, max, label, unit, formatValue, onExpand }: {
         {fillPoints && (
           <polygon points={fillPoints} fill={`${color}15`} />
         )}
-        {data.length > 1 && (
+        {data.length >= 1 && (
           <polyline
             points={points}
             fill="none"
@@ -95,6 +111,10 @@ function ExpandedSparkline({ data, color, max, label, unit, formatValue, onClose
   formatValue?: (v: number) => string;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useDialogFocusTrap(dialogRef, true, { onClose });
+
   const width = 800;
   const height = 200;
   const effectiveMax = max > 0 ? max : 100;
@@ -105,11 +125,16 @@ function ExpandedSparkline({ data, color, max, label, unit, formatValue, onClose
   const displayAvg = formatValue ? formatValue(avg) : `${avg.toFixed(1)}${unit}`;
   const displayPeak = formatValue ? formatValue(peak) : `${peak.toFixed(1)}${unit}`;
 
-  const points = data.map((v, i) => {
-    const x = (i / Math.max(data.length - 1, 1)) * width;
-    const y = height - (Math.min(v / effectiveMax, 1) * (height - 8)) - 4;
-    return `${x},${y}`;
-  }).join(" ");
+  const points = data.length === 1
+    ? (() => {
+        const y = height - (Math.min(data[0] / effectiveMax, 1) * (height - 8)) - 4;
+        return `0,${y} ${width},${y}`;
+      })()
+    : data.map((v, i) => {
+        const x = (i / Math.max(data.length - 1, 1)) * width;
+        const y = height - (Math.min(v / effectiveMax, 1) * (height - 8)) - 4;
+        return `${x},${y}`;
+      }).join(" ");
 
   const fillPoints = data.length > 0
     ? `0,${height} ${points} ${width},${height}`
@@ -117,11 +142,18 @@ function ExpandedSparkline({ data, color, max, label, unit, formatValue, onClose
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in"
-         onClick={onClose}>
-      <div className="glass-panel-strong w-[880px] p-6 animate-slide-up" onClick={(e) => e.stopPropagation()}>
+         onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="glass-panel-strong w-[880px] max-w-[92vw] p-6 animate-slide-up"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-3">
-            <span className="text-[15px] font-semibold text-text-primary">{label}</span>
+            <span id={titleId} className="text-[15px] font-semibold text-text-primary">{label}</span>
             <span className="text-[18px] font-bold tabular-nums" style={{ color }}>{displayValue}</span>
           </div>
           <div className="flex items-center gap-4">
@@ -130,8 +162,12 @@ function ExpandedSparkline({ data, color, max, label, unit, formatValue, onClose
               <span>Peak: <span className="font-bold text-text-secondary">{displayPeak}</span></span>
               <span>Points: <span className="font-bold text-text-secondary">{data.length}</span></span>
             </div>
-            <button onClick={onClose}
-                    className="flex items-center justify-center w-7 h-7 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-surface-hover transition-all">
+            <button
+              type="button"
+              aria-label="Close chart"
+              onClick={onClose}
+              className="flex items-center justify-center w-7 h-7 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-surface-hover transition-all"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -141,7 +177,7 @@ function ExpandedSparkline({ data, color, max, label, unit, formatValue, onClose
           {/* Grid lines */}
           {[0.25, 0.5, 0.75].map((pct) => (
             <line key={pct} x1="0" y1={height * (1 - pct)} x2={width} y2={height * (1 - pct)}
-                  stroke="rgba(255,255,255,0.04)" strokeDasharray="4" />
+                  stroke="var(--color-track)" strokeDasharray="4" />
           ))}
           {fillPoints && (
             <polygon points={fillPoints} fill={`${color}12`} />
@@ -262,7 +298,7 @@ function HealthScoreCard({ score, isLoading, onRescan, lastScannedAt }: HealthSc
           {/* Circular Score Ring */}
           <div className="relative w-[72px] h-[72px] shrink-0">
             <svg className="w-full h-full -rotate-90" viewBox="0 0 72 72">
-              <circle cx="36" cy="36" r={radius} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="5" />
+              <circle cx="36" cy="36" r={radius} fill="none" stroke="var(--color-track)" strokeWidth="5" />
               <circle
                 cx="36" cy="36" r={radius}
                 fill="none" stroke={scoreColor} strokeWidth="5"
@@ -373,7 +409,7 @@ function HealthScoreCard({ score, isLoading, onRescan, lastScannedAt }: HealthSc
                           {cat.name}
                         </span>
                         <span
-                          className={`text-[10px] px-1.5 py-0.2 rounded font-semibold uppercase ${
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-semibold uppercase ${
                             isCrit ? "bg-danger/20 text-danger" : "bg-warning/20 text-warning"
                           }`}
                         >
@@ -393,7 +429,7 @@ function HealthScoreCard({ score, isLoading, onRescan, lastScannedAt }: HealthSc
 
                   <button
                     onClick={() => navigate(routeInfo.page)}
-                    className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-accent text-black hover:bg-accent/90 transition-all active:scale-95 shadow-sm"
+                    className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-accent text-on-accent hover:bg-accent/90 transition-all active:scale-95 shadow-sm"
                   >
                     <span>{routeInfo.label}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -467,7 +503,7 @@ function CircularGauge({ value, max, label, unit = "%", icon, subLabel }: GaugeP
           <circle
             cx="60" cy="60" r={radius}
             fill="none"
-            stroke="rgba(255,255,255,0.06)"
+            stroke="var(--color-track)"
             strokeWidth="8"
           />
           {/* Value arc */}
@@ -550,7 +586,7 @@ function SpecCard({ icon, title, value, sub }: SpecCardProps) {
 }
 
 /* ─── Disk Card ─── */
-function DiskCard({ disk }: { disk: DiskInfo }) {
+function DiskCard({ disk, onOpenDrive }: { disk: DiskInfo; onOpenDrive?: (mountPoint: string) => void }) {
   const total = disk.total;
   const used = disk.used;
   const free = total - used;
@@ -558,7 +594,25 @@ function DiskCard({ disk }: { disk: DiskInfo }) {
   const color = pct > 90 ? "#ff4757" : pct > 70 ? "#ffa502" : "#2ed573";
 
   return (
-    <div className="glass-panel p-4 hover:bg-surface-hover transition-all duration-300 group">
+    <div
+      role={onOpenDrive ? "button" : undefined}
+      tabIndex={onOpenDrive ? 0 : undefined}
+      aria-label={onOpenDrive ? `Inspect drive ${disk.mount_point} in Storage & Disks` : undefined}
+      onClick={onOpenDrive ? () => onOpenDrive(disk.mount_point) : undefined}
+      onKeyDown={
+        onOpenDrive
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onOpenDrive(disk.mount_point);
+              }
+            }
+          : undefined
+      }
+      className={`glass-panel p-4 hover:bg-surface-hover transition-all duration-300 group ${
+        onOpenDrive ? "cursor-pointer hover:border-accent/30" : ""
+      }`}
+    >
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2.5">
           <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-accent/10">
@@ -631,6 +685,8 @@ function IPCard({ internalIp, externalIp }: { internalIp: string; externalIp: st
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Copy internal IP"
             onClick={() => copyToClipboard(internalIp, "internal")}
             className="flex items-center justify-center w-6 h-6 rounded text-text-tertiary hover:text-text-secondary
                        hover:bg-surface-hover transition-all duration-200 shrink-0"
@@ -648,6 +704,8 @@ function IPCard({ internalIp, externalIp }: { internalIp: string; externalIp: st
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Copy external IP"
             onClick={() => copyToClipboard(externalIp, "external")}
             className="flex items-center justify-center w-6 h-6 rounded text-text-tertiary hover:text-text-secondary
                        hover:bg-surface-hover transition-all duration-200 shrink-0"
@@ -714,6 +772,7 @@ export default function Dashboard() {
   const { showToast } = useToast();
   const errorShownRef = useRef(false);
   const isVisible = usePageVisible('dashboard');
+  const navigate = useNavigate();
   const { dashboardRefreshMs } = useSettings();
 
   // Performance history (120-second rolling window — extended)
@@ -740,11 +799,10 @@ export default function Dashboard() {
   const [perCoreUsage, setPerCoreUsage] = useState<number[]>([]);
   const [showPerCore, setShowPerCore] = useState(false);
 
-  // Expanded sparkline view
-  const [expandedGraph, setExpandedGraph] = useState<{
-    data: number[]; color: string; max: number; label: string; unit: string;
-    formatValue?: (v: number) => string;
-  } | null>(null);
+  // Expanded sparkline view (stores metric key so modal updates live every tick)
+  const [expandedGraph, setExpandedGraph] = useState<
+    "cpu" | "ram" | "gpu" | "netDown" | "netUp" | "diskRead" | "diskWrite" | null
+  >(null);
 
   // Fetch only stats (called every 2s)
   const fetchStats = useCallback(async () => {
@@ -769,6 +827,9 @@ export default function Dashboard() {
           setNetDownHistory((prev) => [...prev.slice(-(MAX_POINTS - 1)), Math.max(0, downSpeed)]);
           setNetUpHistory((prev) => [...prev.slice(-(MAX_POINTS - 1)), Math.max(0, upSpeed)]);
         }
+      } else {
+        setNetDownHistory((prev) => (prev.length === 0 ? [0] : prev));
+        setNetUpHistory((prev) => (prev.length === 0 ? [0] : prev));
       }
       prevNetRef.current = { rx: s.net_rx_bytes, tx: s.net_tx_bytes, time: now };
 
@@ -835,6 +896,9 @@ export default function Dashboard() {
 
   return (
     <div className="flex flex-col gap-6 animate-fade-in">
+      {/* Symptom-Based Guided Troubleshooter */}
+      <SymptomTroubleshooter />
+
       {/* Health Score */}
       <section>
         <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
@@ -893,9 +957,10 @@ export default function Dashboard() {
         <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
           System Resources
         </h2>
-        <div className={`grid gap-4 ${stats?.gpu_usage != null ? 'grid-cols-4' : 'grid-cols-3'}`}>
+        <div className={`grid gap-4 ${loading || !stats || stats.gpu_usage != null ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-3'}`}>
           {loading || !stats ? (
             <>
+              <SkeletonGauge />
               <SkeletonGauge />
               <SkeletonGauge />
               <SkeletonGauge />
@@ -960,7 +1025,7 @@ export default function Dashboard() {
                 { label: "In Use", bytes: otherUsed, color: "#60CDFF" },
                 { label: "Cached", bytes: cachedBytes, color: "#2ed573" },
                 { label: "Paged Pool", bytes: pagedPool, color: "#a855f7" },
-                { label: "Available", bytes: availableBytes, color: "rgba(255,255,255,0.08)" },
+                { label: "Available", bytes: availableBytes, color: "var(--color-track)" },
               ];
 
               return (
@@ -987,7 +1052,7 @@ export default function Dashboard() {
                   <div className="flex items-center gap-5 flex-wrap">
                     {segments.filter(s => s.bytes > 0).map((seg) => (
                       <div key={seg.label} className="flex items-center gap-1.5">
-                        <div className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: seg.color, opacity: seg.label === "Available" ? 0.3 : 0.8 }} />
+                        <div className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: seg.color, opacity: seg.label === "Available" ? 1 : 0.8 }} />
                         <span className="text-[11px] text-text-tertiary">{seg.label}</span>
                         <span className="text-[11px] text-text-secondary font-mono tabular-nums">{toGB(seg.bytes)} GB</span>
                       </div>
@@ -1022,53 +1087,45 @@ export default function Dashboard() {
         </section>
       )}
 
-      {/* Performance Sparklines */}
-      {cpuHistory.length > 2 && (
+      {/* Performance Sparklines — rendered immediately at t=0s to prevent Cumulative Layout Shift */}
+      {stats && (
         <section>
           <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
             Performance History
           </h2>
           <div className="grid grid-cols-2 gap-3">
             <Sparkline data={cpuHistory} color="#60CDFF" max={100} label="CPU Usage" unit="%"
-              onExpand={() => setExpandedGraph({ data: cpuHistory, color: "#60CDFF", max: 100, label: "CPU Usage", unit: "%" })} />
+              onExpand={() => setExpandedGraph("cpu")} />
             <Sparkline data={ramHistory} color="#2ed573" max={100} label="Memory Usage" unit="%"
-              onExpand={() => setExpandedGraph({ data: ramHistory, color: "#2ed573", max: 100, label: "Memory Usage", unit: "%" })} />
-            {gpuHistory.length > 2 && (
+              onExpand={() => setExpandedGraph("ram")} />
+            {stats.gpu_usage != null && (
               <Sparkline data={gpuHistory} color="#a855f7" max={100} label="GPU Usage" unit="%"
-                onExpand={() => setExpandedGraph({ data: gpuHistory, color: "#a855f7", max: 100, label: "GPU Usage", unit: "%" })} />
+                onExpand={() => setExpandedGraph("gpu")} />
             )}
-            {netDownHistory.length > 2 && (
-              <Sparkline
-                data={netDownHistory} color="#2ed573"
-                max={Math.max(...netDownHistory, 100)}
-                label="↓ Download" unit=" KB/s" formatValue={formatNetSpeed}
-                onExpand={() => setExpandedGraph({ data: netDownHistory, color: "#2ed573", max: Math.max(...netDownHistory, 100), label: "↓ Download", unit: " KB/s", formatValue: formatNetSpeed })}
-              />
-            )}
-            {netUpHistory.length > 2 && (
-              <Sparkline
-                data={netUpHistory} color="#ffa502"
-                max={Math.max(...netUpHistory, 100)}
-                label="↑ Upload" unit=" KB/s" formatValue={formatNetSpeed}
-                onExpand={() => setExpandedGraph({ data: netUpHistory, color: "#ffa502", max: Math.max(...netUpHistory, 100), label: "↑ Upload", unit: " KB/s", formatValue: formatNetSpeed })}
-              />
-            )}
-            {diskReadHistory.length > 2 && (
-              <Sparkline
-                data={diskReadHistory} color="#38bdf8"
-                max={Math.max(...diskReadHistory, 1024)}
-                label="Disk Read" unit=" B/s" formatValue={formatDiskSpeed}
-                onExpand={() => setExpandedGraph({ data: diskReadHistory, color: "#38bdf8", max: Math.max(...diskReadHistory, 1024), label: "Disk Read", unit: " B/s", formatValue: formatDiskSpeed })}
-              />
-            )}
-            {diskWriteHistory.length > 2 && (
-              <Sparkline
-                data={diskWriteHistory} color="#fb923c"
-                max={Math.max(...diskWriteHistory, 1024)}
-                label="Disk Write" unit=" B/s" formatValue={formatDiskSpeed}
-                onExpand={() => setExpandedGraph({ data: diskWriteHistory, color: "#fb923c", max: Math.max(...diskWriteHistory, 1024), label: "Disk Write", unit: " B/s", formatValue: formatDiskSpeed })}
-              />
-            )}
+            <Sparkline
+              data={netDownHistory} color="#2ed573"
+              max={Math.max(...netDownHistory, 100)}
+              label="↓ Download" unit=" KB/s" formatValue={formatNetSpeed}
+              onExpand={() => setExpandedGraph("netDown")}
+            />
+            <Sparkline
+              data={netUpHistory} color="#ffa502"
+              max={Math.max(...netUpHistory, 100)}
+              label="↑ Upload" unit=" KB/s" formatValue={formatNetSpeed}
+              onExpand={() => setExpandedGraph("netUp")}
+            />
+            <Sparkline
+              data={diskReadHistory} color="#38bdf8"
+              max={Math.max(...diskReadHistory, 1024)}
+              label="Disk Read" unit=" B/s" formatValue={formatDiskSpeed}
+              onExpand={() => setExpandedGraph("diskRead")}
+            />
+            <Sparkline
+              data={diskWriteHistory} color="#fb923c"
+              max={Math.max(...diskWriteHistory, 1024)}
+              label="Disk Write" unit=" B/s" formatValue={formatDiskSpeed}
+              onExpand={() => setExpandedGraph("diskWrite")}
+            />
           </div>
         </section>
       )}
@@ -1143,24 +1200,39 @@ export default function Dashboard() {
           </h2>
           <div className="grid grid-cols-2 gap-3">
             {stats.disks.map((disk, i) => (
-              <DiskCard key={`${disk.mount_point}-${i}`} disk={disk} />
+              <DiskCard
+                key={`${disk.mount_point}-${i}`}
+                disk={disk}
+                onOpenDrive={(mountPoint) => navigate("diskanalyzer", { drive: mountPoint })}
+              />
             ))}
           </div>
         </section>
       )}
 
       {/* Expanded Sparkline Modal */}
-      {expandedGraph && (
-        <ExpandedSparkline
-          data={expandedGraph.data}
-          color={expandedGraph.color}
-          max={expandedGraph.max}
-          label={expandedGraph.label}
-          unit={expandedGraph.unit}
-          formatValue={expandedGraph.formatValue}
-          onClose={() => setExpandedGraph(null)}
-        />
-      )}
+      {expandedGraph && (() => {
+        const graphConfig = {
+          cpu: { data: cpuHistory, color: "#60CDFF", max: 100, label: "CPU Usage", unit: "%", formatValue: undefined },
+          ram: { data: ramHistory, color: "#2ed573", max: 100, label: "Memory Usage", unit: "%", formatValue: undefined },
+          gpu: { data: gpuHistory, color: "#a855f7", max: 100, label: "GPU Usage", unit: "%", formatValue: undefined },
+          netDown: { data: netDownHistory, color: "#2ed573", max: Math.max(...netDownHistory, 100), label: "↓ Download", unit: " KB/s", formatValue: formatNetSpeed },
+          netUp: { data: netUpHistory, color: "#ffa502", max: Math.max(...netUpHistory, 100), label: "↑ Upload", unit: " KB/s", formatValue: formatNetSpeed },
+          diskRead: { data: diskReadHistory, color: "#38bdf8", max: Math.max(...diskReadHistory, 1024), label: "Disk Read", unit: " B/s", formatValue: formatDiskSpeed },
+          diskWrite: { data: diskWriteHistory, color: "#fb923c", max: Math.max(...diskWriteHistory, 1024), label: "Disk Write", unit: " B/s", formatValue: formatDiskSpeed },
+        }[expandedGraph];
+        return (
+          <ExpandedSparkline
+            data={graphConfig.data}
+            color={graphConfig.color}
+            max={graphConfig.max}
+            label={graphConfig.label}
+            unit={graphConfig.unit}
+            formatValue={graphConfig.formatValue}
+            onClose={() => setExpandedGraph(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

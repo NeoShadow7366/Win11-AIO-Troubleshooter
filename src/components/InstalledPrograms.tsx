@@ -15,7 +15,9 @@ import {
 import type { InstalledProgram } from "../types";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import ConfirmDialog from "./ConfirmDialog";
+import { useVirtualList } from "../hooks/useVirtualList";
 
 /* ─── Format Helpers ─── */
 function formatSize(kb: number): string {
@@ -47,6 +49,8 @@ function formatInstallDate(raw: string): string {
 export default function InstalledPrograms() {
   const [programs, setPrograms] = useState<InstalledProgram[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [search, setSearch] = useState("");
   const [showSystem, setShowSystem] = useState(false);
   const [selectedProgram, setSelectedProgram] = useState<InstalledProgram | null>(null);
@@ -57,7 +61,20 @@ export default function InstalledPrograms() {
     } catch { return []; }
   });
   const isVisible = usePageVisible("programs");
+  const { intent } = useNavigationIntent();
+  const lastIntentNonceRef = useRef<number | null>(null);
   const { showToast } = useToast();
+
+  useEffect(() => {
+    if (!intent || intent.nonce === lastIntentNonceRef.current) return;
+    if (intent.targetPage && intent.targetPage !== "programs") return;
+    if (intent.tab && intent.tab !== "programs") return;
+    lastIntentNonceRef.current = intent.nonce;
+    if (intent.query !== undefined) {
+      setSearch(intent.query);
+      setShowSystem(true);
+    }
+  }, [intent]);
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
   const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -92,14 +109,20 @@ export default function InstalledPrograms() {
   };
 
   const fetchPrograms = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setLoading(true);
+    } else {
+      setRefreshing(true);
+    }
     try {
       const data = await api.maintenance.getInstalledPrograms();
       setPrograms(data);
+      hasLoadedRef.current = true;
     } catch (err) {
       showToastRef.current(`Failed to load programs: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -131,6 +154,12 @@ export default function InstalledPrograms() {
     .reduce((sum, p) => sum + p.estimated_size_kb, 0);
   const userCount = programs.filter((p) => !p.is_system_component).length;
   const systemCount = programs.filter((p) => p.is_system_component).length;
+
+  const { containerRef, virtualItems, paddingTop, paddingBottom } = useVirtualList({
+    count: filtered.length,
+    estimateSize: 52,
+    overscan: 10,
+  });
 
   const handleUninstall = async (program: InstalledProgram) => {
     try {
@@ -173,13 +202,16 @@ export default function InstalledPrograms() {
         </button>
 
         <button
+          type="button"
+          aria-label="Refresh installed programs"
+          title="Refresh installed programs"
           onClick={fetchPrograms}
-          disabled={loading}
+          disabled={loading || refreshing}
           className="flex items-center justify-center w-9 h-9 rounded-lg
                      border border-border bg-surface text-text-tertiary
                      hover:bg-surface-hover disabled:opacity-50 transition-all"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+          <RefreshCw className={`w-4 h-4 ${loading || refreshing ? "animate-spin" : ""}`} />
         </button>
       </div>
 
@@ -218,18 +250,21 @@ export default function InstalledPrograms() {
               {search ? "No programs match your search" : "No programs found"}
             </div>
           ) : (
-            <div className="flex-1 overflow-y-auto">
-              {filtered.map((prog, i) => {
+            <div ref={containerRef} role="grid" aria-label="Installed programs" className="flex-1 overflow-y-auto">
+              {paddingTop > 0 && <div style={{ height: paddingTop }} aria-hidden="true" />}
+              {virtualItems.map(({ index: i }) => {
+                const prog = filtered[i];
                 const isSelected = selectedProgram?.name === prog.name &&
                   selectedProgram?.version === prog.version;
                 return (
                   <div
-                    role="button"
+                    role="row"
+                    aria-selected={isSelected}
                     tabIndex={0}
                     key={`${prog.name}-${prog.version}-${i}`}
                     onClick={() => setSelectedProgram(isSelected ? null : prog)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
+                      if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                         e.preventDefault();
                         setSelectedProgram(isSelected ? null : prog);
                       }
@@ -251,8 +286,10 @@ export default function InstalledPrograms() {
                         )}
                         {prog.install_location && (
                           <button
+                            type="button"
+                            aria-label={`Open install folder for ${prog.name}`}
                             onClick={(e) => { e.stopPropagation(); handleOpenFolder(prog.install_location!); }}
-                            className="shrink-0 ml-auto opacity-0 group-hover:opacity-100 flex items-center justify-center
+                            className="shrink-0 ml-auto opacity-0 group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center
                                        w-5 h-5 rounded text-text-tertiary hover:text-accent hover:bg-accent/10 transition-all"
                             title="Open install folder"
                           >
@@ -276,6 +313,7 @@ export default function InstalledPrograms() {
                   </div>
                 );
               })}
+              {paddingBottom > 0 && <div style={{ height: paddingBottom }} aria-hidden="true" />}
             </div>
           )}
         </div>
@@ -291,6 +329,8 @@ export default function InstalledPrograms() {
                 </h3>
               </div>
               <button
+                type="button"
+                aria-label="Close program details"
                 onClick={() => setSelectedProgram(null)}
                 className="flex items-center justify-center w-6 h-6 rounded
                            text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all shrink-0"

@@ -12,6 +12,7 @@ import {
 import type { ScheduledTaskInfo } from "../types";
 import { useAdmin, usePageVisible } from "./Layout";
 import { useToast } from "./ToastProvider";
+import { useVirtualList } from "../hooks/useVirtualList";
 
 /* ─── State Badge ─── */
 function StateBadge({ state }: { state: string }) {
@@ -74,25 +75,38 @@ function resultToString(code?: number | null): string {
 export default function TaskScheduler() {
   const [tasks, setTasks] = useState<ScheduledTaskInfo[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [search, setSearch] = useState("");
   const [filterState, setFilterState] = useState<string>("all");
   const [filterTrigger, setFilterTrigger] = useState<string>("all");
   const [selectedTask, setSelectedTask] = useState<ScheduledTaskInfo | null>(null);
   const { isAdmin, promptAdmin } = useAdmin();
-  const isVisible = usePageVisible("tasks");
+  const isVisible = usePageVisible("taskscheduler");
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
 
   const fetchTasks = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setLoading(true);
+    } else {
+      setRefreshing(true);
+    }
     try {
       const data = await api.maintenance.getAllScheduledTasks();
       setTasks(data);
+      setSelectedTask((prev) =>
+        prev
+          ? data.find((t) => t.task_path === prev.task_path && t.task_name === prev.task_name) ?? null
+          : null,
+      );
+      hasLoadedRef.current = true;
     } catch (err) {
       showToastRef.current(`Failed to load tasks: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -153,6 +167,12 @@ export default function TaskScheduler() {
   const runningCount = tasks.filter((t) => t.state === "Running").length;
   const disabledCount = tasks.filter((t) => t.state === "Disabled").length;
 
+  const { containerRef, virtualItems, paddingTop, paddingBottom } = useVirtualList({
+    count: filtered.length,
+    estimateSize: 50,
+    overscan: 10,
+  });
+
   return (
     <div className="flex flex-col gap-4 h-full animate-fade-in">
       {/* Toolbar */}
@@ -194,6 +214,7 @@ export default function TaskScheduler() {
         <select
           value={filterTrigger}
           onChange={(e) => setFilterTrigger(e.target.value)}
+          aria-label="Filter by trigger type"
           className="h-9 px-3 rounded-lg text-[12px] bg-surface border border-border
                      text-text-secondary cursor-pointer"
         >
@@ -204,13 +225,16 @@ export default function TaskScheduler() {
         </select>
 
         <button
+          type="button"
+          aria-label="Refresh scheduled tasks"
+          title="Refresh scheduled tasks"
           onClick={fetchTasks}
-          disabled={loading}
+          disabled={loading || refreshing}
           className="flex items-center justify-center w-9 h-9 rounded-lg
                      border border-border bg-surface text-text-tertiary
                      hover:bg-surface-hover disabled:opacity-50 transition-all"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+          <RefreshCw className={`w-4 h-4 ${loading || refreshing ? "animate-spin" : ""}`} />
         </button>
       </div>
 
@@ -238,13 +262,16 @@ export default function TaskScheduler() {
               {search ? "No tasks match your search" : "No scheduled tasks found"}
             </div>
           ) : (
-            <div className="flex-1 overflow-y-auto">
-              {filtered.map((task, i) => {
+            <div ref={containerRef} className="flex-1 overflow-y-auto">
+              {paddingTop > 0 && <div style={{ height: paddingTop }} aria-hidden="true" />}
+              {virtualItems.map(({ index: i }) => {
+                const task = filtered[i];
                 const isSelected = selectedTask?.task_name === task.task_name &&
                   selectedTask?.task_path === task.task_path;
                 const resultOk = task.last_result === 0 || task.last_result === 0x00041301;
                 return (
                   <button
+                    type="button"
                     key={`${task.task_path}${task.task_name}-${i}`}
                     onClick={() => setSelectedTask(isSelected ? null : task)}
                     className={`w-full grid grid-cols-[1fr_100px_90px_140px_70px] gap-2 px-4 py-2.5
@@ -269,6 +296,7 @@ export default function TaskScheduler() {
                   </button>
                 );
               })}
+              {paddingBottom > 0 && <div style={{ height: paddingBottom }} aria-hidden="true" />}
             </div>
           )}
         </div>
@@ -284,6 +312,8 @@ export default function TaskScheduler() {
                 <p className="text-[11px] text-text-tertiary font-mono truncate">{selectedTask.task_path}</p>
               </div>
               <button
+                type="button"
+                aria-label="Close task details"
                 onClick={() => setSelectedTask(null)}
                 className="flex items-center justify-center w-6 h-6 rounded
                            text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all shrink-0"

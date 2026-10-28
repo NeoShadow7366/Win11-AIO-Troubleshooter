@@ -11,6 +11,15 @@ function TestConsumer() {
       <button onClick={() => showToast("Error message", "error")}>Show Error</button>
       <button onClick={() => showToast("Warning message", "warning")}>Show Warning</button>
       <button onClick={() => showToast("Info message", "info")}>Show Info</button>
+      <button
+        onClick={() => {
+          for (let i = 1; i <= 6; i++) {
+            showToast(`Burst ${i}`, "info");
+          }
+        }}
+      >
+        Show Burst
+      </button>
     </div>
   );
 }
@@ -62,7 +71,7 @@ describe("ToastProvider component", () => {
     fireEvent.click(screen.getByText("Show Warning"));
     expect(screen.getByText("Warning message")).toBeInTheDocument();
 
-    const closeBtn = screen.getByRole("button", { name: "" }); // lucide X button
+    const closeBtn = screen.getByRole("button", { name: /dismiss notification/i });
     fireEvent.click(closeBtn);
 
     act(() => {
@@ -70,5 +79,54 @@ describe("ToastProvider component", () => {
     });
 
     expect(screen.queryByText("Warning message")).not.toBeInTheDocument();
+  });
+
+  it("pauses auto-dismiss while hovered and resumes on mouse leave", () => {
+    render(
+      <ToastProvider>
+        <TestConsumer />
+      </ToastProvider>
+    );
+
+    fireEvent.click(screen.getByText("Show Info"));
+    const statusToast = screen.getByRole("status");
+    expect(statusToast).toHaveTextContent("Info message");
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    fireEvent.mouseEnter(statusToast);
+
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText("Info message")).toBeInTheDocument();
+
+    fireEvent.mouseLeave(statusToast);
+    act(() => {
+      vi.advanceTimersByTime(2500);
+    });
+    expect(screen.queryByText("Info message")).not.toBeInTheDocument();
+  });
+
+  it("caps active toasts at MAX_TOASTS (3) during a synchronous 6-toast burst", () => {
+    render(
+      <ToastProvider>
+        <TestConsumer />
+      </ToastProvider>
+    );
+
+    fireEvent.click(screen.getByText("Show Burst"));
+
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+
+    expect(screen.queryByText("Burst 1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Burst 2")).not.toBeInTheDocument();
+    expect(screen.queryByText("Burst 3")).not.toBeInTheDocument();
+    expect(screen.getByText("Burst 4")).toBeInTheDocument();
+    expect(screen.getByText("Burst 5")).toBeInTheDocument();
+    expect(screen.getByText("Burst 6")).toBeInTheDocument();
   });
 });

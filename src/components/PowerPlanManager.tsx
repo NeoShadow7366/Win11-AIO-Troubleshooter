@@ -105,7 +105,7 @@ export default function PowerPlanManager() {
   const [loadingSettings, setLoadingSettings] = useState<string | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
   const { isAdmin, promptAdmin } = useAdmin();
-  const isVisible = usePageVisible("power");
+  const isVisible = usePageVisible("powerplans");
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;

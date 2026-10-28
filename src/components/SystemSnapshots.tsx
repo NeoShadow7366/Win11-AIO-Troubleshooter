@@ -30,6 +30,7 @@ import type {
 } from "../types";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import ConfirmDialog from "./ConfirmDialog";
 
 /* ─── Helpers ─── */
@@ -198,11 +199,24 @@ function DiffBadge({
 
 /* Generic row renderers */
 
-function AddedRow({ children }: { children: React.ReactNode }) {
+function InspectDiffButton({ onClick, label = "Inspect →" }: { onClick: () => void; label?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="text-[11px] font-medium text-accent hover:underline shrink-0 self-center ml-2"
+    >
+      {label}
+    </button>
+  );
+}
+
+function AddedRow({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-success/5 border border-success/10">
       <Plus className="w-3.5 h-3.5 text-success mt-0.5 shrink-0" />
       <div className="flex-1 min-w-0">{children}</div>
+      {action}
     </div>
   );
 }
@@ -216,11 +230,12 @@ function RemovedRow({ children }: { children: React.ReactNode }) {
   );
 }
 
-function ChangedRow({ children }: { children: React.ReactNode }) {
+function ChangedRow({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-warning/5 border border-warning/10">
       <ArrowLeftRight className="w-3.5 h-3.5 text-warning mt-0.5 shrink-0" />
       <div className="flex-1 min-w-0">{children}</div>
+      {action}
     </div>
   );
 }
@@ -240,10 +255,14 @@ function FieldChange({ label, before, after }: { label: string; before: string; 
 /* ─── Programs Diff ─── */
 
 function ProgramsDiffSection({ diff }: { diff: SnapshotDiff }) {
+  const { navigateWithIntent } = useNavigationIntent();
   return (
     <div className="flex flex-col gap-1.5">
       {diff.programs_added.map((p, i) => (
-        <AddedRow key={`a-${i}`}>
+        <AddedRow
+          key={`a-${i}`}
+          action={<InspectDiffButton onClick={() => navigateWithIntent("programs", { query: p.name })} />}
+        >
           <span className="text-[12px] font-medium text-text-primary">{p.name}</span>
           <span className="text-[11px] text-text-tertiary ml-2">{p.version}</span>
           {p.publisher && <span className="text-[11px] text-text-tertiary ml-1">· {p.publisher}</span>}
@@ -257,7 +276,10 @@ function ProgramsDiffSection({ diff }: { diff: SnapshotDiff }) {
         </RemovedRow>
       ))}
       {diff.programs_changed.map((c, i) => (
-        <ChangedRow key={`c-${i}`}>
+        <ChangedRow
+          key={`c-${i}`}
+          action={<InspectDiffButton onClick={() => navigateWithIntent("programs", { query: c.after.name })} />}
+        >
           <span className="text-[12px] font-medium text-text-primary">{c.after.name}</span>
           <FieldChange label="Version" before={c.before.version} after={c.after.version} />
           <FieldChange label="Publisher" before={c.before.publisher} after={c.after.publisher} />
@@ -270,10 +292,14 @@ function ProgramsDiffSection({ diff }: { diff: SnapshotDiff }) {
 /* ─── Services Diff ─── */
 
 function ServicesDiffSection({ diff }: { diff: SnapshotDiff }) {
+  const { navigateWithIntent } = useNavigationIntent();
   return (
     <div className="flex flex-col gap-1.5">
       {diff.services_added.map((s, i) => (
-        <AddedRow key={`a-${i}`}>
+        <AddedRow
+          key={`a-${i}`}
+          action={<InspectDiffButton onClick={() => navigateWithIntent("services", { query: s.display_name })} />}
+        >
           <span className="text-[12px] font-medium text-text-primary">{s.display_name}</span>
           <span className="text-[11px] text-text-tertiary ml-2">{s.status} · {s.start_type}</span>
         </AddedRow>
@@ -285,7 +311,10 @@ function ServicesDiffSection({ diff }: { diff: SnapshotDiff }) {
         </RemovedRow>
       ))}
       {diff.services_changed.map((c, i) => (
-        <ChangedRow key={`c-${i}`}>
+        <ChangedRow
+          key={`c-${i}`}
+          action={<InspectDiffButton onClick={() => navigateWithIntent("services", { query: c.after.display_name })} />}
+        >
           <span className="text-[12px] font-medium text-text-primary">{c.after.display_name}</span>
           <FieldChange label="Status" before={c.before.status} after={c.after.status} />
           <FieldChange label="Start Type" before={c.before.start_type} after={c.after.start_type} />
@@ -298,10 +327,14 @@ function ServicesDiffSection({ diff }: { diff: SnapshotDiff }) {
 /* ─── Startup Diff ─── */
 
 function StartupDiffSection({ diff }: { diff: SnapshotDiff }) {
+  const { navigateWithIntent } = useNavigationIntent();
   return (
     <div className="flex flex-col gap-1.5">
       {diff.startup_added.map((s, i) => (
-        <AddedRow key={`a-${i}`}>
+        <AddedRow
+          key={`a-${i}`}
+          action={<InspectDiffButton onClick={() => navigateWithIntent("startup", { query: s.name })} />}
+        >
           <span className="text-[12px] font-medium text-text-primary">{s.name}</span>
           <span className="text-[11px] text-text-tertiary ml-2">{s.enabled ? "Enabled" : "Disabled"}</span>
         </AddedRow>
@@ -313,7 +346,10 @@ function StartupDiffSection({ diff }: { diff: SnapshotDiff }) {
         </RemovedRow>
       ))}
       {diff.startup_changed.map((c, i) => (
-        <ChangedRow key={`c-${i}`}>
+        <ChangedRow
+          key={`c-${i}`}
+          action={<InspectDiffButton onClick={() => navigateWithIntent("startup", { query: c.after.name })} />}
+        >
           <span className="text-[12px] font-medium text-text-primary">{c.after.name}</span>
           <FieldChange label="Command" before={c.before.command} after={c.after.command} />
           <FieldChange
@@ -330,10 +366,14 @@ function StartupDiffSection({ diff }: { diff: SnapshotDiff }) {
 /* ─── Drivers Diff ─── */
 
 function DriversDiffSection({ diff }: { diff: SnapshotDiff }) {
+  const { navigateWithIntent } = useNavigationIntent();
   return (
     <div className="flex flex-col gap-1.5">
       {diff.drivers_added.map((d, i) => (
-        <AddedRow key={`a-${i}`}>
+        <AddedRow
+          key={`a-${i}`}
+          action={<InspectDiffButton onClick={() => navigateWithIntent("drivers", { query: d.name })} />}
+        >
           <span className="text-[12px] font-medium text-text-primary">{d.name}</span>
           <span className="text-[11px] text-text-tertiary ml-2">v{d.version}</span>
           {d.provider && <span className="text-[11px] text-text-tertiary ml-1">· {d.provider}</span>}
@@ -346,7 +386,10 @@ function DriversDiffSection({ diff }: { diff: SnapshotDiff }) {
         </RemovedRow>
       ))}
       {diff.drivers_changed.map((c, i) => (
-        <ChangedRow key={`c-${i}`}>
+        <ChangedRow
+          key={`c-${i}`}
+          action={<InspectDiffButton onClick={() => navigateWithIntent("drivers", { query: c.after.name })} />}
+        >
           <span className="text-[12px] font-medium text-text-primary">{c.after.name}</span>
           <FieldChange label="Version" before={c.before.version} after={c.after.version} />
           <FieldChange label="Provider" before={c.before.provider} after={c.after.provider} />
@@ -359,10 +402,14 @@ function DriversDiffSection({ diff }: { diff: SnapshotDiff }) {
 /* ─── Env Vars Diff ─── */
 
 function EnvVarsDiffSection({ diff }: { diff: SnapshotDiff }) {
+  const { navigateWithIntent } = useNavigationIntent();
   return (
     <div className="flex flex-col gap-1.5">
       {diff.env_vars_added.map((e, i) => (
-        <AddedRow key={`a-${i}`}>
+        <AddedRow
+          key={`a-${i}`}
+          action={<InspectDiffButton onClick={() => navigateWithIntent("envvars", { query: e.name })} />}
+        >
           <div className="flex items-center gap-1.5">
             <span className="text-[12px] font-medium text-text-primary">{e.name}</span>
             <span className="text-[10px] text-text-tertiary px-1 py-0.5 rounded bg-surface border border-border">
@@ -383,7 +430,10 @@ function EnvVarsDiffSection({ diff }: { diff: SnapshotDiff }) {
         </RemovedRow>
       ))}
       {diff.env_vars_changed.map((c, i) => (
-        <ChangedRow key={`c-${i}`}>
+        <ChangedRow
+          key={`c-${i}`}
+          action={<InspectDiffButton onClick={() => navigateWithIntent("envvars", { query: c.after.name })} />}
+        >
           <div className="flex items-center gap-1.5">
             <span className="text-[12px] font-medium text-text-primary">{c.after.name}</span>
             <span className="text-[10px] text-text-tertiary px-1 py-0.5 rounded bg-surface border border-border">

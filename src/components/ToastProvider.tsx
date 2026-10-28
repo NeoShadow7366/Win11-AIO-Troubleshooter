@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useRef } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
 import { X, CheckCircle2, AlertTriangle, AlertCircle, Info } from "lucide-react";
 
 /* ─── Types ─── */
@@ -63,36 +63,96 @@ const TOAST_ICONS: Record<ToastType, React.ReactNode> = {
 };
 
 /* ─── Provider ─── */
+interface ToastTimerEntry {
+  timerId: ReturnType<typeof setTimeout> | null;
+  remaining: number;
+  startedAt: number;
+  paused: boolean;
+}
+
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const idRef = useRef(0);
+  const timersRef = useRef<Map<number, ToastTimerEntry>>(new Map());
+  const exitTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    const exitTimers = exitTimersRef.current;
+    return () => {
+      timers.forEach((entry) => {
+        if (entry.timerId) clearTimeout(entry.timerId);
+      });
+      timers.clear();
+      exitTimers.forEach((timerId) => clearTimeout(timerId));
+      exitTimers.clear();
+    };
+  }, []);
 
   const dismissToast = useCallback((id: number) => {
+    const entry = timersRef.current.get(id);
+    if (entry?.timerId) {
+      clearTimeout(entry.timerId);
+    }
+    timersRef.current.delete(id);
+
     setToasts((prev) =>
       prev.map((t) => (t.id === id ? { ...t, exiting: true } : t))
     );
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, EXIT_DURATION_MS);
+    if (!exitTimersRef.current.has(id)) {
+      const exitId = setTimeout(() => {
+        exitTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, EXIT_DURATION_MS);
+      exitTimersRef.current.set(id, exitId);
+    }
   }, []);
+
+  const pauseToast = useCallback((id: number) => {
+    const entry = timersRef.current.get(id);
+    if (!entry || entry.paused) return;
+    if (entry.timerId) {
+      clearTimeout(entry.timerId);
+    }
+    const elapsed = Date.now() - entry.startedAt;
+    entry.remaining = Math.max(800, entry.remaining - elapsed);
+    entry.paused = true;
+    entry.timerId = null;
+  }, []);
+
+  const resumeToast = useCallback(
+    (id: number) => {
+      const entry = timersRef.current.get(id);
+      if (!entry || !entry.paused) return;
+      entry.paused = false;
+      entry.startedAt = Date.now();
+      entry.timerId = setTimeout(() => dismissToast(id), entry.remaining);
+    },
+    [dismissToast]
+  );
 
   const showToast = useCallback(
     (message: string, type: ToastType = "info") => {
+      // Evict oldest active non-exiting toasts synchronously before adding new one
+      while (timersRef.current.size >= MAX_TOASTS) {
+        const oldestActiveId = timersRef.current.keys().next().value;
+        if (oldestActiveId === undefined) break;
+        dismissToast(oldestActiveId);
+      }
+
       const id = ++idRef.current;
       const newToast: Toast = { id, message, type, exiting: false };
 
-      setToasts((prev) => {
-        const next = [...prev, newToast];
-        // If over max, dismiss the oldest
-        if (next.length > MAX_TOASTS) {
-          const oldest = next[0];
-          setTimeout(() => dismissToast(oldest.id), 0);
-        }
-        return next;
-      });
+      setToasts((prev) => [...prev, newToast]);
 
-      // Auto-dismiss
-      setTimeout(() => dismissToast(id), AUTO_DISMISS_MS);
+      // Auto-dismiss (pausable on hover/focus)
+      const timerId = setTimeout(() => dismissToast(id), AUTO_DISMISS_MS);
+      timersRef.current.set(id, {
+        timerId,
+        remaining: AUTO_DISMISS_MS,
+        startedAt: Date.now(),
+        paused: false,
+      });
     },
     [dismissToast]
   );
@@ -104,26 +164,41 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {/* Toast Container */}
       <div
         id="toast-container"
+        aria-label="Notifications"
         className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"
         style={{ maxWidth: "380px" }}
       >
         {toasts.map((toast) => {
           const styles = TOAST_STYLES[toast.type];
+          const isAlert = toast.type === "error" || toast.type === "warning";
           return (
             <div
               key={toast.id}
+              role={isAlert ? "alert" : "status"}
+              aria-live={toast.type === "error" ? "assertive" : "polite"}
+              aria-atomic="true"
+              onMouseEnter={() => pauseToast(toast.id)}
+              onMouseLeave={() => resumeToast(toast.id)}
+              onFocus={() => pauseToast(toast.id)}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  resumeToast(toast.id);
+                }
+              }}
               className={`pointer-events-auto flex items-start gap-3 px-4 py-3 rounded-xl
-                         backdrop-blur-xl border shadow-lg shadow-black/20
+                         bg-bg-base/90 backdrop-blur-xl border shadow-lg shadow-black/20
                          ${styles.bg} ${styles.border}
                          ${toast.exiting ? "toast-exit" : "toast-enter"}`}
             >
-              <span className={`${styles.icon} shrink-0 mt-0.5`}>
+              <span aria-hidden="true" className={`${styles.icon} shrink-0 mt-0.5`}>
                 {TOAST_ICONS[toast.type]}
               </span>
               <p className={`text-[13px] leading-relaxed flex-1 ${styles.text}`}>
                 {toast.message}
               </p>
               <button
+                type="button"
+                aria-label="Dismiss notification"
                 onClick={() => dismissToast(toast.id)}
                 className="shrink-0 flex items-center justify-center w-5 h-5 rounded
                            text-text-tertiary hover:text-text-secondary hover:bg-surface-hover

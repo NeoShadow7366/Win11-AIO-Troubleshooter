@@ -7,34 +7,20 @@ import {
   Search,
   Wrench,
   Skull,
-  Zap,
   HelpCircle,
-  Thermometer,
   Power,
   Network,
   PanelLeftClose,
   PanelLeftOpen,
   Sun,
   Moon,
-  History,
-  CircuitBoard,
-  CalendarClock,
   Package,
   PieChart,
   ShieldCheck,
-  CloudDownload,
-  Users,
-  BarChart3,
   Activity,
-  Terminal,
-  FileEdit,
-  Battery,
   BookKey,
-  HeartPulse,
-  MonitorCheck,
   Camera,
   Bell,
-  Layers,
   Pin,
   PinOff,
   ChevronDown,
@@ -44,16 +30,25 @@ import {
 import type { ReactNode } from "react";
 import FeatureGuide from "./FeatureGuide";
 import { useTheme } from "./Layout";
+import { HUB_ROUTE_ALIASES, type NavigationIntentInput } from "../hooks/useNavigationIntent";
 
 interface SidebarProps {
   activePage: string;
-  onNavigate: (page: string) => void;
+  onNavigate: (page: string, intent?: NavigationIntentInput) => void;
+}
+
+interface SubToolEntry {
+  routeId: string;
+  label: string;
+  keywords: string[];
 }
 
 interface NavEntry {
   id: string;
   label: string;
   icon: ReactNode;
+  keywords?: string[];
+  subTools?: SubToolEntry[];
 }
 
 interface NavSection {
@@ -61,56 +56,157 @@ interface NavSection {
   items: NavEntry[];
 }
 
+/**
+ * Consolidated 15-Hub Windows 11 Fluent Information Architecture.
+ * Every secondary tool remains 1-click accessible via Pivot tabs AND searchable directly from the Sidebar filter.
+ */
 const NAV_SECTIONS: NavSection[] = [
   {
     title: "Overview",
     items: [
-      { id: "dashboard",   label: "Dashboard",       icon: <LayoutDashboard className="w-[18px] h-[18px]" /> },
-      { id: "smartalerts",  label: "Smart Alerts",    icon: <Bell className="w-[18px] h-[18px]" /> },
+      {
+        id: "dashboard",
+        label: "Dashboard",
+        icon: <LayoutDashboard className="w-[18px] h-[18px]" />,
+        keywords: ["home", "health score", "troubleshoot", "cpu", "ram", "gpu"],
+      },
+      {
+        id: "smartalerts",
+        label: "Smart Alerts",
+        icon: <Bell className="w-[18px] h-[18px]" />,
+        keywords: ["notifications", "thresholds", "rules", "monitoring"],
+      },
     ],
   },
   {
-    title: "Monitor",
+    title: "Performance & Apps",
     items: [
-      { id: "hardware",    label: "Hardware Health",   icon: <Thermometer className="w-[18px] h-[18px]" /> },
-      { id: "processes",   label: "Processes",        icon: <Cpu className="w-[18px] h-[18px]" /> },
-      { id: "services",    label: "Services",         icon: <Settings className="w-[18px] h-[18px]" /> },
-      { id: "perfmon",     label: "Performance",       icon: <Activity className="w-[18px] h-[18px]" /> },
-      { id: "network",     label: "Network Diag.",     icon: <Network className="w-[18px] h-[18px]" /> },
-      { id: "drivers",     label: "Driver Manager",    icon: <CircuitBoard className="w-[18px] h-[18px]" /> },
-      { id: "diskanalyzer", label: "Disk Analyzer",     icon: <PieChart className="w-[18px] h-[18px]" /> },
-      { id: "firewall",     label: "Firewall Manager",  icon: <ShieldCheck className="w-[18px] h-[18px]" /> },
-      { id: "users",        label: "Users",             icon: <Users className="w-[18px] h-[18px]" /> },
+      {
+        id: "processes",
+        label: "Processes & Apps",
+        icon: <Cpu className="w-[18px] h-[18px]" />,
+        keywords: ["task manager", "kill", "affinity", "dlls"],
+        subTools: [
+          { routeId: "appinsights", label: "App Insights", keywords: ["app insights", "grouped apps", "exe"] },
+          { routeId: "apphistory", label: "Resource History", keywords: ["app history", "resource history", "usage"] },
+          { routeId: "users", label: "User Sessions", keywords: ["users", "accounts", "logged in", "sign out"] },
+        ],
+      },
+      {
+        id: "perfmon",
+        label: "Performance & Hardware",
+        icon: <Activity className="w-[18px] h-[18px]" />,
+        keywords: ["charts", "graphs", "metrics", "live monitor"],
+        subTools: [
+          { routeId: "hardware", label: "Hardware & Sensors", keywords: ["hardware health", "temperatures", "smart", "gpu", "sensors"] },
+          { routeId: "powerplans", label: "Power Plans", keywords: ["power plans", "battery", "balanced", "high performance", "energy"] },
+        ],
+      },
+      {
+        id: "startup",
+        label: "Startup & Tasks",
+        icon: <Power className="w-[18px] h-[18px]" />,
+        keywords: ["startup manager", "boot", "autorun", "bios time"],
+        subTools: [
+          { routeId: "taskscheduler", label: "Scheduled Tasks", keywords: ["task scheduler", "cron", "triggers", "schtasks"] },
+        ],
+      },
+      {
+        id: "diskanalyzer",
+        label: "Storage & Disks",
+        icon: <PieChart className="w-[18px] h-[18px]" />,
+        keywords: ["disk analyzer", "largest files", "partitions", "volumes", "bitlocker", "treemap"],
+      },
     ],
   },
   {
-    title: "Tools",
+    title: "Diagnostics & Logs",
     items: [
-      { id: "quicktools",     label: "Quick Tools",      icon: <Wrench className="w-[18px] h-[18px]" /> },
-      { id: "startup",        label: "Startup Manager",  icon: <Power className="w-[18px] h-[18px]" /> },
-      { id: "restorepoints",  label: "Restore Points",   icon: <History className="w-[18px] h-[18px]" /> },
-      { id: "taskscheduler",   label: "Task Scheduler",   icon: <CalendarClock className="w-[18px] h-[18px]" /> },
-      { id: "programs",         label: "Programs",         icon: <Package className="w-[18px] h-[18px]" /> },
-      { id: "envvars",          label: "Environment",      icon: <Terminal className="w-[18px] h-[18px]" /> },
-      { id: "hostsfile",        label: "Hosts File",       icon: <FileEdit className="w-[18px] h-[18px]" /> },
-      { id: "powerplans",       label: "Power Plans",      icon: <Battery className="w-[18px] h-[18px]" /> },
-      { id: "registry",         label: "Registry",         icon: <BookKey className="w-[18px] h-[18px]" /> },
-      { id: "windowsupdate",     label: "Windows Update",   icon: <CloudDownload className="w-[18px] h-[18px]" /> },
-      { id: "ostools",            label: "OS Tools",          icon: <MonitorCheck className="w-[18px] h-[18px]" /> },
-      { id: "snapshots",           label: "Snapshots",         icon: <Camera className="w-[18px] h-[18px]" /> },
+      {
+        id: "bsod",
+        label: "Stability & Crash Center",
+        icon: <Skull className="w-[18px] h-[18px]" />,
+        keywords: ["bsod analyzer", "blue screen", "minidump", "crash investigation", "root cause"],
+        subTools: [
+          { routeId: "crashtimeline", label: "Crash Timeline", keywords: ["crash timeline", "kernel-power 41", "correlated"] },
+          { routeId: "reliability", label: "Reliability Monitor", keywords: ["reliability history", "stability index"] },
+        ],
+      },
+      {
+        id: "eventviewer",
+        label: "Event Viewer",
+        icon: <FileText className="w-[18px] h-[18px]" />,
+        keywords: ["event logs", "xpath", "evtx", "errors", "warnings", "system log"],
+      },
+      {
+        id: "network",
+        label: "Network & Hosts",
+        icon: <Network className="w-[18px] h-[18px]" />,
+        keywords: ["network diagnostics", "ping", "traceroute", "dns", "wifi", "adapters"],
+        subTools: [
+          { routeId: "hostsfile", label: "Hosts File Editor", keywords: ["hosts file", "blocklist", "domains", "adblock"] },
+        ],
+      },
+      {
+        id: "security",
+        label: "Security & Firewall",
+        icon: <ShieldCheck className="w-[18px] h-[18px]" />,
+        keywords: ["security dashboard", "defender", "uac", "open ports", "antivirus"],
+        subTools: [
+          { routeId: "firewall", label: "Firewall Rules", keywords: ["firewall manager", "inbound", "outbound", "ports"] },
+        ],
+      },
     ],
   },
   {
-    title: "Insights",
+    title: "Repair & Configuration",
     items: [
-      { id: "eventviewer",      label: "Event Viewer",     icon: <FileText className="w-[18px] h-[18px]" /> },
-      { id: "appinsights",      label: "App Insights",     icon: <Search className="w-[18px] h-[18px]" /> },
-      { id: "serviceinsights",  label: "Service Insights", icon: <Zap className="w-[18px] h-[18px]" /> },
-      { id: "bsod",             label: "BSOD Analyzer",    icon: <Skull className="w-[18px] h-[18px]" /> },
-      { id: "crashtimeline",     label: "Crash Timeline",    icon: <Layers className="w-[18px] h-[18px]" /> },
-      { id: "apphistory",        label: "App History",       icon: <BarChart3 className="w-[18px] h-[18px]" /> },
-      { id: "reliability",       label: "Reliability",       icon: <HeartPulse className="w-[18px] h-[18px]" /> },
-      { id: "security",           label: "Security",           icon: <ShieldCheck className="w-[18px] h-[18px]" /> },
+      {
+        id: "quicktools",
+        label: "Repair & OS Tools",
+        icon: <Wrench className="w-[18px] h-[18px]" />,
+        keywords: ["quick tools", "tune-up", "healthcare", "sfc", "dism", "chkdsk", "flush dns"],
+        subTools: [
+          { routeId: "ostools", label: "Windows Snap-ins", keywords: ["os tools", "snap-ins", "devmgmt", "resmon", "msinfo32"] },
+        ],
+      },
+      {
+        id: "services",
+        label: "Services & Drivers",
+        icon: <Settings className="w-[18px] h-[18px]" />,
+        keywords: ["services.msc", "start", "stop", "startup type", "daemon"],
+        subTools: [
+          { routeId: "serviceinsights", label: "Service Event Logs", keywords: ["service insights", "svchost", "dependencies"] },
+          { routeId: "drivers", label: "Device Drivers", keywords: ["driver manager", "device manager", "inf", "unsigned"] },
+        ],
+      },
+      {
+        id: "programs",
+        label: "Programs & Updates",
+        icon: <Package className="w-[18px] h-[18px]" />,
+        keywords: ["installed programs", "uninstall", "software", "apps"],
+        subTools: [
+          { routeId: "windowsupdate", label: "Windows Update", keywords: ["windows update", "patches", "kb", "hotfix"] },
+        ],
+      },
+      {
+        id: "registry",
+        label: "Registry & Environment",
+        icon: <BookKey className="w-[18px] h-[18px]" />,
+        keywords: ["registry browser", "regedit", "hkcu", "hklm", "tweaks"],
+        subTools: [
+          { routeId: "envvars", label: "Environment Variables", keywords: ["environment variables", "envvars", "path"] },
+        ],
+      },
+      {
+        id: "snapshots",
+        label: "Recovery & Snapshots",
+        icon: <Camera className="w-[18px] h-[18px]" />,
+        keywords: ["system snapshots", "compare", "diff", "changes"],
+        subTools: [
+          { routeId: "restorepoints", label: "Restore Points", keywords: ["restore points", "checkpoint", "backup", "rollback"] },
+        ],
+      },
     ],
   },
 ];
@@ -127,6 +223,19 @@ for (const section of NAV_SECTIONS) {
   }
 }
 
+function normalizePinnedIds(rawIds: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const id of rawIds) {
+    const resolved = HUB_ROUTE_ALIASES[id]?.hub || id;
+    if (ALL_ITEMS_MAP[resolved] && !seen.has(resolved)) {
+      seen.add(resolved);
+      result.push(resolved);
+    }
+  }
+  return result;
+}
+
 export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -134,11 +243,15 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
   const { theme, toggleTheme } = useTheme();
   const [appVersion, setAppVersion] = useState("...");
 
-  // Pinned items
+  // Pinned items (automatically normalized if legacy tool IDs were saved)
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem(PINNED_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : DEFAULT_PINNED;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return normalizePinnedIds(parsed);
+      }
+      return DEFAULT_PINNED;
     } catch {
       return DEFAULT_PINNED;
     }
@@ -157,7 +270,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
   useEffect(() => {
     import("@tauri-apps/api/app")
       .then(({ getVersion }) => getVersion().then((v) => setAppVersion(v)))
-      .catch(() => setAppVersion("2.3.0"));
+      .catch(() => setAppVersion("2.4.0"));
   }, []);
 
   const togglePin = (id: string, e: React.MouseEvent) => {
@@ -183,9 +296,14 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
 
   // Keyboard shortcut labels (matching SHORTCUT_PAGES in Layout)
   const SHORTCUT_MAP: Record<string, string> = {
-    dashboard: "Ctrl+1", processes: "Ctrl+2", services: "Ctrl+3",
-    hardware: "Ctrl+4", network: "Ctrl+5", quicktools: "Ctrl+6",
-    startup: "Ctrl+7", eventviewer: "Ctrl+8", appinsights: "Ctrl+9",
+    dashboard: "Ctrl+1",
+    processes: "Ctrl+2",
+    services: "Ctrl+3",
+    perfmon: "Ctrl+4",
+    network: "Ctrl+5",
+    quicktools: "Ctrl+6",
+    startup: "Ctrl+7",
+    eventviewer: "Ctrl+8",
   };
 
   // Auto-collapse on narrow windows
@@ -204,16 +322,39 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
 
   const normalizedQuery = filterQuery.trim().toLowerCase();
 
-  // Filter sections when searching
+  // Filter sections when searching — including sub-tab matching for direct deep-link navigation!
   const filteredSections = useMemo(() => {
-    if (!normalizedQuery) return NAV_SECTIONS;
-    return NAV_SECTIONS.map((section) => ({
-      ...section,
-      items: section.items.filter((item) =>
-        item.label.toLowerCase().includes(normalizedQuery) ||
-        item.id.toLowerCase().includes(normalizedQuery)
-      ),
-    })).filter((section) => section.items.length > 0);
+    if (!normalizedQuery) {
+      return NAV_SECTIONS.map((s) => ({
+        title: s.title,
+        items: s.items.map((item) => ({ item, matchedSubTool: null as SubToolEntry | null })),
+      }));
+    }
+
+    return NAV_SECTIONS.map((section) => {
+      const matchedItems: Array<{ item: NavEntry; matchedSubTool: SubToolEntry | null }> = [];
+
+      for (const item of section.items) {
+        const directMatch =
+          item.label.toLowerCase().includes(normalizedQuery) ||
+          item.id.toLowerCase().includes(normalizedQuery) ||
+          (item.keywords?.some((kw) => kw.toLowerCase().includes(normalizedQuery)) ?? false);
+
+        const matchedSubTool =
+          item.subTools?.find(
+            (st) =>
+              st.label.toLowerCase().includes(normalizedQuery) ||
+              st.routeId.toLowerCase().includes(normalizedQuery) ||
+              st.keywords.some((kw) => kw.toLowerCase().includes(normalizedQuery))
+          ) ?? null;
+
+        if (directMatch || matchedSubTool) {
+          matchedItems.push({ item, matchedSubTool });
+        }
+      }
+
+      return { title: section.title, items: matchedItems };
+    }).filter((section) => section.items.length > 0);
   }, [normalizedQuery]);
 
   // Pinned items entries
@@ -223,67 +364,94 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
       .filter((item): item is NavEntry => Boolean(item));
   }, [pinnedIds]);
 
-  const sidebarWidth = collapsed ? "w-[56px] min-w-[56px]" : "w-[220px] min-w-[220px]";
+  const sidebarWidth = collapsed ? "w-[56px] min-w-[56px]" : "w-[224px] min-w-[224px]";
 
-  const renderNavItem = (item: NavEntry, isPinnedItem = false) => {
-    const active = activePage === item.id;
+  const renderNavItem = (
+    item: NavEntry,
+    isPinnedItem = false,
+    matchedSubTool: SubToolEntry | null = null
+  ) => {
+    const active =
+      activePage === item.id ||
+      (item.subTools?.some((st) => st.routeId === activePage) ?? false);
     const isPinned = pinnedIds.includes(item.id);
+    const targetRoute = matchedSubTool ? matchedSubTool.routeId : item.id;
 
     return (
-      <div key={`${isPinnedItem ? "pin-" : ""}${item.id}`} className="group relative flex items-center">
-        <button
-          id={`nav-${item.id}`}
-          onClick={() => onNavigate(item.id)}
-          title={
-            collapsed
-              ? `${item.label}${SHORTCUT_MAP[item.id] ? ` (${SHORTCUT_MAP[item.id]})` : ""}`
-              : SHORTCUT_MAP[item.id] || undefined
-          }
-          className={`
-            relative flex items-center ${collapsed ? "justify-center" : "gap-3"} w-full h-[36px] ${collapsed ? "px-0" : "px-3"}
-            rounded-lg text-[13px] font-medium transition-all duration-200
-            ${active
-              ? "bg-surface-hover text-accent font-semibold"
-              : "text-text-secondary hover:bg-surface hover:text-text-primary"
+      <div
+        key={`${isPinnedItem ? "pin-" : ""}${item.id}`}
+        className="group relative flex flex-col"
+      >
+        <div className="relative flex items-center">
+          <button
+            id={isPinnedItem ? `pinned-nav-${item.id}` : `nav-${item.id}`}
+            type="button"
+            aria-current={active ? "page" : undefined}
+            aria-label={collapsed ? item.label : undefined}
+            onClick={() => onNavigate(targetRoute)}
+            title={
+              collapsed
+                ? `${item.label}${SHORTCUT_MAP[item.id] ? ` (${SHORTCUT_MAP[item.id]})` : ""}`
+                : SHORTCUT_MAP[item.id] || undefined
             }
-          `}
-        >
-          {/* Accent bar */}
-          <div
             className={`
-              absolute left-0 top-1/2 -translate-y-1/2 w-[3px] rounded-full
-              transition-all duration-300 ease-out
-              ${active ? "h-4 bg-accent" : "h-0 bg-transparent"}
+              relative flex items-center ${collapsed ? "justify-center" : "gap-2.5"} w-full h-[36px] ${collapsed ? "px-0" : "px-3"}
+              rounded-lg text-[12.5px] font-medium transition-all duration-200
+              ${active
+                ? "bg-surface-hover text-accent font-semibold"
+                : "text-text-secondary hover:bg-surface hover:text-text-primary"
+              }
             `}
-          />
+          >
+            {/* Accent bar */}
+            <div
+              className={`
+                absolute left-0 top-1/2 -translate-y-1/2 w-[3px] rounded-full
+                transition-all duration-300 ease-out
+                ${active ? "h-4 bg-accent" : "h-0 bg-transparent"}
+              `}
+            />
 
-          {/* Icon */}
-          <span className={`transition-colors duration-200 shrink-0 ${active ? "text-accent" : ""}`}>
-            {item.icon}
-          </span>
+            {/* Icon */}
+            <span className={`transition-colors duration-200 shrink-0 ${active ? "text-accent" : ""}`}>
+              {item.icon}
+            </span>
 
-          {/* Label */}
-          {!collapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
+            {/* Label */}
+            {!collapsed && <span className="truncate flex-1 text-left pr-5">{item.label}</span>}
 
-          {/* Hover glow */}
-          {active && (
-            <div className="absolute inset-0 rounded-lg bg-accent/[0.04] pointer-events-none" />
+            {/* Hover glow */}
+            {active && (
+              <div className="absolute inset-0 rounded-lg bg-accent/[0.04] pointer-events-none" />
+            )}
+          </button>
+
+          {/* Pin toggle button (visible on hover or keyboard focus when expanded) */}
+          {!collapsed && (
+            <button
+              type="button"
+              aria-label={`${isPinned ? "Unpin" : "Pin"} ${item.label}`}
+              onClick={(e) => togglePin(item.id, e)}
+              className={`
+                absolute right-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded hover:bg-surface-hover
+                transition-all duration-150 text-text-tertiary hover:text-accent
+                ${isPinned ? "opacity-40 text-accent" : ""}
+              `}
+              title={isPinned ? "Unpin tool" : "Pin tool to top"}
+            >
+              {isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+            </button>
           )}
-        </button>
+        </div>
 
-        {/* Pin toggle button (visible on hover when expanded) */}
-        {!collapsed && (
+        {/* Matched sub-tab pill during filter search */}
+        {!collapsed && matchedSubTool && (
           <button
             type="button"
-            onClick={(e) => togglePin(item.id, e)}
-            className={`
-              absolute right-2 opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-surface-hover
-              transition-all duration-150 text-text-tertiary hover:text-accent
-              ${isPinned ? "opacity-40 text-accent" : ""}
-            `}
-            title={isPinned ? "Unpin tool" : "Pin tool to top"}
+            onClick={() => onNavigate(matchedSubTool.routeId)}
+            className="ml-8 mr-2 mb-1 px-2 py-0.5 rounded text-[11px] text-accent/90 bg-accent/10 hover:bg-accent/15 text-left truncate transition-colors"
           >
-            {isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+            ↳ {matchedSubTool.label}
           </button>
         )}
       </div>
@@ -307,6 +475,8 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               </span>
             )}
             <button
+              type="button"
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               onClick={() => setCollapsed(!collapsed)}
               className="flex items-center justify-center w-7 h-7 rounded-md
                          text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
@@ -323,6 +493,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               <Search className="w-3.5 h-3.5 absolute left-2.5 text-text-tertiary pointer-events-none" />
               <input
                 type="text"
+                aria-label="Filter tools"
                 placeholder="Filter tools..."
                 value={filterQuery}
                 onChange={(e) => setFilterQuery(e.target.value)}
@@ -332,6 +503,8 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               />
               {filterQuery && (
                 <button
+                  type="button"
+                  aria-label="Clear filter"
                   onClick={() => setFilterQuery("")}
                   className="absolute right-2 text-text-tertiary hover:text-text-primary p-0.5 rounded"
                   title="Clear filter"
@@ -344,13 +517,13 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
         </div>
 
         {/* Navigation items container */}
-        <nav className="flex-1 flex flex-col gap-0.5 px-2.5 overflow-y-auto overflow-x-hidden">
+        <nav aria-label="Primary navigation" className="flex-1 flex flex-col gap-0.5 px-2.5 overflow-y-auto overflow-x-hidden">
           {/* Pinned Section (only when not searching and when pinned items exist) */}
           {!normalizedQuery && pinnedEntries.length > 0 && (
             <div className="mb-2">
               <div className={`${collapsed ? "my-1 mx-1 border-t border-border" : "mt-1 mb-1 px-1 flex items-center justify-between"}`}>
                 {!collapsed && (
-                  <span className="text-[9px] font-bold text-accent uppercase tracking-[0.14em] flex items-center gap-1.5">
+                  <span className="text-[10.5px] font-bold text-accent uppercase tracking-[0.12em] flex items-center gap-1.5">
                     <Pin className="w-2.5 h-2.5" /> Pinned
                   </span>
                 )}
@@ -369,35 +542,36 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
             return (
               <div key={section.title} className="mb-1">
                 {/* Section header */}
-                <div
-                  onClick={() => !collapsed && toggleSection(section.title)}
-                  className={`
-                    flex items-center justify-between px-1 py-1 rounded cursor-pointer group
-                    ${collapsed ? "justify-center border-t border-border my-1" : "hover:bg-surface-hover"}
-                  `}
-                  title={!collapsed ? (isSectionCollapsed ? "Expand section" : "Collapse section") : undefined}
-                >
-                  {!collapsed && (
-                    <>
-                      <span className="text-[9px] font-bold text-text-tertiary uppercase tracking-[0.14em] flex items-center gap-1.5 group-hover:text-text-secondary">
-                        {section.title}
-                        <span className="text-[8.5px] opacity-60 font-mono">({section.items.length})</span>
-                      </span>
-                      <span className="text-text-tertiary group-hover:text-text-secondary">
-                        {isSectionCollapsed ? (
-                          <ChevronRight className="w-3 h-3" />
-                        ) : (
-                          <ChevronDown className="w-3 h-3" />
-                        )}
-                      </span>
-                    </>
-                  )}
-                </div>
+                {collapsed ? (
+                  <div className="border-t border-border my-1 mx-1" aria-hidden="true" />
+                ) : (
+                  <button
+                    type="button"
+                    aria-expanded={!isSectionCollapsed}
+                    onClick={() => toggleSection(section.title)}
+                    className="w-full flex items-center justify-between px-1 py-1 rounded cursor-pointer group hover:bg-surface-hover text-left"
+                    title={isSectionCollapsed ? "Expand section" : "Collapse section"}
+                  >
+                    <span className="text-[10.5px] font-bold text-text-tertiary uppercase tracking-[0.12em] flex items-center gap-1.5 group-hover:text-text-secondary">
+                      {section.title}
+                      <span className="text-[10px] opacity-70 font-mono">({section.items.length})</span>
+                    </span>
+                    <span className="text-text-tertiary group-hover:text-text-secondary">
+                      {isSectionCollapsed ? (
+                        <ChevronRight className="w-3 h-3" />
+                      ) : (
+                        <ChevronDown className="w-3 h-3" />
+                      )}
+                    </span>
+                  </button>
+                )}
 
                 {/* Section Items */}
                 {!isSectionCollapsed && (
                   <div className="flex flex-col gap-0.5 mt-0.5">
-                    {section.items.map((item) => renderNavItem(item))}
+                    {section.items.map(({ item, matchedSubTool }) =>
+                      renderNavItem(item, false, matchedSubTool)
+                    )}
                   </div>
                 )}
               </div>
@@ -411,6 +585,8 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
           <div className={`flex items-center ${collapsed ? "flex-col" : ""} gap-1`}>
             <button
               id="settings-btn"
+              type="button"
+              aria-label="Settings"
               onClick={() => onNavigate("settings")}
               className={`flex items-center justify-center w-7 h-7 rounded-md
                          transition-all duration-200
@@ -424,6 +600,8 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
             </button>
             <button
               id="theme-toggle-btn"
+              type="button"
+              aria-label={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
               onClick={toggleTheme}
               className="flex items-center justify-center w-7 h-7 rounded-md
                          text-text-tertiary hover:text-accent hover:bg-accent/10
@@ -434,6 +612,8 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
             </button>
             <button
               id="feature-guide-btn"
+              type="button"
+              aria-label="Feature Guide"
               onClick={() => setGuideOpen(true)}
               className="flex items-center justify-center w-7 h-7 rounded-md
                          text-text-tertiary hover:text-accent hover:bg-accent/10
@@ -447,7 +627,14 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
       </aside>
 
       {/* Feature Guide Panel */}
-      <FeatureGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
+      <FeatureGuide
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        onOpenFeature={(featureId) => {
+          setGuideOpen(false);
+          onNavigate(featureId);
+        }}
+      />
     </>
   );
 }

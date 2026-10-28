@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { api } from "../api";
 import {
   RefreshCw,
@@ -11,58 +11,27 @@ import {
   Heart,
   Bell,
   MonitorCog,
+  ArrowRight,
 } from "lucide-react";
-import { useTheme } from "./Layout";
+import { useTheme, useNavigate } from "./Layout";
 import { useToast } from "./ToastProvider";
-
-/* ─── Settings Types ─── */
-interface AppSettings {
-  dashboardRefreshMs: number;
-  hardwareRefreshMs: number;
-  defaultPingCount: number;
-  defaultTracerouteHops: number;
-  processAutoRefresh: boolean;
-  closeToTray: boolean;
-  alertCpuThreshold: number;
-  alertRamThreshold: number;
-  alertsEnabled: boolean;
-}
-
-const DEFAULT_SETTINGS: AppSettings = {
-  dashboardRefreshMs: 2000,
-  hardwareRefreshMs: 5000,
-  defaultPingCount: 4,
-  defaultTracerouteHops: 30,
-  processAutoRefresh: false,
-  closeToTray: false,
-  alertCpuThreshold: 90,
-  alertRamThreshold: 90,
-  alertsEnabled: false,
-};
-
-const STORAGE_KEY = "aio-settings";
-
-function loadSettings(): AppSettings {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
-  } catch { /* ignore */ }
-  return { ...DEFAULT_SETTINGS };
-}
-
-function saveSettings(settings: AppSettings) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-}
+import FluentSwitch from "./FluentSwitch";
+import {
+  type AppSettings,
+  DEFAULT_SETTINGS,
+  loadSettings,
+  saveSettings,
+} from "../hooks/useSettings";
 
 /* ─── Component ─── */
 export default function SettingsPage() {
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
   const { theme, toggleTheme } = useTheme();
+  const navigate = useNavigate();
   const { showToast } = useToast();
 
   useEffect(() => {
     saveSettings(settings);
-    window.dispatchEvent(new Event("aio-settings-changed"));
   }, [settings]);
 
   const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
@@ -79,7 +48,7 @@ export default function SettingsPage() {
   // Read version dynamically from Tauri config
   useEffect(() => {
     import("@tauri-apps/api/app").then(({ getVersion }) => {
-      getVersion().then(setAppVersion).catch(() => setAppVersion("2.3.0"));
+      getVersion().then(setAppVersion).catch(() => setAppVersion("2.4.0"));
     });
   }, []);
 
@@ -88,41 +57,16 @@ export default function SettingsPage() {
     api.system.setCloseToTray(settings.closeToTray).catch(() => {});
   }, [settings.closeToTray]);
 
-  // Notification alerts — check CPU/RAM every 10s
-  const alertCooldownRef = useRef<number>(0);
-  useEffect(() => {
-    if (!settings.alertsEnabled) return;
-    const interval = setInterval(async () => {
-      try {
-        const stats = await api.system.getSystemStats();
-        const ramPct = stats.ram_total > 0 ? (stats.ram_used / stats.ram_total) * 100 : 0;
-        const now = Date.now();
-        if (now - alertCooldownRef.current < 60000) return; // 1 min cooldown
-        const alerts: string[] = [];
-        if (stats.cpu_usage > settings.alertCpuThreshold) alerts.push(`CPU at ${stats.cpu_usage.toFixed(0)}%`);
-        if (ramPct > settings.alertRamThreshold) alerts.push(`RAM at ${ramPct.toFixed(0)}%`);
-        if (alerts.length > 0 && "Notification" in window) {
-          if (Notification.permission === "granted") {
-            new Notification("AIO Troubleshooter Alert", { body: alerts.join(" • "), icon: "/icon.png" });
-            alertCooldownRef.current = now;
-          } else if (Notification.permission !== "denied") {
-            Notification.requestPermission();
-          }
-        }
-      } catch {}
-    }, 10000);
-    return () => clearInterval(interval);
-  }, [settings.alertsEnabled, settings.alertCpuThreshold, settings.alertRamThreshold]);
-
   return (
     <div className="flex flex-col gap-6 h-full animate-fade-in overflow-y-auto pb-8">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-[18px] font-semibold text-text-primary/90">Settings</h1>
-          <p className="text-[13px] text-text-tertiary mt-0.5">Configure application behavior and preferences</p>
+          <h2 className="sr-only">Settings</h2>
+          <p className="text-[13px] text-text-secondary">Configure application behavior and preferences</p>
         </div>
         <button
+          type="button"
           onClick={resetDefaults}
           className="flex items-center gap-2 h-9 px-4 rounded-lg text-[12.5px] font-medium
                      border border-border bg-surface text-text-secondary
@@ -204,9 +148,10 @@ export default function SettingsPage() {
           label="Auto-Refresh Process List"
           description="Automatically refresh the process manager view"
         >
-          <ToggleSwitch
+          <FluentSwitch
             checked={settings.processAutoRefresh}
             onChange={(v) => update("processAutoRefresh", v)}
+            ariaLabel="Auto-Refresh Process List"
           />
         </SettingsRow>
       </SettingsSection>
@@ -217,9 +162,10 @@ export default function SettingsPage() {
           label="Minimize to Tray on Close"
           description="Keep running in system tray when you close the window"
         >
-          <ToggleSwitch
+          <FluentSwitch
             checked={settings.closeToTray}
             onChange={(v) => update("closeToTray", v)}
+            ariaLabel="Minimize to Tray on Close"
           />
         </SettingsRow>
       </SettingsSection>
@@ -227,50 +173,18 @@ export default function SettingsPage() {
       {/* Notification Alerts */}
       <SettingsSection title="Notification Alerts" icon={<Bell className="w-4 h-4" />}>
         <SettingsRow
-          label="Enable Alerts"
-          description="Show desktop notifications when resources exceed thresholds"
+          label="Smart Alerts Engine"
+          description="Configure CPU, RAM, low disk space, event log error, and BSOD minidump thresholds plus background polling intervals in one place"
         >
-          <ToggleSwitch
-            checked={settings.alertsEnabled}
-            onChange={(v) => {
-              update("alertsEnabled", v);
-              if (v && "Notification" in window && Notification.permission === "default") {
-                Notification.requestPermission();
-              }
-            }}
-          />
-        </SettingsRow>
-
-        <SettingsRow
-          label="CPU Alert Threshold"
-          description="Alert when CPU usage exceeds this percentage"
-        >
-          <IntervalSelect
-            value={settings.alertCpuThreshold}
-            onChange={(v) => update("alertCpuThreshold", v)}
-            options={[
-              { value: 70, label: "70%" },
-              { value: 80, label: "80%" },
-              { value: 90, label: "90%" },
-              { value: 95, label: "95%" },
-            ]}
-          />
-        </SettingsRow>
-
-        <SettingsRow
-          label="RAM Alert Threshold"
-          description="Alert when RAM usage exceeds this percentage"
-        >
-          <IntervalSelect
-            value={settings.alertRamThreshold}
-            onChange={(v) => update("alertRamThreshold", v)}
-            options={[
-              { value: 70, label: "70%" },
-              { value: 80, label: "80%" },
-              { value: 90, label: "90%" },
-              { value: 95, label: "95%" },
-            ]}
-          />
+          <button
+            onClick={() => navigate("smartalerts")}
+            className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
+                       bg-accent/15 text-accent border border-accent/25
+                       hover:bg-accent/25 transition-all duration-200"
+          >
+            <span>Configure Smart Alerts</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         </SettingsRow>
       </SettingsSection>
 
@@ -428,6 +342,8 @@ function NumberInput({
   return (
     <div className="flex items-center gap-1.5">
       <button
+        type="button"
+        aria-label="Decrease value"
         onClick={() => onChange(Math.max(min, value - 1))}
         className="flex items-center justify-center w-7 h-7 rounded-md
                    bg-surface border border-border text-text-tertiary
@@ -440,6 +356,8 @@ function NumberInput({
         {value}
       </span>
       <button
+        type="button"
+        aria-label="Increase value"
         onClick={() => onChange(Math.min(max, value + 1))}
         className="flex items-center justify-center w-7 h-7 rounded-md
                    bg-surface border border-border text-text-tertiary
@@ -449,36 +367,5 @@ function NumberInput({
         +
       </button>
     </div>
-  );
-}
-
-/* ─── Toggle Switch ─── */
-function ToggleSwitch({
-  checked,
-  onChange,
-}: {
-  checked: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  return (
-    <button
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-5 w-9 items-center rounded-full transition-all duration-300
-                   border shrink-0 cursor-pointer
-                   ${checked
-                     ? "bg-success/25 border-success/40"
-                     : "bg-surface border-border hover:bg-surface-hover"
-                   }`}
-    >
-      <span
-        className={`inline-block h-3.5 w-3.5 rounded-full transition-all duration-300 shadow-sm
-                     ${checked
-                       ? "translate-x-[17px] bg-success"
-                       : "translate-x-[3px] bg-text-tertiary"
-                     }`}
-      />
-    </button>
   );
 }

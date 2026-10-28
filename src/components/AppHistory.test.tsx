@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import AppHistory from "./AppHistory";
 import { api } from "../api";
 import type { AppHistoryEntry } from "../types";
@@ -38,13 +38,25 @@ describe("AppHistory component", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     vi.mocked(api.diagnostics.getAppHistory).mockResolvedValue(sampleHistory);
   });
 
-  it("renders application history list with resource metrics", async () => {
+  it("renders application history list with resource metrics and formatted CPU Time", async () => {
     render(<AppHistory />);
 
-    expect(await screen.findByText("chrome.exe")).toBeInTheDocument();
+    const appCell = await screen.findByText("chrome.exe");
+    expect(appCell).toBeInTheDocument();
+
+    // Column & summary stat renamed and formatted as human-readable duration (145.2s -> 2m 25s)
+    expect(screen.getByRole("button", { name: /^CPU Time$/i })).toBeInTheDocument();
+    expect(screen.getByText("Total CPU Time")).toBeInTheDocument();
+
+    const row = appCell.closest("div")!;
+    expect(within(row).getByText("2m 25s")).toBeInTheDocument();
+    expect(screen.getAllByText("2m 25s").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/145\.2/)).not.toBeInTheDocument();
+
     expect(screen.getAllByText(/512 MB/).length).toBeGreaterThanOrEqual(1);
   });
 });

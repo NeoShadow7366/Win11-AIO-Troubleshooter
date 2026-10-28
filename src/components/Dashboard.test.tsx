@@ -27,22 +27,15 @@ vi.mock("./Layout", () => ({
 
 vi.mock("../hooks/useSettings", () => ({
   useSettings: () => ({
-    settings: {
-      dashboardRefreshInterval: "2s",
-      processRefreshInterval: "2s",
-      servicesRefreshInterval: "5s",
-      closeToTray: false,
-      systemTrayEnabled: true,
-      alertCpuThreshold: 90,
-      alertRamThreshold: 90,
-      alertDiskThreshold: 90,
-      alertAutoRefresh: true,
-      alertAutoRefreshInterval: "30s",
-      netDefaultPingHost: "8.8.8.8",
-      netDefaultTracerouteHost: "8.8.8.8",
-      netDefaultDnsHost: "google.com",
-    },
-    updateSetting: vi.fn(),
+    dashboardRefreshMs: 2000,
+    hardwareRefreshMs: 5000,
+    defaultPingCount: 4,
+    defaultTracerouteHops: 30,
+    processAutoRefresh: true,
+    closeToTray: false,
+    alertCpuThreshold: 90,
+    alertRamThreshold: 90,
+    alertsEnabled: false,
   }),
 }));
 

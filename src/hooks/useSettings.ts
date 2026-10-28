@@ -12,26 +12,33 @@ export interface AppSettings {
   alertsEnabled: boolean;
 }
 
-const DEFAULT_SETTINGS: AppSettings = {
+export const DEFAULT_SETTINGS: AppSettings = {
   dashboardRefreshMs: 2000,
   hardwareRefreshMs: 5000,
   defaultPingCount: 4,
   defaultTracerouteHops: 30,
-  processAutoRefresh: false,
+  processAutoRefresh: true,
   closeToTray: false,
   alertCpuThreshold: 90,
   alertRamThreshold: 90,
   alertsEnabled: false,
 };
 
-const STORAGE_KEY = "aio-settings";
+export const STORAGE_KEY = "aio-settings";
 
-function loadSettings(): AppSettings {
+export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
   } catch { /* ignore */ }
   return { ...DEFAULT_SETTINGS };
+}
+
+export function saveSettings(settings: AppSettings): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    window.dispatchEvent(new Event("aio-settings-changed"));
+  } catch { /* ignore */ }
 }
 
 export function useSettings(): AppSettings {

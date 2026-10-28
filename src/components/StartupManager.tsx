@@ -1,8 +1,10 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { open } from "@tauri-apps/plugin-shell";
 import { useAdmin } from "./Layout";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
+import FluentSwitch from "./FluentSwitch";
 import {
   Search,
   RefreshCw,
@@ -117,42 +119,6 @@ function SourceBadge({ source }: { source: string }) {
   );
 }
 
-// ─── Toggle Switch ───
-
-function ToggleSwitch({
-  checked,
-  onChange,
-  disabled,
-}: {
-  checked: boolean;
-  onChange: (val: boolean) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      role="switch"
-      aria-checked={checked}
-      onClick={() => !disabled && onChange(!checked)}
-      disabled={disabled}
-      className={`relative inline-flex h-5 w-9 items-center rounded-full transition-all duration-300
-                   border shrink-0
-                   ${disabled ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}
-                   ${checked
-                     ? "bg-success/25 border-success/40"
-                     : "bg-surface-hover border-border hover:bg-surface"
-                   }`}
-    >
-      <span
-        className={`inline-block h-3.5 w-3.5 rounded-full transition-all duration-300 shadow-sm
-                     ${checked
-                       ? "translate-x-[17px] bg-success"
-                       : "translate-x-[3px] bg-text-tertiary"
-                     }`}
-      />
-    </button>
-  );
-}
-
 // ─── Skeleton ───
 
 function SkeletonRow() {
@@ -176,7 +142,21 @@ export default function StartupManager() {
   const [filterEnabled, setFilterEnabled] = useState<FilterEnabled>("all");
   const [search, setSearch] = useState("");
   const { isAdmin, promptAdmin } = useAdmin();
+  const { intent } = useNavigationIntent();
+  const lastIntentNonceRef = useRef<number | null>(null);
   const { showToast } = useToast();
+
+  useEffect(() => {
+    if (!intent || intent.nonce === lastIntentNonceRef.current) return;
+    if (intent.targetPage && intent.targetPage !== "startup") return;
+    if (intent.tab && intent.tab !== "startup") return;
+    lastIntentNonceRef.current = intent.nonce;
+    if (intent.query !== undefined) {
+      setFilterSource("all");
+      setFilterEnabled("all");
+      setSearch(intent.query);
+    }
+  }, [intent]);
   const [biosTime, setBiosTime] = useState<number | null>(null);
 
   const fetchItems = useCallback(async () => {
@@ -345,8 +325,8 @@ export default function StartupManager() {
         {/* Admin note */}
         {!isAdmin && (
           <div className="flex items-center gap-1.5">
-            <Shield className="w-3 h-3 text-warning/50" />
-            <span className="text-[10px] text-warning/40">Some items need admin to toggle</span>
+            <Shield className="w-3 h-3 text-warning/80" />
+            <span className="text-[11px] text-warning/85">Some items need admin to toggle</span>
           </div>
         )}
       </div>
@@ -459,10 +439,12 @@ export default function StartupManager() {
                     {isToggling ? (
                       <Loader2 className="w-4 h-4 text-accent animate-spin" />
                     ) : (
-                      <ToggleSwitch
+                      <FluentSwitch
+                        size="sm"
                         checked={item.enabled}
                         onChange={() => handleToggle(item)}
                         disabled={needsAdmin}
+                        ariaLabel={`${item.enabled ? "Disable" : "Enable"} ${item.name}`}
                       />
                     )}
                   </div>

@@ -11,7 +11,10 @@ import type { ReactNode } from "react";
 import { api } from "../api";
 import { Channel } from "@tauri-apps/api/core";
 import { useToast } from "./ToastProvider";
-import { useTheme } from "./Layout";
+import { useTheme, useAdmin } from "./Layout";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
+import { redactHtmlReportPii } from "./ExportButton";
+import type { NavigationIntentInput } from "../hooks/useNavigationIntent";
 import type { CliOutput } from "../types";
 
 export type PaletteFilter = "all" | "pages" | "actions";
@@ -25,6 +28,8 @@ export interface PaletteItem {
   description?: string;
   shortcut?: string;
   keywords: string[];
+  targetPage?: string;
+  intent?: NavigationIntentInput;
 }
 
 const ALL_PAGES: PaletteItem[] = [
@@ -300,6 +305,49 @@ const ALL_PAGES: PaletteItem[] = [
     icon: <SlidersHorizontal className="w-4 h-4" />,
     keywords: ["config", "refresh intervals", "theme", "tray", "preferences"],
   },
+  // Guided Symptom Workflows
+  {
+    id: "symptom-slow-pc",
+    type: "page",
+    targetPage: "processes",
+    label: "Troubleshoot: PC is Slow or Hot",
+    description: "Inspect high-CPU processes, thermal sensors & startup load",
+    section: "Guided Troubleshooters",
+    icon: <Thermometer className="w-4 h-4" />,
+    keywords: ["slow", "lag", "hot", "overheating", "high cpu", "fan loud"],
+  },
+  {
+    id: "symptom-crashed",
+    type: "page",
+    targetPage: "bsod",
+    intent: { tab: "investigation" },
+    label: "Troubleshoot: PC Crashed or Blue Screen",
+    description: "Open Root-Cause Hypothesis Engine & correlated crash timeline",
+    section: "Guided Troubleshooters",
+    icon: <Skull className="w-4 h-4" />,
+    keywords: ["crashed", "blue screen", "bsod", "reboot", "freeze", "kernel-power"],
+  },
+  {
+    id: "symptom-network",
+    type: "page",
+    targetPage: "network",
+    label: "Troubleshoot: Internet or Wi-Fi Disconnecting",
+    description: "Run ping/DNS diagnostics and guided network stack fixes",
+    section: "Guided Troubleshooters",
+    icon: <Network className="w-4 h-4" />,
+    keywords: ["no internet", "wifi", "disconnect", "offline", "dns error"],
+  },
+  {
+    id: "symptom-disk-full",
+    type: "page",
+    targetPage: "diskanalyzer",
+    intent: { tab: "largest" },
+    label: "Troubleshoot: Disk Almost Full",
+    description: "Jump straight to Largest Files & storage cleanup",
+    section: "Guided Troubleshooters",
+    icon: <PieChart className="w-4 h-4" />,
+    keywords: ["disk full", "low space", "reclaim space", "large files"],
+  },
 ];
 
 const ALL_ACTIONS: PaletteItem[] = [
@@ -348,6 +396,15 @@ const ALL_ACTIONS: PaletteItem[] = [
     icon: <FileDown className="w-4 h-4" />,
     keywords: ["report", "export", "html", "summary", "diagnostics", "save report"],
   },
+  {
+    id: "action-generate-report-redacted",
+    type: "action",
+    label: "Export PII-Redacted System Report",
+    description: "Export HTML diagnostic report with Hostname, User paths & IPs masked",
+    section: "Quick Actions",
+    icon: <ShieldCheck className="w-4 h-4" />,
+    keywords: ["privacy", "redact", "pii", "anonymous", "report", "export"],
+  },
 ];
 
 const ALL_PALETTE_ITEMS: PaletteItem[] = [...ALL_ACTIONS, ...ALL_PAGES];
@@ -378,7 +435,7 @@ function fuzzyMatch(query: string, target: string): { match: boolean; score: num
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
-  onNavigate: (page: string) => void;
+  onNavigate: (page: string, intent?: NavigationIntentInput) => void;
   activePage: string;
 }
 
@@ -388,10 +445,17 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [runningAction, setRunningAction] = useState<string | null>(null);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
+  useDialogFocusTrap(dialogRef, open, {
+    onClose,
+    initialFocusRef: inputRef,
+  });
+
   const { toggleTheme } = useTheme();
+  const { isAdmin, promptAdmin } = useAdmin();
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
@@ -445,14 +509,13 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
     setSelectedIndex(0);
   }, [query, filterType]);
 
-  // Focus input on open
+  // Reset palette state on open (initial focus is handled by useDialogFocusTrap)
   useEffect(() => {
     if (open) {
       setQuery("");
       setFilterType("all");
       setSelectedIndex(0);
       setRunningAction(null);
-      setTimeout(() => inputRef.current?.focus(), 50);
     }
   }, [open]);
 
@@ -467,8 +530,20 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
   // Execute selected item
   const handleExecute = useCallback(async (item: PaletteItem) => {
     if (item.type === "page") {
-      onNavigate(item.id);
+      const dest = item.targetPage ?? item.id;
+      if (item.intent) {
+        onNavigate(dest, item.intent);
+      } else {
+        onNavigate(dest);
+      }
       onClose();
+      return;
+    }
+
+    // Gate privileged actions behind admin check before execution
+    if ((item.id === "action-flush-dns" || item.id === "action-restore-point") && !isAdmin) {
+      onClose();
+      promptAdmin();
       return;
     }
 
@@ -484,24 +559,33 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
         showToastRef.current("DNS resolver cache flushed successfully", "success");
       } else if (item.id === "action-clean-temp") {
         const ch = new Channel<CliOutput>();
-        await api.maintenance.runCliTool("clean_temp", ch);
+        await api.maintenance.runCliTool("clear_temp", ch);
         showToastRef.current("Windows temp files cleanup initiated", "success");
       } else if (item.id === "action-restore-point") {
         await api.system.createRestorePoint();
         showToastRef.current("System restore point created successfully", "success");
-      } else if (item.id === "action-generate-report") {
-        const html = await api.system.generateSystemReport();
+      } else if (item.id === "action-generate-report" || item.id === "action-generate-report-redacted") {
+        const rawHtml = await api.system.generateSystemReport();
+        const isRedacted = item.id === "action-generate-report-redacted";
+        const html = isRedacted ? redactHtmlReportPii(rawHtml) : rawHtml;
         const blob = new Blob([html], { type: "text/html" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
         const dateStr = new Date().toISOString().slice(0, 10);
-        a.download = `System-Report-${dateStr}.html`;
+        a.download = isRedacted
+          ? `System-Report-Redacted-${dateStr}.html`
+          : `System-Report-${dateStr}.html`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        showToastRef.current("Diagnostic report generated and downloaded", "success");
+        showToastRef.current(
+          isRedacted
+            ? "PII-redacted diagnostic report generated and downloaded"
+            : "Diagnostic report generated and downloaded",
+          "success"
+        );
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -510,7 +594,7 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
       setRunningAction(null);
       onClose();
     }
-  }, [onNavigate, onClose, toggleTheme]);
+  }, [onNavigate, onClose, toggleTheme, isAdmin, promptAdmin]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     switch (e.key) {
@@ -529,8 +613,10 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
         }
         break;
       case "Tab":
-        e.preventDefault();
-        setFilterType(prev => (prev === "all" ? "pages" : prev === "pages" ? "actions" : "all"));
+        if (e.ctrlKey) {
+          e.preventDefault();
+          setFilterType(prev => (prev === "all" ? "pages" : prev === "pages" ? "actions" : "all"));
+        }
         break;
       case "Escape":
         e.preventDefault();
@@ -560,6 +646,7 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
 
       {/* Palette Container */}
       <div
+        ref={dialogRef}
         className="fixed inset-0 z-[1000] flex items-start justify-center pt-[12vh] pointer-events-none"
         role="dialog"
         aria-modal="true"
@@ -577,6 +664,11 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
             <input
               ref={inputRef}
               type="text"
+              role="combobox"
+              aria-expanded={true}
+              aria-autocomplete="list"
+              aria-controls="command-palette-listbox"
+              aria-activedescendant={filtered[selectedIndex] ? `palette-opt-${filtered[selectedIndex].id}` : undefined}
               value={query}
               onChange={e => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -588,7 +680,7 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
             />
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="text-[10px] text-text-tertiary bg-surface px-1.5 py-0.5 rounded border border-border font-mono">
-                Tab: {filterType}
+                Ctrl+Tab: {filterType}
               </span>
               <kbd className="text-[10px] text-text-tertiary bg-surface px-1.5 py-0.5 rounded border border-border font-mono">
                 ESC
@@ -597,10 +689,12 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
           </div>
 
           {/* Type Filter Tabs */}
-          <div className="flex items-center gap-1 px-4 py-2 border-b border-border/60 bg-surface/30">
+          <div className="flex items-center gap-1 px-4 py-2 border-b border-border/60 bg-surface/30" role="group" aria-label="Filter results">
             {(["all", "pages", "actions"] as const).map(tab => (
               <button
                 key={tab}
+                type="button"
+                aria-pressed={filterType === tab}
                 onClick={() => setFilterType(tab)}
                 className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all duration-150 ${
                   filterType === tab
@@ -614,7 +708,7 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
           </div>
 
           {/* Results List */}
-          <div ref={listRef} className="max-h-[380px] overflow-y-auto py-2 divide-y divide-border/20" role="listbox">
+          <div id="command-palette-listbox" ref={listRef} className="max-h-[380px] overflow-y-auto py-2 divide-y divide-border/20" role="listbox">
             {filtered.length === 0 ? (
               <div className="flex flex-col items-center py-10 text-text-tertiary">
                 <Search className="w-8 h-8 mb-2 opacity-30" />
@@ -638,6 +732,8 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
                     return (
                       <button
                         key={item.id}
+                        id={`palette-opt-${item.id}`}
+                        type="button"
                         data-palette-item
                         role="option"
                         aria-selected={isSelected}
@@ -657,7 +753,7 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
                               {item.label}
                             </span>
                             {item.type === "action" && (
-                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-accent/15 text-accent font-semibold uppercase tracking-wider">
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-accent/15 text-accent font-semibold uppercase tracking-wider">
                                 Action
                               </span>
                             )}
@@ -700,7 +796,7 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
                 select / run
               </span>
               <span className="flex items-center gap-1">
-                <kbd className="bg-surface px-1 py-0.5 rounded border border-border font-mono">tab</kbd>
+                <kbd className="bg-surface px-1 py-0.5 rounded border border-border font-mono">ctrl+tab</kbd>
                 filter
               </span>
             </div>

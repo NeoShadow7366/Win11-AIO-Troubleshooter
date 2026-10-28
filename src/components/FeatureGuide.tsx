@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import {
   X,
+  ArrowRight,
   LayoutDashboard,
   Cpu,
   Settings,
@@ -51,23 +54,20 @@ const FEATURES: FeatureDef[] = [
     label: "Dashboard",
     category: "Monitoring",
     icon: <LayoutDashboard className="w-5 h-5" />,
-    summary: "Real-time system health with GPU, sparklines, memory composition, and health score.",
+    summary: "Real-time system health, symptom-based guided workflows, sparklines, and health score.",
     description:
-      "The Dashboard provides a comprehensive at-a-glance view of your system's health. It displays live CPU, memory, GPU, and disk usage with sparkline trend graphs. Features include a GPU gauge with temperature and utilization, CPU clock speed display, disk I/O sparklines for read/write throughput, a memory composition bar (used, cached, paged pool, available), and extended 120-point history. Click any sparkline to expand it into a full modal view. A health score (0–100) aggregates key metrics with per-category breakdowns. Also shows per-disk storage cards, IP addresses, and hardware specs.",
+      "The Dashboard provides an at-a-glance command center for your system's health. Start with the Symptom Troubleshooter ('What issue are you solving?') to launch step-by-step workflows for Slow/Hot PC, BSOD/Crash, Internet/Wi-Fi, or Disk Almost Full. Monitor live CPU, memory, GPU, and disk I/O with expandable 120-point sparklines, memory composition breakdown, 0–100 health score, clickable per-drive storage cards, and global PII-redacted HTML report export in the top header.",
     howToUse: [
       "Open the app — the Dashboard is the default landing page.",
-      "CPU, Memory, GPU, and Disk sparklines update automatically every few seconds.",
-      "Click any sparkline graph to expand it into a larger, detailed modal view.",
-      "The GPU gauge shows real-time utilization and temperature (NVIDIA GPUs).",
-      "CPU clock speed is displayed alongside usage percentage.",
-      "The memory composition bar shows the breakdown of used, cached, paged pool, and available memory.",
-      "The health score at the top shows an overall 0–100 rating with category-level detail.",
-      "Each disk drive appears as a separate card showing name, type, filesystem, and usage.",
-      "Click the copy icon next to any IP address to copy it to your clipboard.",
+      "Pick a symptom card under 'What issue are you solving?' to follow a guided multi-step diagnostic workflow.",
+      "CPU, Memory, GPU, and Disk sparklines update automatically — click any sparkline to expand it.",
+      "Click any Disk drive card to jump straight to Storage & Disks pre-selected to that volume.",
+      "Use the Export Report button in the top header (with optional PII Redaction for IP, hostname, and username) to save a diagnostic snapshot.",
+      "Press Ctrl+K anywhere to search tools, jump to hub tabs, or run quick actions.",
     ],
     tips: [
-      "Extended history keeps 120 data points — scroll the sparkline to see past trends.",
-      "High CPU or memory usage doesn't always indicate a problem — check the Process Manager for details.",
+      "Extended history keeps 120 data points — hover or expand any sparkline to inspect trends.",
+      "Enable 'Redact PII' in the Export menu before sharing diagnostic reports on public forums.",
       "GPU monitoring requires an NVIDIA GPU with nvidia-smi installed.",
     ],
   },
@@ -395,20 +395,19 @@ const FEATURES: FeatureDef[] = [
     label: "BSOD Analyzer",
     category: "Analysis",
     icon: <Skull className="w-5 h-5" />,
-    summary: "Analyze crash dumps and BSOD history with web search for solutions.",
+    summary: "Analyze crash dumps, automated root-cause hypotheses, and BSOD history with driver deep-links.",
     description:
-      "The BSOD Analyzer scans your system for minidump crash files and BSOD history records from the Windows Event Log. Selecting a dump file provides a structured analysis showing the bug check code, faulting module, crash-time process, and parameters. BSOD history entries are clickable with full error info and a 'Search Web for Fix' button.",
+      "Part of the Stability & Crash Center hub alongside Crash Investigation, Crash Timeline, and Reliability History. BSOD Analyzer scans C:\\Windows\\Minidump and Windows Event Logs to decode bug check codes, faulting kernel modules, crash-time processes, and parameters — with one-click deep-links ('Inspect in Drivers →' and 'Inspect Process →') to pivot directly to the suspect driver or process.",
     howToUse: [
-      "The page automatically scans for minidump files in C:\\Windows\\Minidump.",
-      "Click any dump file in the left panel to analyze it.",
-      "The analysis panel shows the bug check code, faulting module, and parameters.",
-      "Click 'Search Web' to find solutions for the specific bug check code.",
-      "Click 'Open File' to open the dump in a debugger, or 'Open Folder' to browse to it.",
-      "Click any BSOD history entry to open its detail panel with full error information.",
+      "Open Stability & Crash Center from the sidebar — automated Crash Investigation hypotheses appear on the hero tab, with BSOD & Dumps on its dedicated pivot.",
+      "Click any minidump file in the left panel to decode its bug check code, faulting module, and parameters.",
+      "Click 'Inspect in Drivers →' next to a faulting module (.sys) to jump directly to Driver Manager filtered to that driver.",
+      "Click 'Search Web' to look up fixes for the specific bug check code and module.",
+      "Click 'Open File' or 'Open Folder' to inspect the raw .dmp file in Explorer or WinDbg.",
     ],
     tips: [
-      "This feature requires admin privileges — without admin, you'll see a prompt to relaunch.",
-      "Running SFC and DISM from Quick Tools can help resolve system file corruption that causes BSODs.",
+      "Reading minidump files requires administrator privileges — click Relaunch as Admin if prompted.",
+      "Switch to the Crash Timeline pivot in the same hub to see driver changes and system errors within ±5 minutes of the crash.",
     ],
   },
   {
@@ -482,20 +481,19 @@ const FEATURES: FeatureDef[] = [
     label: "Quick Tools",
     category: "Tools",
     icon: <Wrench className="w-5 h-5" />,
-    summary: "One-click system repair and maintenance commands organized by category.",
+    summary: "Streaming CLI repairs with exact command previews, abort control, Quick Tune-Up, and Deep OS Repair.",
     description:
-      "Quick Tools provides a curated collection of Windows troubleshooting and maintenance commands. Tools are organized into categories: System Repair (DISM, SFC, Check Disk), Network (DNS flush, IP reset, Winsock), Performance (temp cleanup, disk cleanup, Empty Recycle Bin, defrag), Security (Defender scan, GP Update), and Diagnostics (systeminfo, DxDiag, battery report). PC Health Check runs a full automated repair sequence.",
+      "Quick Tools provides 25 curated Windows repair, network, storage, security, and diagnostic commands inside the Repair & OS Tools hub. Every card displays the exact underlying CLI command (such as sfc /scannow or netsh winsock reset) and estimated duration before execution. Destructive or network-dropping resets require confirmation, and long-running commands can be aborted at any time via the Stop button in the live terminal. Automated routines are split into Quick Tune-Up (~60s) and Deep OS Repair (25–45m).",
     howToUse: [
-      "Browse tools by clicking category tabs at the top, or view all tools at once.",
-      "Select a tool card to see its description and the Run button.",
-      "Click 'Run' to execute the tool — output streams in real-time to the terminal.",
-      "Use the Copy button to copy terminal output to your clipboard.",
-      "Select 'PC Health' to run a full automated check (creates restore point, runs DISM, SFC, etc.).",
-      "Most tools require admin privileges — you'll be prompted to relaunch if needed.",
+      "Browse tools by category (Repair, Network, Performance, Security, Diagnostics) and inspect each card's exact command and duration badge.",
+      "Click 'Run' to stream live stdout/stderr output in the bottom terminal panel.",
+      "Click 'Stop' in the terminal header at any time to terminate a long-running DISM, SFC, or scan process.",
+      "Use 'Quick Tune-Up (~60s)' for fast everyday maintenance (Temp cleanup, Flush DNS, Defender Quick Scan).",
+      "Use 'Deep OS Repair (25–45m)' to create a Restore Point and run DISM RestoreHealth + SFC.",
     ],
     tips: [
-      "Run SFC Scan after DISM Repair for best results — DISM fixes the source files SFC uses.",
-      "Always restart your computer after running Reset Winsock or Reset IP.",
+      "Run SFC Scan after DISM Repair for best results — DISM repairs the component store that SFC verifies.",
+      "Always restart your computer after running Reset Winsock or Reset TCP/IP.",
     ],
   },
   {
@@ -675,12 +673,11 @@ const FEATURES: FeatureDef[] = [
     description:
       "The Hosts File Editor provides a user-friendly interface for managing the Windows hosts file (C:\\Windows\\System32\\drivers\\etc\\hosts). View all current entries in a structured table with IP address, hostname, and comment columns. Add new DNS override entries, remove existing ones, or toggle entries on and off by commenting/uncommenting them. Includes syntax validation to prevent malformed entries and a raw editor view for direct text editing.",
     howToUse: [
-      "Navigate to Hosts File Editor from the sidebar — existing entries load automatically.",
-      "Each row shows the IP address, hostname, and any inline comment.",
-      "Click 'Add Entry' to add a new hosts mapping with IP and hostname fields.",
-      "Toggle the switch on any entry to comment/uncomment it (disable/enable the mapping).",
-      "Click the trash icon to remove an entry — a confirmation appears first.",
-      "Use the raw editor tab to view and edit the hosts file as plain text.",
+      "Open Network & Hosts from the sidebar and select the Hosts File pivot.",
+      "Each row shows the active toggle, IP address, hostname, and inline comment.",
+      "Add a new mapping with IP and hostname, or import curated blocklists (StevenBlack, OISD) with a virtualized preview.",
+      "Toggle the switch on any entry to comment/uncomment it without deleting it.",
+      "Use 'Discard' to revert unsaved edits, or 'Restore Default' to reset to clean Windows localhost loopback entries.",
       "Click 'Save' to write changes to disk (requires admin privileges).",
     ],
     tips: [
@@ -718,23 +715,20 @@ const FEATURES: FeatureDef[] = [
     label: "Registry Browser",
     category: "Tools",
     icon: <BookKey className="w-5 h-5" />,
-    summary: "Browse and search the Windows registry with hive navigation and real-time search.",
+    summary: "Read-only-by-default registry explorer with reversible tweaks, local backups, and .reg export.",
     description:
-      "The Registry Browser provides a safe, read-friendly interface for navigating the Windows Registry. Browse through the major registry hives (HKLM, HKCU, HKCR, HKU, HKCC) using a collapsible tree view. Select any key to display its values with name, type, and data columns. Use the real-time search to locate specific keys or values across the registry. Supports all standard value types including REG_SZ, REG_DWORD, REG_BINARY, REG_MULTI_SZ, and REG_EXPAND_SZ.",
+      "The Registry Browser provides a safe, read-only-by-default interface for navigating HKCU and HKLM inside the Registry & Environment hub. Opt into Edit Mode to modify values or apply curated Common Tweaks — every applied tweak can be reverted to its Windows default in one click, and every value edit, deletion, or tweak automatically records a prior-value snapshot in the Backups drawer with 1-click Restore and Regedit5 .reg file export.",
     howToUse: [
-      "Navigate to Registry Browser from the sidebar — the hive tree loads on the left.",
-      "Click any hive (HKLM, HKCU, etc.) to expand its subkeys.",
-      "Click through the tree to drill down into deeper key paths.",
-      "Select a key to see its values displayed in the right panel with name, type, and data.",
-      "Use the search bar to find keys or values by name — results appear in real-time.",
-      "The breadcrumb path at the top shows your current registry location.",
-      "Click the copy icon to copy a key path or value data to your clipboard.",
+      "Open Registry & Environment from the sidebar — HKCU and HKLM load in read-only mode.",
+      "Expand keys in the left tree or use the search bar to locate keys and values.",
+      "Click 'Enable Edit Mode' when you intentionally want to modify values or apply Common Tweaks.",
+      "In Common Tweaks, click 'Apply' to enable a preset or 'Revert' on any applied tweak to restore the Windows default.",
+      "Open 'Backups' in the toolbar to restore any prior value in one click or export a standard .reg backup file.",
     ],
     tips: [
-      "The Registry Browser is read-only by default for safety — it won't accidentally modify values.",
-      "HKLM\\SOFTWARE and HKCU\\SOFTWARE contain most application settings.",
-      "Registry search can be slow on large hives — narrow your search by selecting a subkey first.",
-      "Some registry keys require admin privileges to read (e.g., SAM, SECURITY hives).",
+      "The Registry Browser always starts in read-only mode so browsing can never accidentally mutate a key.",
+      "Both local snapshots (in the Backups drawer) and full key exports (%APPDATA%) are saved automatically before every write.",
+      "HKLM modifications require administrator privileges.",
     ],
   },
   {
@@ -742,22 +736,20 @@ const FEATURES: FeatureDef[] = [
     label: "OS Tools",
     category: "Tools",
     icon: <MonitorCheck className="w-5 h-5" />,
-    summary: "System maintenance utilities including SFC, DISM, disk cleanup, and OS-level commands.",
+    summary: "Searchable catalog and launcher for built-in Windows 11 diagnostic and management consoles.",
     description:
-      "OS Tools provides a curated set of operating system maintenance and repair utilities. Run System File Checker (SFC), Deployment Image Servicing (DISM), disk cleanup, Windows component cleanup, and other OS-level maintenance commands through a streamlined interface. Each tool includes a description of what it does, expected run time, and whether admin privileges are required. Command output streams in real-time to a built-in terminal view.",
+      "OS Tools provides a searchable, categorized directory of Windows 11's native administrative and diagnostic consoles (such as Computer Management, Resource Monitor, Performance Monitor, Local Group Policy, Disk Management, and System Configuration). Filter by category or search by name, inspect the command and admin requirements for each console, and launch any utility directly in its native Windows window.",
     howToUse: [
-      "Navigate to OS Tools from the sidebar to view available maintenance utilities.",
-      "Each tool card shows a description, estimated duration, and admin requirement badge.",
-      "Click 'Run' on any tool to execute it — output streams in real-time below.",
-      "Use 'Run All' to execute a full maintenance sequence in recommended order.",
-      "The terminal output can be copied to clipboard for sharing or record-keeping.",
-      "Progress indicators show estimated completion for longer-running tools.",
+      "Navigate to OS Tools from the sidebar to browse the catalog of built-in Windows consoles.",
+      "Filter by category (System Info, Repair, Network, Security, Events, Administration) or search by keyword.",
+      "Click any tool card to expand its full description and exact executable/MSC command.",
+      "Click 'Launch' on a card to open the native Windows utility in its own window.",
+      "Tools marked with an Admin badge automatically prompt for Windows UAC elevation if needed.",
     ],
     tips: [
-      "Run DISM before SFC for best results — DISM repairs the component store that SFC relies on.",
-      "Most OS maintenance tools require administrator privileges to run.",
-      "Disk cleanup with Windows Update cleanup can free significant space but takes longer.",
-      "Don't interrupt SFC or DISM mid-run — it can leave the system in an inconsistent state.",
+      "For in-app streaming CLI repair commands (SFC, DISM, Flush DNS, CHKDSK), use Quick Tools instead.",
+      "Resource Monitor (resmon) and Performance Monitor (perfmon) complement the live charts in Performance Monitor.",
+      "Click the expand arrow on any card to verify the underlying .msc or .exe command before launching.",
     ],
   },
   {
@@ -790,11 +782,17 @@ const CATEGORIES = ["All", "Monitoring", "Analysis", "Tools"];
 interface FeatureGuideProps {
   open: boolean;
   onClose: () => void;
+  onOpenFeature?: (featureId: string) => void;
 }
 
-export default function FeatureGuide({ open, onClose }: FeatureGuideProps) {
+export default function FeatureGuide({ open, onClose, onOpenFeature }: FeatureGuideProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState("All");
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const { navigateWithIntent } = useNavigationIntent();
+
+  useDialogFocusTrap(dialogRef, open, { onClose });
 
   if (!open) return null;
 
@@ -813,13 +811,21 @@ export default function FeatureGuide({ open, onClose }: FeatureGuideProps) {
       />
 
       {/* Panel */}
-      <div className="fixed top-0 right-0 z-50 h-full w-[66vw] max-w-[1200px]
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="fixed top-0 right-0 z-50 h-full w-[66vw] max-w-[1200px]
                       glass-panel-strong border-l border-border
-                      flex flex-col animate-slide-in shadow-2xl">
+                      flex flex-col animate-slide-in shadow-2xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-5 h-12 border-b border-border shrink-0">
-          <h2 className="text-[14px] font-semibold text-text-primary">Feature Guide</h2>
+          <h2 id={titleId} className="text-[14px] font-semibold text-text-primary">Feature Guide</h2>
           <button
+            type="button"
+            aria-label="Close feature guide"
             onClick={onClose}
             className="flex items-center justify-center w-7 h-7 rounded-md
                        text-text-tertiary hover:text-text-primary hover:bg-surface-hover
@@ -886,16 +892,34 @@ export default function FeatureGuide({ open, onClose }: FeatureGuideProps) {
           {selected && (
             <div className="flex-1 overflow-y-auto p-5 animate-fade-in">
               {/* Title */}
-              <div className="flex items-center gap-3 mb-4">
-                <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-accent/15 text-accent">
-                  {selected.icon}
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-accent/15 text-accent">
+                    {selected.icon}
+                  </div>
+                  <div>
+                    <h3 className="text-[15px] font-semibold text-text-primary">{selected.label}</h3>
+                    <span className="text-[11px] text-accent/60 font-medium uppercase tracking-wider">
+                      {selected.category}
+                    </span>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-[15px] font-semibold text-text-primary">{selected.label}</h3>
-                  <span className="text-[11px] text-accent/60 font-medium uppercase tracking-wider">
-                    {selected.category}
-                  </span>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenFeature) {
+                      onOpenFeature(selected.id);
+                    } else {
+                      navigateWithIntent(selected.id);
+                      onClose();
+                    }
+                  }}
+                  className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
+                             bg-accent/15 text-accent border border-accent/25 hover:bg-accent/25 transition-all shrink-0"
+                >
+                  <span>Open Tool</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
               </div>
 
               {/* Description */}

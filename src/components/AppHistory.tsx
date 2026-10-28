@@ -24,6 +24,16 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
+function formatCpuTime(secs: number): string {
+  if (secs < 60) return `${secs.toFixed(1)}s`;
+  const totalMins = Math.floor(secs / 60);
+  const remSecs = Math.round(secs % 60);
+  if (totalMins < 60) return `${totalMins}m ${remSecs}s`;
+  const hours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  return `${hours}h ${mins}m`;
+}
+
 type SortKey = "name" | "cpu_time_secs" | "memory_current_mb" | "memory_peak_mb" | "disk_read_bytes" | "disk_write_bytes" | "instance_count";
 type SortDir = "asc" | "desc";
 
@@ -31,6 +41,8 @@ type SortDir = "asc" | "desc";
 export default function AppHistory() {
   const [data, setData] = useState<AppHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("cpu_time_secs");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
@@ -44,14 +56,17 @@ export default function AppHistory() {
   const isVisible = usePageVisible("apphistory");
 
   const fetchData = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) setLoading(true);
+    setRefreshing(true);
     try {
       const result = await api.diagnostics.getAppHistory();
       setData(result);
+      hasLoadedRef.current = true;
     } catch {
       showToastRef.current("Failed to load app history", "error");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -102,7 +117,7 @@ export default function AppHistory() {
   const columns: { key: SortKey; label: string; width: string; align?: string }[] = [
     { key: "name", label: "Application", width: "flex-1 min-w-[180px]" },
     { key: "instance_count", label: "Instances", width: "w-[80px]", align: "text-right" },
-    { key: "cpu_time_secs", label: "CPU %", width: "w-[80px]", align: "text-right" },
+    { key: "cpu_time_secs", label: "CPU Time", width: "w-[90px]", align: "text-right" },
     { key: "memory_current_mb", label: "Memory", width: "w-[90px]", align: "text-right" },
     { key: "memory_peak_mb", label: "Peak Mem", width: "w-[90px]", align: "text-right" },
     { key: "disk_read_bytes", label: "Disk Read", width: "w-[90px]", align: "text-right" },
@@ -115,13 +130,13 @@ export default function AppHistory() {
       <div className="grid grid-cols-5 gap-3">
         {[
           { icon: <Hash className="w-4 h-4" />, label: "Apps", value: totalApps.toString(), color: "text-accent", tooltip: "Total number of unique applications currently tracked" },
-          { icon: <Cpu className="w-4 h-4" />, label: "Total CPU", value: `${totalCpu.toFixed(1)}%`, color: "text-[#38bdf8]", tooltip: "Cumulative CPU time consumed by all tracked applications" },
+          { icon: <Cpu className="w-4 h-4" />, label: "Total CPU Time", value: formatCpuTime(totalCpu), color: "text-info", tooltip: "Cumulative CPU time consumed by all tracked applications" },
           { icon: <MemoryStick className="w-4 h-4" />, label: "Total Memory", value: `${totalMem.toFixed(0)} MB`, color: "text-[#a78bfa]", tooltip: "Total RAM currently used by all tracked applications" },
           { icon: <HardDrive className="w-4 h-4" />, label: "Disk Read", value: formatBytes(totalDiskR), color: "text-success", tooltip: "Total bytes read from disk by all tracked applications" },
           { icon: <TrendingUp className="w-4 h-4" />, label: "Disk Write", value: formatBytes(totalDiskW), color: "text-warning", tooltip: "Total bytes written to disk by all tracked applications" },
         ].map((stat) => (
           <div key={stat.label} className="glass-panel px-4 py-3 flex items-center gap-3 hover:bg-surface-hover transition-colors duration-150 cursor-default" title={stat.tooltip}>
-            <div className={`${stat.color}/50`}>{stat.icon}</div>
+            <div className={`${stat.color} opacity-65`}>{stat.icon}</div>
             <div>
               <div className={`text-[15px] font-bold tabular-nums ${stat.color}`}>{stat.value}</div>
               <div className="text-[10px] text-text-tertiary uppercase tracking-wider">{stat.label}</div>
@@ -158,13 +173,13 @@ export default function AppHistory() {
 
         <button
           onClick={fetchData}
-          disabled={loading}
+          disabled={refreshing}
           className="flex items-center justify-center w-9 h-9 rounded-lg
                      bg-surface border border-border text-text-secondary
                      hover:bg-surface-hover hover:text-text-primary transition-all duration-200"
           title="Refresh"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+          <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
         </button>
       </div>
 
@@ -222,9 +237,9 @@ export default function AppHistory() {
                       </span>
                     ) : col.key === "cpu_time_secs" ? (
                       <span className={`font-mono text-[12px] tabular-nums ${
-                        entry.cpu_time_secs > 50 ? "text-danger" : entry.cpu_time_secs > 10 ? "text-warning" : "text-text-secondary"
+                        entry.cpu_time_secs > 300 ? "text-danger" : entry.cpu_time_secs > 60 ? "text-warning" : "text-text-secondary"
                       }`}>
-                        {entry.cpu_time_secs.toFixed(1)}
+                        {formatCpuTime(entry.cpu_time_secs)}
                       </span>
                     ) : col.key === "memory_current_mb" ? (
                       <span className="font-mono text-[12px] tabular-nums text-text-secondary">

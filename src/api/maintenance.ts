@@ -96,6 +96,9 @@ export const maintenanceApi = {
   runCliTool: (toolId: string, onOutput: Channel<CliOutput>, opts?: RequestOptions) =>
     invokeTyped<void>("run_cli_tool", { toolId, onOutput }, opts),
 
+  cancelCliTool: (opts?: RequestOptions) =>
+    invokeTyped<string>("cancel_cli_tool", undefined, opts),
+
   // Smart Alerts
   getDefaultAlertRules: (opts?: RequestOptions) =>
     invokeTyped<AlertRule[]>("get_default_alert_rules", undefined, opts),

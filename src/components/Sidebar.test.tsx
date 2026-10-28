@@ -12,7 +12,7 @@ vi.mock("./FeatureGuide", () => ({
 }));
 
 vi.mock("@tauri-apps/api/app", () => ({
-  getVersion: vi.fn().mockResolvedValue("2.3.0"),
+  getVersion: vi.fn().mockResolvedValue("2.4.0"),
 }));
 
 describe("Sidebar component", () => {
@@ -23,52 +23,50 @@ describe("Sidebar component", () => {
     localStorage.clear();
   });
 
-  it("renders the sidebar and default pinned tools", async () => {
+  it("renders the consolidated 15-hub sidebar and default pinned tools", () => {
     render(<Sidebar activePage="dashboard" onNavigate={onNavigateMock} />);
 
     expect(screen.getByText("Navigation")).toBeInTheDocument();
     expect(screen.getByText("Pinned")).toBeInTheDocument();
-    // Default pinned items include Dashboard, Processes, Quick Tools, Event Viewer
     expect(screen.getAllByText("Dashboard").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText("Processes").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Processes & Apps").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Repair & OS Tools").length).toBeGreaterThanOrEqual(1);
   });
 
-  it("navigates when clicking a navigation entry", () => {
+  it("navigates when clicking a primary hub entry", () => {
     render(<Sidebar activePage="dashboard" onNavigate={onNavigateMock} />);
 
-    const processesBtn = screen.getAllByRole("button", { name: /processes/i })[0];
+    const processesBtn = screen.getAllByRole("button", { name: /^Processes & Apps$/i })[0];
     fireEvent.click(processesBtn);
 
     expect(onNavigateMock).toHaveBeenCalledWith("processes");
   });
 
-  it("filters navigation items when typing into the search filter", () => {
+  it("filters hubs by sub-tool keywords and deep-links directly to the matched sub-tool route", () => {
     render(<Sidebar activePage="dashboard" onNavigate={onNavigateMock} />);
 
     const searchInput = screen.getByPlaceholderText("Filter tools...");
     fireEvent.change(searchInput, { target: { value: "firewall" } });
 
-    // "Firewall Manager" should be visible
-    expect(screen.getByText("Firewall Manager")).toBeInTheDocument();
-    // Non-matching tools like "Power Plans" should not be visible
-    expect(screen.queryByText("Power Plans")).not.toBeInTheDocument();
+    expect(screen.getByText("Security & Firewall")).toBeInTheDocument();
+    expect(screen.getByText(/Firewall Rules/i)).toBeInTheDocument();
+    expect(screen.queryByText("Performance & Hardware")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(/Firewall Rules/i));
+    expect(onNavigateMock).toHaveBeenCalledWith("firewall");
   });
 
   it("collapses and expands sections when clicking section headers", () => {
     render(<Sidebar activePage="dashboard" onNavigate={onNavigateMock} />);
 
-    // Monitor section has "Driver Manager"
-    expect(screen.getByText("Driver Manager")).toBeInTheDocument();
+    expect(screen.getByText("Services & Drivers")).toBeInTheDocument();
 
-    const monitorHeader = screen.getByText(/Monitor/i);
-    fireEvent.click(monitorHeader);
+    const repairHeader = screen.getByRole("button", { name: /Repair & Configuration/i });
+    fireEvent.click(repairHeader);
 
-    // After collapsing the section, "Driver Manager" shouldn't be rendered in the section
-    // (Note: if Driver Manager is not pinned, it will be gone from view)
-    expect(screen.queryByText("Driver Manager")).not.toBeInTheDocument();
+    expect(screen.queryByText("Services & Drivers")).not.toBeInTheDocument();
 
-    // Click again to expand
-    fireEvent.click(monitorHeader);
-    expect(screen.getByText("Driver Manager")).toBeInTheDocument();
+    fireEvent.click(repairHeader);
+    expect(screen.getByText("Services & Drivers")).toBeInTheDocument();
   });
 });

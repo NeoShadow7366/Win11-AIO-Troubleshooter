@@ -80,4 +80,16 @@ describe("FirewallViewer component", () => {
       expect(api.maintenance.toggleFirewallRule).toHaveBeenCalledWith("{rule-1}", false);
     });
   });
+
+  it("does not select row when Enter/Space is pressed on inline action buttons", async () => {
+    render(<FirewallViewer />);
+
+    expect(await screen.findByText("Core Networking (DNS-Out)")).toBeInTheDocument();
+
+    const toggleBtn = screen.getByTitle("Disable rule");
+    const prevented = !fireEvent.keyDown(toggleBtn, { key: "Enter" });
+
+    expect(prevented).toBe(false);
+    expect(screen.queryByRole("button", { name: "Close rule details" })).not.toBeInTheDocument();
+  });
 });

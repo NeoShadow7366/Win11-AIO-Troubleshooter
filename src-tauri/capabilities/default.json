@@ -6,6 +6,7 @@
     "core:default",
     "core:window:default",
     "core:window:allow-close",
+    "core:window:allow-destroy",
     "core:window:allow-minimize",
     "core:window:allow-maximize",
     "core:window:allow-unmaximize",
@@ -14,6 +15,7 @@
     "core:window:allow-set-size",
     "core:window:allow-set-focus",
     "core:window:allow-is-maximized",
+    "core:webview:allow-set-webview-zoom",
     "shell:allow-open"
   ]
 }

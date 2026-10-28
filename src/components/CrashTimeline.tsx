@@ -152,10 +152,10 @@ function EventRow({ event }: { event: TimelineEvent }) {
 
       {/* Expanded detail panel */}
       {expanded && (
-        <div className="px-4 pb-4 space-y-3 border-t border-white/5">
+        <div className="px-4 pb-4 space-y-3 border-t border-border">
           <p className="text-xs text-text-secondary mt-3 leading-relaxed">{event.summary}</p>
           {event.details.length > 0 && (
-            <div className="rounded-lg bg-black/20 border border-white/5 divide-y divide-white/5 overflow-hidden">
+            <div className="rounded-lg bg-surface border border-border divide-y divide-border overflow-hidden">
               {event.details.map(([k, v]) => (
                 <div key={k} className="flex gap-3 px-3 py-2">
                   <span className="text-[10px] text-text-tertiary uppercase font-semibold w-24 shrink-0 pt-px">{k}</span>
@@ -272,13 +272,10 @@ export default function CrashTimeline() {
       {/* Header */}
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-lg font-bold text-text-primary flex items-center gap-2">
-            <Layers className="w-5 h-5 text-accent" />
-            Unified Crash Timeline
-          </h1>
-          <p className="text-xs text-text-tertiary mt-0.5">
+          <h2 className="sr-only">Unified Crash Timeline</h2>
+          <p className="text-xs text-text-secondary">
             Correlates BSOD dumps, unexpected shutdowns, app crashes, driver events, and system errors into one view.
-            <span className="text-accent/70 ml-1">Events within 5 min of a crash are highlighted.</span>
+            <span className="text-accent ml-1">Events within 5 min of a crash are highlighted.</span>
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -287,11 +284,11 @@ export default function CrashTimeline() {
             onChange={e => setDays(Number(e.target.value))}
             className="glass-input h-8 px-2 text-xs"
           >
-            <option value={7} className="bg-[#1a1a2e] text-gray-200">Last 7 days</option>
-            <option value={14} className="bg-[#1a1a2e] text-gray-200">Last 14 days</option>
-            <option value={30} className="bg-[#1a1a2e] text-gray-200">Last 30 days</option>
-            <option value={60} className="bg-[#1a1a2e] text-gray-200">Last 60 days</option>
-            <option value={90} className="bg-[#1a1a2e] text-gray-200">Last 90 days</option>
+            <option value={7}>Last 7 days</option>
+            <option value={14}>Last 14 days</option>
+            <option value={30}>Last 30 days</option>
+            <option value={60}>Last 60 days</option>
+            <option value={90}>Last 90 days</option>
           </select>
           <button
             onClick={load}
@@ -358,7 +355,7 @@ export default function CrashTimeline() {
             <Filter className="w-3 h-3" />
             Filter types
             {kindFilter.size < ALL_KINDS.length && (
-              <span className="w-4 h-4 rounded-full bg-accent text-white text-[8px] flex items-center justify-center font-bold">
+              <span className="w-4 h-4 rounded-full bg-accent text-on-accent text-[10px] flex items-center justify-center font-bold">
                 {ALL_KINDS.length - kindFilter.size}
               </span>
             )}

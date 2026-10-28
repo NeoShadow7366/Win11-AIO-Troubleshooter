@@ -12,6 +12,7 @@ vi.mock("../api", () => ({
       startService: vi.fn(),
       stopService: vi.fn(),
       restartService: vi.fn(),
+      setServiceStartType: vi.fn(),
       getFavorites: vi.fn(),
       addFavorite: vi.fn(),
       removeFavorite: vi.fn(),
@@ -61,6 +62,7 @@ describe("ServicesManager component", () => {
     vi.clearAllMocks();
     vi.mocked(api.services.getServices).mockResolvedValue(sampleServices);
     vi.mocked(api.services.getFavorites).mockResolvedValue([]);
+    vi.mocked(api.services.setServiceStartType).mockResolvedValue("Startup type updated");
   });
 
   it("renders services list and counts", async () => {
@@ -86,21 +88,29 @@ describe("ServicesManager component", () => {
     });
   });
 
-  it("opens service insight panel on row click", async () => {
-    vi.mocked(api.services.getServiceInsights).mockResolvedValueOnce({
-      description: "Enables the detection, download, and installation of updates for Windows.",
-      executable_path: "C:\\Windows\\system32\\svchost.exe -k netsvcs -p",
-      start_mode: "Automatic",
-      state: "Running",
-      process_id: 1234,
+  it("opens service insight panel on row click and allows changing startup type", async () => {
+    vi.mocked(api.services.getServiceInsights).mockResolvedValue({
+      description: "Enables print queue management.",
+      executable_path: "C:\\Windows\\System32\\spoolsv.exe",
+      start_mode: "Manual",
+      state: "Stopped",
+      process_id: 2468,
     });
 
     render(<ServicesManager />);
 
-    const row = await screen.findByText("Windows Update");
+    const row = await screen.findByText("Print Spooler");
     fireEvent.click(row);
 
-    expect(api.services.getServiceInsights).toHaveBeenCalledWith("wuauserv");
-    expect(await screen.findByText(/Enables the detection, download, and installation/i)).toBeInTheDocument();
+    expect(api.services.getServiceInsights).toHaveBeenCalledWith("Spooler");
+    expect(await screen.findByText(/Enables print queue management/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /View Process/i })).toBeInTheDocument();
+
+    const disabledBtn = screen.getByRole("button", { name: "Disabled" });
+    fireEvent.click(disabledBtn);
+
+    await waitFor(() => {
+      expect(api.services.setServiceStartType).toHaveBeenCalledWith("Spooler", "Disabled");
+    });
   });
 });

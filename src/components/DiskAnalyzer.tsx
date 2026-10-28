@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { api } from "../api";
 import { usePageVisible, useAdmin } from "./Layout";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import {
   Folder,
   File,
@@ -38,6 +39,7 @@ import type {
   StorageBreakdownCategory,
 } from "../types";
 import { useToast } from "./ToastProvider";
+import { useVirtualList } from "../hooks/useVirtualList";
 
 /* ─── Lazy-loaded new tabs ─── */
 const DiskPartitionsTab = lazy(() => import("./DiskPartitionsTab"));
@@ -89,14 +91,8 @@ function ShimmerRows({ rows = 8 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, i) => (
         <div
           key={i}
-          className="h-10 rounded-lg"
-          style={{
-            background:
-              "linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.06) 50%, rgba(255,255,255,0.03) 75%)",
-            backgroundSize: "200% 100%",
-            animation: `shimmer 1.5s ease-in-out infinite`,
-            animationDelay: `${i * 0.08}s`,
-          }}
+          className="h-10 rounded-lg shimmer"
+          style={{ animationDelay: `${i * 0.08}s` }}
         />
       ))}
     </div>
@@ -113,6 +109,10 @@ export default function DiskAnalyzer() {
   const [breadcrumbs, setBreadcrumbs] = useState<{ name: string; path: string }[]>([]);
   const [activeTab, setActiveTab] = useState<SubTab>("overview");
   const isVisible = usePageVisible("diskanalyzer");
+  const { intent } = useNavigationIntent();
+  const lastIntentNonceRef = useRef<number | null>(null);
+  const pendingDriveRef = useRef<string | null>(null);
+  const pendingTabRef = useRef<SubTab | null>(null);
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
@@ -150,11 +150,24 @@ export default function DiskAnalyzer() {
     setLoading(true);
     try {
       const stats = await api.system.getSystemStats();
-      setDisks(stats.disks || []);
-      if (stats.disks && stats.disks.length > 0) {
-        const firstDrive = stats.disks[0].mount_point;
-        setSelectedDrive(firstDrive);
-        loadOverview(firstDrive);
+      const loadedDisks = stats.disks || [];
+      setDisks(loadedDisks);
+      if (loadedDisks.length > 0) {
+        const preferredDrive =
+          pendingDriveRef.current && loadedDisks.some((d) => d.mount_point === pendingDriveRef.current)
+            ? pendingDriveRef.current
+            : loadedDisks[0].mount_point;
+        pendingDriveRef.current = null;
+        setSelectedDrive(preferredDrive);
+        loadOverview(preferredDrive);
+        if (pendingTabRef.current) {
+          const nextTab = pendingTabRef.current;
+          pendingTabRef.current = null;
+          setActiveTab(nextTab);
+          if (nextTab === "largest") loadLargestFiles(preferredDrive);
+          else if (nextTab === "filetypes") loadFileTypes(preferredDrive);
+          else if (nextTab === "health") loadDiskHealth(preferredDrive);
+        }
       }
     } catch (err) {
       showToastRef.current(`Failed to load disk info: ${err instanceof Error ? err.message : String(err)}`, "error");
@@ -163,8 +176,10 @@ export default function DiskAnalyzer() {
     }
   }, []);
 
+  const hasLoadedDisksRef = useRef(false);
   useEffect(() => {
-    if (!isVisible) return;
+    if (!isVisible || hasLoadedDisksRef.current) return;
+    hasLoadedDisksRef.current = true;
     fetchDisks();
   }, [isVisible, fetchDisks]);
 
@@ -259,6 +274,43 @@ export default function DiskAnalyzer() {
     loadOverview(drive);
     setActiveTab("overview");
   };
+
+  // Consume cross-page navigation intents (e.g. clicking a DiskCard on Dashboard or SymptomTroubleshooter)
+  useEffect(() => {
+    if (!intent || intent.nonce === lastIntentNonceRef.current) return;
+    if (intent.targetPage && intent.targetPage !== "diskanalyzer") return;
+    lastIntentNonceRef.current = intent.nonce;
+
+    const validTabs: SubTab[] = ["overview", "largest", "filetypes", "health", "partitions", "maintenance", "volumes"];
+    const nextTab = intent.tab && validTabs.includes(intent.tab as SubTab) ? (intent.tab as SubTab) : null;
+
+    if (disks.length === 0) {
+      if (intent.drive) pendingDriveRef.current = intent.drive;
+      if (nextTab) pendingTabRef.current = nextTab;
+      return;
+    }
+
+    const targetDrive =
+      intent.drive && disks.some((d) => d.mount_point === intent.drive)
+        ? intent.drive
+        : selectedDrive;
+
+    if (intent.drive && targetDrive !== selectedDrive) {
+      setSelectedDrive(targetDrive);
+      setLargestFiles([]);
+      setFileTypes([]);
+      setHealth(null);
+      setHealthError(null);
+      loadOverview(targetDrive);
+      const tabToShow = nextTab || "overview";
+      setActiveTab(tabToShow);
+      if (tabToShow === "largest") loadLargestFiles(targetDrive);
+      else if (tabToShow === "filetypes") loadFileTypes(targetDrive);
+      else if (tabToShow === "health") loadDiskHealth(targetDrive);
+    } else if (nextTab) {
+      handleTabChange(nextTab);
+    }
+  }, [intent, disks, selectedDrive]);
 
   // Sorted largest files
   const sortedLargestFiles = useMemo(() => {
@@ -467,6 +519,12 @@ function OverviewTab({
   navigateTo: (i: number) => void;
   drillDown: (e: DiskSpaceEntry) => void;
 }) {
+  const { containerRef, virtualItems, paddingTop, paddingBottom } = useVirtualList({
+    count: entries.length,
+    estimateSize: 41,
+    overscan: 10,
+  });
+
   return (
     <>
       {/* Breadcrumbs */}
@@ -545,11 +603,14 @@ function OverviewTab({
             Empty directory
           </div>
         ) : (
-          <div className="flex-1 overflow-y-auto">
-            {entries.map((entry, i) => {
+          <div ref={containerRef} className="flex-1 overflow-y-auto">
+            {paddingTop > 0 && <div style={{ height: paddingTop }} aria-hidden="true" />}
+            {virtualItems.map(({ index: i }) => {
+              const entry = entries[i];
               const pct = sizePercent(entry.size_bytes, totalBytes);
               return (
                 <button
+                  type="button"
                   key={entry.path}
                   onClick={() => entry.is_directory && drillDown(entry)}
                   className={`w-full grid grid-cols-[1fr_100px_80px] gap-2 px-4 py-2.5
@@ -587,6 +648,7 @@ function OverviewTab({
                 </button>
               );
             })}
+            {paddingBottom > 0 && <div style={{ height: paddingBottom }} aria-hidden="true" />}
           </div>
         )}
       </div>
@@ -610,6 +672,12 @@ function LargestFilesTab({
   onSortChange: (s: "size" | "modified") => void;
   onOpenFolder: (path: string) => void;
 }) {
+  const { containerRef, virtualItems, paddingTop, paddingBottom } = useVirtualList({
+    count: files.length,
+    estimateSize: 45,
+    overscan: 10,
+  });
+
   return (
     <div className="glass-panel flex flex-col flex-1 overflow-hidden animate-fade-in">
       {/* Header */}
@@ -649,44 +717,51 @@ function LargestFilesTab({
           No large files found
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto">
-          {files.map((file, i) => (
-            <div
-              key={file.path}
-              className="grid grid-cols-[40px_1fr_1.5fr_90px_120px_40px] gap-2 px-4 py-2
-                         text-[12px] border-b border-border hover:bg-surface-hover transition-colors"
-            >
-              <span className="text-text-tertiary tabular-nums text-[11px] flex items-center">
-                {i + 1}
-              </span>
-              <div className="flex items-center gap-2 min-w-0">
-                <File className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
-                <span className="truncate text-text-primary/85 font-medium" title={file.name}>
-                  {file.name}
+        <div ref={containerRef} className="flex-1 overflow-y-auto">
+          {paddingTop > 0 && <div style={{ height: paddingTop }} aria-hidden="true" />}
+          {virtualItems.map(({ index: i }) => {
+            const file = files[i];
+            return (
+              <div
+                key={file.path}
+                className="grid grid-cols-[40px_1fr_1.5fr_90px_120px_40px] gap-2 px-4 py-2
+                           text-[12px] border-b border-border hover:bg-surface-hover transition-colors"
+              >
+                <span className="text-text-tertiary tabular-nums text-[11px] flex items-center">
+                  {i + 1}
                 </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <File className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+                  <span className="truncate text-text-primary/85 font-medium" title={file.name}>
+                    {file.name}
+                  </span>
+                </div>
+                <span
+                  className="text-text-tertiary text-[11px] truncate flex items-center"
+                  title={file.path}
+                >
+                  {file.path}
+                </span>
+                <span className="text-text-secondary text-right font-mono text-[11px] flex items-center justify-end">
+                  {formatBytes(file.size_bytes)}
+                </span>
+                <span className="text-text-tertiary text-right text-[11px] flex items-center justify-end">
+                  {file.last_modified}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Open folder for ${file.name}`}
+                  onClick={() => onOpenFolder(file.path)}
+                  className="flex items-center justify-center w-7 h-7 rounded-md
+                             hover:bg-accent/10 text-text-tertiary hover:text-accent transition-all"
+                  title="Open folder"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                </button>
               </div>
-              <span
-                className="text-text-tertiary text-[11px] truncate flex items-center"
-                title={file.path}
-              >
-                {file.path}
-              </span>
-              <span className="text-text-secondary text-right font-mono text-[11px] flex items-center justify-end">
-                {formatBytes(file.size_bytes)}
-              </span>
-              <span className="text-text-tertiary text-right text-[11px] flex items-center justify-end">
-                {file.last_modified}
-              </span>
-              <button
-                onClick={() => onOpenFolder(file.path)}
-                className="flex items-center justify-center w-7 h-7 rounded-md
-                           hover:bg-accent/10 text-text-tertiary hover:text-accent transition-all"
-                title="Open folder"
-              >
-                <FolderOpen className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
+            );
+          })}
+          {paddingBottom > 0 && <div style={{ height: paddingBottom }} aria-hidden="true" />}
         </div>
       )}
     </div>
@@ -719,25 +794,43 @@ function FileTypesTab({
   const [fullDriveMode, setFullDriveMode] = useState(false);
   const [fullBreakdown, setFullBreakdown] = useState<StorageBreakdownCategory[]>([]);
   const [fullLoading, setFullLoading] = useState(false);
+  const prevDriveRef = useRef(selectedDrive);
   const { showToast } = useToast();
 
-  const loadFullBreakdown = async () => {
+  const loadFullBreakdown = useCallback(async (driveToScan: string) => {
     setFullLoading(true);
     try {
-      const data = await api.disks.getFullStorageBreakdown(selectedDrive);
+      const data = await api.disks.getFullStorageBreakdown(driveToScan);
       setFullBreakdown(data);
     } catch (err) {
       showToast(`Failed to scan full drive: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setFullLoading(false);
     }
+  }, [showToast]);
+
+  useEffect(() => {
+    if (prevDriveRef.current !== selectedDrive) {
+      prevDriveRef.current = selectedDrive;
+      setFullBreakdown([]);
+      if (fullDriveMode) {
+        loadFullBreakdown(selectedDrive);
+      }
+    }
+  }, [selectedDrive, fullDriveMode, loadFullBreakdown]);
+
+  const handleSelectUserFiles = () => {
+    if (fullDriveMode) {
+      setFullDriveMode(false);
+    }
   };
 
-  const handleToggle = () => {
-    const next = !fullDriveMode;
-    setFullDriveMode(next);
-    if (next && fullBreakdown.length === 0 && !fullLoading) {
-      loadFullBreakdown();
+  const handleSelectFullDrive = () => {
+    if (!fullDriveMode) {
+      setFullDriveMode(true);
+      if (fullBreakdown.length === 0 && !fullLoading) {
+        loadFullBreakdown(selectedDrive);
+      }
     }
   };
 
@@ -760,7 +853,9 @@ function FileTypesTab({
       {/* Mode toggle */}
       <div className="flex items-center gap-2">
         <button
-          onClick={handleToggle}
+          type="button"
+          aria-pressed={!fullDriveMode}
+          onClick={handleSelectUserFiles}
           className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-[11.5px] font-medium
                      transition-all duration-200
                      ${!fullDriveMode ? "bg-accent/10 text-accent" : "text-text-tertiary hover:text-text-secondary hover:bg-surface"}`}
@@ -769,7 +864,9 @@ function FileTypesTab({
           User Files
         </button>
         <button
-          onClick={handleToggle}
+          type="button"
+          aria-pressed={fullDriveMode}
+          onClick={handleSelectFullDrive}
           className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-[11.5px] font-medium
                      transition-all duration-200
                      ${fullDriveMode ? "bg-accent/10 text-accent" : "text-text-tertiary hover:text-text-secondary hover:bg-surface"}`}

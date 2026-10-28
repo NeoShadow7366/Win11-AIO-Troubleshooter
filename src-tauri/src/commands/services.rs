@@ -96,6 +96,16 @@ fn is_critical_service(name: &str) -> bool {
         .any(|&s| s.eq_ignore_ascii_case(name))
 }
 
+/// Escapes ASCII and Unicode smart single-quote characters recognized by Windows PowerShell 5.1.
+fn sanitize_ps_single_quoted(input: &str) -> String {
+    input
+        .replace('\'', "''")
+        .replace('\u{2018}', "''")
+        .replace('\u{2019}', "''")
+        .replace('\u{201A}', "''")
+        .replace('\u{201B}', "''")
+}
+
 /// Start a Windows service by name. Blocked for critical system services.
 #[tauri::command]
 pub async fn start_service(name: String) -> Result<String, String> {
@@ -108,7 +118,7 @@ pub async fn start_service(name: String) -> Result<String, String> {
 
     tokio::task::spawn_blocking(move || {
         // Sanitize name to prevent injection
-        let sanitized = name.replace('\'', "''");
+        let sanitized = sanitize_ps_single_quoted(&name);
         let script = format!("Start-Service -Name '{}'", sanitized);
         run_powershell(&script)?;
         Ok(format!("Service '{}' started successfully.", name))
@@ -128,7 +138,7 @@ pub async fn stop_service(name: String) -> Result<String, String> {
     }
 
     tokio::task::spawn_blocking(move || {
-        let sanitized = name.replace('\'', "''");
+        let sanitized = sanitize_ps_single_quoted(&name);
         let script = format!("Stop-Service -Name '{}' -Force", sanitized);
         run_powershell(&script)?;
         Ok(format!("Service '{}' stopped successfully.", name))
@@ -148,10 +158,48 @@ pub async fn restart_service(name: String) -> Result<String, String> {
     }
 
     tokio::task::spawn_blocking(move || {
-        let sanitized = name.replace('\'', "''");
+        let sanitized = sanitize_ps_single_quoted(&name);
         let script = format!("Restart-Service -Name '{}' -Force", sanitized);
         run_powershell(&script)?;
         Ok(format!("Service '{}' restarted successfully.", name))
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Change a Windows service's startup type (Automatic, Manual, Disabled). Blocked for critical services.
+#[tauri::command]
+pub async fn set_service_start_type(name: String, start_type: String) -> Result<String, String> {
+    if is_critical_service(&name) {
+        return Err(format!(
+            "Service '{}' is a critical system service and its startup type cannot be modified.",
+            name
+        ));
+    }
+
+    let normalized = match start_type.trim() {
+        "Automatic" => "Automatic",
+        "Manual" => "Manual",
+        "Disabled" => "Disabled",
+        other => {
+            return Err(format!(
+                "Invalid startup type '{}'. Allowed values: Automatic, Manual, Disabled.",
+                other
+            ));
+        }
+    };
+
+    tokio::task::spawn_blocking(move || {
+        let sanitized = sanitize_ps_single_quoted(&name);
+        let script = format!(
+            "Set-Service -Name '{}' -StartupType {}",
+            sanitized, normalized
+        );
+        run_powershell(&script)?;
+        Ok(format!(
+            "Service '{}' startup type set to {}.",
+            name, normalized
+        ))
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -161,9 +209,9 @@ pub async fn restart_service(name: String) -> Result<String, String> {
 #[tauri::command]
 pub async fn get_service_insights(service_id: String) -> Result<ServiceInsightResult, String> {
     tokio::task::spawn_blocking(move || {
-        let sanitized = service_id.replace('\'', "''");
+        let sanitized = sanitize_ps_single_quoted(&service_id).replace('\\', "\\\\");
         let script = format!(
-            r#"$svc = Get-WmiObject Win32_Service -Filter "Name='{}'"
+            r#"$svc = Get-WmiObject Win32_Service -Filter ('Name=''' + '{}' + '''')
 if ($svc) {{
     [PSCustomObject]@{{
         PathName = $svc.PathName
@@ -211,4 +259,29 @@ pub struct ServiceInsightResult {
     pub start_mode: Option<String>,
     pub state: Option<String>,
     pub process_id: Option<u32>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_ascii_and_unicode_single_quotes() {
+        let raw = "Svc'A\u{2018}B\u{2019}C\u{201A}D\u{201B}E";
+        assert_eq!(sanitize_ps_single_quoted(raw), "Svc''A''B''C''D''E");
+    }
+
+    #[tokio::test]
+    async fn blocks_critical_service_start_type_mutation() {
+        let err = set_service_start_type("RpcSs".to_string(), "Disabled".to_string()).await;
+        assert!(err.is_err());
+        assert!(err.unwrap_err().contains("critical system service"));
+    }
+
+    #[tokio::test]
+    async fn rejects_invalid_service_startup_type() {
+        let err = set_service_start_type("Spooler".to_string(), "Boot".to_string()).await;
+        assert!(err.is_err());
+        assert!(err.unwrap_err().contains("Allowed values"));
+    }
 }

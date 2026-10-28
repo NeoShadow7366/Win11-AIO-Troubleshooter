@@ -78,7 +78,7 @@ function PerformanceChart({
   // Responsive width
   useEffect(() => {
     const svg = svgRef.current;
-    if (!svg) return;
+    if (!svg || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const { width } = entry.contentRect;
@@ -198,12 +198,12 @@ function PerformanceChart({
             <g key={pct}>
               <line
                 x1={padLeft} y1={y} x2={padLeft + chartW} y2={y}
-                stroke="rgba(255,255,255,0.05)" strokeDasharray="4 4"
+                stroke="var(--color-track)" strokeDasharray="4 4"
               />
               <text
                 x={padLeft + chartW - 4} y={y - 4}
                 textAnchor="end"
-                fill="rgba(255,255,255,0.15)"
+                fill="var(--color-text-tertiary)"
                 fontSize="9"
                 fontFamily="monospace"
               >
@@ -241,7 +241,7 @@ function PerformanceChart({
             x={tl.x}
             y={padTop + chartH + 14}
             textAnchor={i === 0 ? "start" : i === timeLabels.length - 1 ? "end" : "middle"}
-            fill="rgba(255,255,255,0.2)"
+            fill="var(--color-text-tertiary)"
             fontSize="9"
             fontFamily="monospace"
           >
@@ -254,14 +254,14 @@ function PerformanceChart({
           <g>
             <line
               x1={hover.x} y1={padTop} x2={hover.x} y2={padTop + chartH}
-              stroke="rgba(255,255,255,0.15)" strokeWidth="1" strokeDasharray="3 3"
+              stroke="var(--color-border-hover)" strokeWidth="1" strokeDasharray="3 3"
             />
             <circle
               cx={hover.x}
               cy={points[hover.idx]?.y ?? 0}
               r="4"
               fill={color}
-              stroke="rgba(0,0,0,0.5)"
+              stroke="var(--color-bg-base)"
               strokeWidth="1.5"
               style={{ filter: `drop-shadow(0 0 4px ${color}80)` }}
             />
@@ -270,9 +270,9 @@ function PerformanceChart({
               x={Math.min(hover.x + 8, padLeft + chartW - 60)}
               y={Math.max(padTop, (points[hover.idx]?.y ?? 0) - 24)}
               width="58" height="20" rx="4"
-              fill="rgba(0,0,0,0.75)"
-              stroke="rgba(255,255,255,0.1)"
-              strokeWidth="0.5"
+              fill="var(--color-bg-base)"
+              stroke="var(--color-border-light)"
+              strokeWidth="0.75"
             />
             <text
               x={Math.min(hover.x + 12, padLeft + chartW - 56)}
@@ -566,7 +566,7 @@ export default function PerformanceMonitor() {
           />
 
           {/* Memory + GPU row */}
-          <div className={`grid gap-4 ${hasGpu ? "grid-cols-2" : "grid-cols-1"}`}>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <PerformanceChart
               data={history.ram}
               color="#2ed573"

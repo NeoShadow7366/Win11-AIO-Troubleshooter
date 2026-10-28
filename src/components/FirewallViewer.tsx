@@ -19,6 +19,8 @@ import {
 import type { FirewallRule } from "../types";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
+import { useVirtualList } from "../hooks/useVirtualList";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 
 /* ─── Preset Data ─── */
 interface PresetRule {
@@ -126,8 +128,10 @@ function ToggleBtn({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       disabled={loading}
+      aria-label={enabled ? "Disable rule" : "Enable rule"}
       className={`flex items-center justify-center w-7 h-7 rounded-md transition-all duration-200
         ${enabled
           ? "text-success hover:bg-success/10"
@@ -171,6 +175,8 @@ const EMPTY_FORM: RuleForm = {
 export default function FirewallViewer() {
   const [rules, setRules] = useState<FirewallRule[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [search, setSearch] = useState("");
   const [filterDirection, setFilterDirection] = useState<string>("all");
   const [filterAction, setFilterAction] = useState<string>("all");
@@ -195,18 +201,35 @@ export default function FirewallViewer() {
   const [togglingRules, setTogglingRules] = useState<Set<string>>(new Set());
   const [deletingRules, setDeletingRules] = useState<Set<string>>(new Set());
 
-  // Ref for panel close on outside click
-  const addPanelRef = useRef<HTMLDivElement>(null);
+  // Refs for dialog focus trapping
+  const addPanelTrapRef = useRef<HTMLDivElement>(null);
+  const deleteDialogTrapRef = useRef<HTMLDivElement>(null);
+  const addNameInputRef = useRef<HTMLInputElement>(null);
+  const deleteCancelRef = useRef<HTMLButtonElement>(null);
+  useDialogFocusTrap(addPanelTrapRef, showAddPanel, {
+    onClose: () => setShowAddPanel(false),
+    initialFocusRef: addNameInputRef,
+  });
+  useDialogFocusTrap(deleteDialogTrapRef, Boolean(deleteTarget), {
+    onClose: () => { if (!deleting) setDeleteTarget(null); },
+    initialFocusRef: deleteCancelRef,
+  });
 
   const fetchRules = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setLoading(true);
+    } else {
+      setRefreshing(true);
+    }
     try {
       const data = await api.maintenance.getFirewallRules();
       setRules(data);
+      hasLoadedRef.current = true;
     } catch (err) {
       showToastRef.current(`Failed to load firewall rules: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -214,18 +237,6 @@ export default function FirewallViewer() {
     if (!isVisible) return;
     fetchRules();
   }, [isVisible, fetchRules]);
-
-  // Close add-panel on Escape
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (deleteTarget) { setDeleteTarget(null); return; }
-        if (showAddPanel) { setShowAddPanel(false); return; }
-      }
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [showAddPanel, deleteTarget]);
 
   /* ─── Actions ─── */
   const handleToggle = useCallback(async (rule: FirewallRule, e?: React.MouseEvent) => {
@@ -337,6 +348,12 @@ export default function FirewallViewer() {
   const outboundCount = rules.length - inboundCount;
   const blockCount = rules.filter((r) => r.action === "Block" || r.action === "4").length;
 
+  const { containerRef, virtualItems, paddingTop, paddingBottom } = useVirtualList({
+    count: filtered.length,
+    estimateSize: 41,
+    overscan: 10,
+  });
+
   /* ─── Form helpers ─── */
   const updateForm = <K extends keyof RuleForm>(key: K, value: RuleForm[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -397,6 +414,7 @@ export default function FirewallViewer() {
         <select
           value={filterEnabled}
           onChange={(e) => setFilterEnabled(e.target.value)}
+          aria-label="Filter by rule state"
           className="h-9 px-3 rounded-lg text-[12px] bg-surface border border-border text-text-secondary cursor-pointer"
         >
           <option value="all">All States</option>
@@ -405,20 +423,24 @@ export default function FirewallViewer() {
         </select>
 
         <button
+          type="button"
           onClick={fetchRules}
-          disabled={loading}
+          disabled={loading || refreshing}
+          aria-label="Refresh firewall rules"
+          title="Refresh firewall rules"
           className="flex items-center justify-center w-9 h-9 rounded-lg
                      border border-border bg-surface text-text-tertiary
                      hover:bg-surface-hover disabled:opacity-50 transition-all"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+          <RefreshCw className={`w-4 h-4 ${loading || refreshing ? "animate-spin" : ""}`} />
         </button>
 
         {/* Add Rule Button */}
         <button
+          type="button"
           onClick={() => { setShowAddPanel(true); setAddTab("custom"); setForm({ ...EMPTY_FORM }); }}
           className="flex items-center gap-1.5 h-9 px-4 rounded-lg text-[12px] font-semibold
-                     bg-accent/90 text-black hover:bg-accent transition-all duration-200"
+                     bg-accent text-on-accent hover:bg-accent-hover transition-all duration-200"
         >
           <ShieldPlus className="w-4 h-4" />
           Add Rule
@@ -456,18 +478,21 @@ export default function FirewallViewer() {
               No rules match your filters
             </div>
           ) : (
-            <div className="flex-1 overflow-y-auto">
-              {filtered.map((rule, i) => {
+            <div ref={containerRef} role="grid" aria-label="Firewall rules" className="flex-1 overflow-y-auto">
+              {paddingTop > 0 && <div style={{ height: paddingTop }} aria-hidden="true" />}
+              {virtualItems.map(({ index: i }) => {
+                const rule = filtered[i];
                 const isSelected = selectedRule?.name === rule.name;
                 const isToggling = togglingRules.has(rule.name);
                 const isDeleting = deletingRules.has(rule.name);
                 return (
                   <div
                     key={`${rule.name}-${i}`}
-                    role="button"
+                    role="row"
+                    aria-selected={isSelected}
                     tabIndex={0}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
+                      if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                         e.preventDefault();
                         setSelectedRule(isSelected ? null : rule);
                       }
@@ -499,8 +524,10 @@ export default function FirewallViewer() {
                         onClick={(e) => handleToggle(rule, e)}
                       />
                       <button
+                        type="button"
                         onClick={(e) => { e.stopPropagation(); setDeleteTarget(rule); }}
                         disabled={isDeleting}
+                        aria-label={`Delete rule ${rule.display_name}`}
                         className="flex items-center justify-center w-7 h-7 rounded-md
                                    text-text-tertiary hover:text-danger hover:bg-danger/10
                                    transition-all duration-200 disabled:opacity-40"
@@ -516,6 +543,7 @@ export default function FirewallViewer() {
                   </div>
                 );
               })}
+              {paddingBottom > 0 && <div style={{ height: paddingBottom }} aria-hidden="true" />}
             </div>
           )}
         </div>
@@ -529,7 +557,9 @@ export default function FirewallViewer() {
                 <h3 className="text-[14px] font-semibold text-text-primary/90 truncate">{selectedRule.display_name}</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedRule(null)}
+                aria-label="Close rule details"
                 className="flex items-center justify-center w-6 h-6 rounded
                            text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all shrink-0"
               >
@@ -596,22 +626,24 @@ export default function FirewallViewer() {
           />
           {/* Panel */}
           <div
-            ref={addPanelRef}
+            ref={addPanelTrapRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="firewall-add-rule-title"
             className="fixed top-0 right-0 z-50 h-full w-[420px] glass-panel-strong
                        border-l border-border flex flex-col overflow-hidden
                        animate-slide-in-right"
-            style={{
-              animation: "slideInRight 0.3s ease-out forwards",
-            }}
           >
             {/* Header */}
             <div className="flex items-center justify-between p-4 border-b border-border shrink-0">
               <div className="flex items-center gap-2">
                 <ShieldPlus className="w-4 h-4 text-accent" />
-                <h3 className="text-[14px] font-semibold text-text-primary/90">Add Firewall Rule</h3>
+                <h3 id="firewall-add-rule-title" className="text-[14px] font-semibold text-text-primary/90">Add Firewall Rule</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setShowAddPanel(false)}
+                aria-label="Close add rule panel"
                 className="flex items-center justify-center w-7 h-7 rounded-md
                            text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all"
               >
@@ -622,6 +654,7 @@ export default function FirewallViewer() {
             {/* Tabs */}
             <div className="flex items-center gap-1 px-4 pt-3 pb-1 shrink-0">
               <button
+                type="button"
                 onClick={() => setAddTab("custom")}
                 className={`h-7 px-3 rounded-md text-[12px] font-medium transition-all
                   ${addTab === "custom" ? "bg-accent/15 text-accent" : "text-text-tertiary hover:text-text-secondary"}`}
@@ -629,6 +662,7 @@ export default function FirewallViewer() {
                 Custom Rule
               </button>
               <button
+                type="button"
                 onClick={() => setAddTab("presets")}
                 className={`h-7 px-3 rounded-md text-[12px] font-medium transition-all
                   ${addTab === "presets" ? "bg-accent/15 text-accent" : "text-text-tertiary hover:text-text-secondary"}`}
@@ -644,6 +678,7 @@ export default function FirewallViewer() {
                   {/* Display Name */}
                   <FormField label="Display Name" required>
                     <input
+                      ref={addNameInputRef}
                       type="text"
                       value={form.displayName}
                       onChange={(e) => updateForm("displayName", e.target.value)}
@@ -790,10 +825,11 @@ export default function FirewallViewer() {
             {addTab === "custom" && (
               <div className="p-4 border-t border-border shrink-0">
                 <button
+                  type="button"
                   onClick={handleCreate}
                   disabled={creating || !form.displayName.trim()}
                   className="flex items-center justify-center gap-2 w-full h-9 rounded-lg text-[13px] font-semibold
-                             bg-accent/90 text-black hover:bg-accent disabled:opacity-50
+                             bg-accent text-on-accent hover:bg-accent-hover disabled:opacity-50
                              transition-all duration-200"
                 >
                   {creating ? (
@@ -811,14 +847,25 @@ export default function FirewallViewer() {
 
       {/* ─── Delete Confirmation Dialog ─── */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="glass-panel-strong w-[380px] p-5 flex flex-col gap-4 animate-slide-up">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deleting) setDeleteTarget(null);
+          }}
+        >
+          <div
+            ref={deleteDialogTrapRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="firewall-delete-rule-title"
+            className="glass-panel-strong w-[380px] p-5 flex flex-col gap-4 animate-slide-up"
+          >
             <div className="flex items-center gap-3">
               <div className="flex items-center justify-center w-10 h-10 rounded-full bg-danger/15">
                 <AlertTriangle className="w-5 h-5 text-danger" />
               </div>
               <div className="min-w-0 flex-1">
-                <h3 className="text-[14px] font-semibold text-text-primary/90">Delete Firewall Rule</h3>
+                <h3 id="firewall-delete-rule-title" className="text-[14px] font-semibold text-text-primary/90">Delete Firewall Rule</h3>
                 <p className="text-[12px] text-text-tertiary truncate">
                   {deleteTarget.display_name}
                 </p>
@@ -829,6 +876,8 @@ export default function FirewallViewer() {
             </p>
             <div className="flex justify-end gap-2 pt-1">
               <button
+                ref={deleteCancelRef}
+                type="button"
                 onClick={() => setDeleteTarget(null)}
                 className="h-8 px-4 rounded-lg text-[12.5px] font-medium
                            bg-surface text-text-secondary border border-border
@@ -837,6 +886,7 @@ export default function FirewallViewer() {
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={() => handleDelete(deleteTarget)}
                 disabled={deleting}
                 className="h-8 px-4 rounded-lg text-[12.5px] font-medium
@@ -854,14 +904,6 @@ export default function FirewallViewer() {
           </div>
         </div>
       )}
-
-      {/* Slide-in animation keyframes */}
-      <style>{`
-        @keyframes slideInRight {
-          from { transform: translateX(100%); }
-          to { transform: translateX(0); }
-        }
-      `}</style>
     </div>
   );
 }

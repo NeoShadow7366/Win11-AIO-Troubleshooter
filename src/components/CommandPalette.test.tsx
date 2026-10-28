@@ -1,13 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import CommandPalette from "./CommandPalette";
+import { api } from "../api";
 
 const mockToggleTheme = vi.fn();
+const mockPromptAdmin = vi.fn();
 const mockShowToast = vi.fn();
+let mockIsAdmin = true;
 
 vi.mock("./Layout", () => ({
   useTheme: () => ({ theme: "dark", toggleTheme: mockToggleTheme }),
+  useAdmin: () => ({ isAdmin: mockIsAdmin, promptAdmin: mockPromptAdmin }),
 }));
 
 vi.mock("./ToastProvider", () => ({
@@ -17,7 +21,7 @@ vi.mock("./ToastProvider", () => ({
 vi.mock("../api", () => ({
   api: {
     system: {
-      createRestorePoint: vi.fn(),
+      createRestorePoint: vi.fn().mockResolvedValue(undefined),
       generateSystemReport: vi.fn().mockResolvedValue("<html>Report</html>"),
     },
     maintenance: {
@@ -29,6 +33,7 @@ vi.mock("../api", () => ({
 describe("CommandPalette component", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockIsAdmin = true;
   });
 
   it("does not render when open is false", () => {
@@ -101,6 +106,54 @@ describe("CommandPalette component", () => {
     expect(mockToggleTheme).toHaveBeenCalled();
     expect(mockShowToast).toHaveBeenCalledWith("Theme switched successfully", "success");
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("calls runCliTool with 'clear_temp' when Clean Windows Temp Files is executed as admin", async () => {
+    mockIsAdmin = true;
+    const onClose = vi.fn();
+
+    render(
+      <CommandPalette open={true} onClose={onClose} onNavigate={vi.fn()} activePage="dashboard" />
+    );
+
+    fireEvent.click(screen.getByText("Clean Windows Temp Files"));
+
+    await waitFor(() => {
+      expect(api.maintenance.runCliTool).toHaveBeenCalledWith("clear_temp", expect.anything());
+    });
+    expect(api.maintenance.runCliTool).not.toHaveBeenCalledWith("clean_temp", expect.anything());
+    expect(mockShowToast).toHaveBeenCalledWith("Windows temp files cleanup initiated", "success");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("prompts for admin without running CLI when Flush DNS Resolver Cache is selected while not admin", () => {
+    mockIsAdmin = false;
+    const onClose = vi.fn();
+
+    render(
+      <CommandPalette open={true} onClose={onClose} onNavigate={vi.fn()} activePage="dashboard" />
+    );
+
+    fireEvent.click(screen.getByText("Flush DNS Resolver Cache"));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockPromptAdmin).toHaveBeenCalledTimes(1);
+    expect(api.maintenance.runCliTool).not.toHaveBeenCalled();
+  });
+
+  it("prompts for admin without creating restore point when Create System Restore Point is selected while not admin", () => {
+    mockIsAdmin = false;
+    const onClose = vi.fn();
+
+    render(
+      <CommandPalette open={true} onClose={onClose} onNavigate={vi.fn()} activePage="dashboard" />
+    );
+
+    fireEvent.click(screen.getByText("Create System Restore Point"));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockPromptAdmin).toHaveBeenCalledTimes(1);
+    expect(api.system.createRestorePoint).not.toHaveBeenCalled();
   });
 
   it("handles keyboard navigation and Enter key selection", () => {

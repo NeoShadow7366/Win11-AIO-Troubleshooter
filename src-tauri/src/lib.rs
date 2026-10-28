@@ -168,6 +168,7 @@ pub fn run() {
             commands::services::start_service,
             commands::services::stop_service,
             commands::services::restart_service,
+            commands::services::set_service_start_type,
             commands::services::get_service_insights,
             // Event logs
             commands::event_logs::get_event_logs,
@@ -175,6 +176,7 @@ pub fn run() {
             commands::app_insights::get_app_insights,
             // CLI tools
             commands::cli_tools::run_cli_tool,
+            commands::cli_tools::cancel_cli_tool,
             // BSOD analyzer
             commands::bsod_analyzer::get_minidumps,
             commands::bsod_analyzer::get_bsod_history,

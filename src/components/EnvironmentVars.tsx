@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { useAdmin, usePageVisible } from "./Layout";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import ConfirmDialog from "./ConfirmDialog";
 import type { EnvVar, EnvVarsData } from "../types";
 import {
@@ -496,7 +497,20 @@ export default function EnvironmentVars() {
 
   const isVisible = usePageVisible("envvars");
   const { isAdmin, promptAdmin } = useAdmin();
+  const { intent } = useNavigationIntent();
+  const lastIntentNonceRef = useRef<number | null>(null);
   const { showToast } = useToast();
+
+  useEffect(() => {
+    if (!intent || intent.nonce === lastIntentNonceRef.current) return;
+    if (intent.tab && intent.tab !== "envvars") return;
+    if (intent.targetPage && intent.targetPage !== "registry" && intent.targetPage !== "envvars") return;
+    lastIntentNonceRef.current = intent.nonce;
+    if (intent.query !== undefined) {
+      setScopeFilter("Both");
+      setSearch(intent.query);
+    }
+  }, [intent]);
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
 

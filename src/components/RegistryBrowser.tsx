@@ -1,8 +1,9 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useId, useState, useCallback, useRef } from "react";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { useAdmin } from "./Layout";
 import ConfirmDialog from "./ConfirmDialog";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import type { RegistryKey, RegistryValue, RegistrySearchResult } from "../types";
 import {
   Search,
@@ -26,6 +27,9 @@ import {
   Wrench,
   Database,
   Copy,
+  RotateCcw,
+  History,
+  Download,
 } from "lucide-react";
 
 // ─── Constants ───
@@ -45,6 +49,96 @@ interface CommonTweak {
   disabledValue: string | null;
   regType: string;
   requiresAdmin: boolean;
+}
+
+export interface RegistryBackupEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  path: string;
+  valueName: string;
+  existed: boolean;
+  previousData: string | null;
+  previousType: string;
+}
+
+const REGISTRY_BACKUPS_KEY = "aio-registry-backups";
+
+function normalizeRegistryEditableData(data: string, regType: string): string {
+  if (regType === "DWord" || regType === "QWord") {
+    const match = data.match(/\((\d+)\)/);
+    if (match) return match[1];
+  }
+  return data;
+}
+
+function encodeUtf16LeHex(str: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    out.push((code & 0xff).toString(16).padStart(2, "0"));
+    out.push(((code >> 8) & 0xff).toString(16).padStart(2, "0"));
+  }
+  out.push("00", "00");
+  return out;
+}
+
+export function formatRegFileContent(entry: RegistryBackupEntry): string {
+  const fullKey = entry.path
+    .replace(/^HKCU:\\?/i, "HKEY_CURRENT_USER\\")
+    .replace(/^HKLM:\\?/i, "HKEY_LOCAL_MACHINE\\")
+    .replace(/^HKCR:\\?/i, "HKEY_CLASSES_ROOT\\")
+    .replace(/^HKU:\\?/i, "HKEY_USERS\\")
+    .replace(/^HKCC:\\?/i, "HKEY_CURRENT_CONFIG\\")
+    .replace(/\\+$/, "");
+  const targetName =
+    entry.valueName === "(Default)"
+      ? "@"
+      : `"${entry.valueName.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+
+  let valueExpr: string;
+  const regType = entry.previousType;
+  if (!entry.existed) {
+    valueExpr = "-";
+  } else if (regType === "DWord" || regType === "REG_DWORD") {
+    const num = (parseInt(entry.previousData || "0", 10) || 0) >>> 0;
+    valueExpr = `dword:${num.toString(16).padStart(8, "0")}`;
+  } else if (regType === "QWord" || regType === "REG_QWORD") {
+    let q = 0n;
+    try {
+      q = BigInt.asUintN(64, BigInt((entry.previousData || "0").trim() || "0"));
+    } catch {
+      q = 0n;
+    }
+    const bytes: string[] = [];
+    for (let i = 0n; i < 8n; i++) {
+      bytes.push(Number((q >> (i * 8n)) & 0xffn).toString(16).padStart(2, "0"));
+    }
+    valueExpr = `hex(b):${bytes.join(",")}`;
+  } else if (regType === "Binary" || regType === "REG_BINARY") {
+    const hexBytes = (entry.previousData || "")
+      .trim()
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map((tok) => tok.replace(/^0x/i, "").padStart(2, "0").slice(-2).toLowerCase());
+    valueExpr = `hex:${hexBytes.join(",")}`;
+  } else if (regType === "ExpandString" || regType === "REG_EXPAND_SZ") {
+    valueExpr = `hex(2):${encodeUtf16LeHex(entry.previousData || "").join(",")}`;
+  } else if (regType === "MultiString" || regType === "REG_MULTI_SZ") {
+    const raw = entry.previousData || "";
+    const lines = raw.length > 0 ? raw.split(/\r?\n/) : [];
+    const bytes: string[] = [];
+    for (const line of lines) {
+      bytes.push(...encodeUtf16LeHex(line));
+    }
+    bytes.push("00", "00");
+    valueExpr = `hex(7):${bytes.join(",")}`;
+  } else {
+    const escaped = (entry.previousData || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    valueExpr = `"${escaped}"`;
+  }
+
+  return `Windows Registry Editor Version 5.00\r\n\r\n[${fullKey}]\r\n${targetName}=${valueExpr}\r\n`;
 }
 
 const COMMON_TWEAKS: CommonTweak[] = [
@@ -143,7 +237,7 @@ function TypeBadge({ regType }: { regType: string }) {
   };
   const c = config[regType] || { color: "border-border bg-surface-hover text-text-tertiary", label: regType };
   return (
-    <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border ${c.color}`}>
+    <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border ${c.color}`}>
       {c.label}
     </span>
   );
@@ -175,12 +269,30 @@ function TreeNode({ node, depth, selectedPath, bookmarks, onSelect, onToggle, on
   return (
     <div>
       <div
+        role="treeitem"
+        tabIndex={0}
+        aria-selected={isSelected}
+        aria-expanded={hasChildren ? node.expanded : undefined}
         className={`flex items-center gap-1 py-1 px-1.5 rounded-md cursor-pointer transition-all duration-150 group
                      ${isSelected ? "bg-accent/15 text-accent" : "hover:bg-surface-hover text-text-primary"}`}
         style={{ paddingLeft: `${depth * 16 + 4}px` }}
         onClick={() => {
           onSelect(node.key.path);
           if (hasChildren) onToggle(node.key.path);
+        }}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onSelect(node.key.path);
+            if (hasChildren) onToggle(node.key.path);
+          } else if (e.key === "ArrowRight" && hasChildren && !node.expanded) {
+            e.preventDefault();
+            onToggle(node.key.path);
+          } else if (e.key === "ArrowLeft" && hasChildren && node.expanded) {
+            e.preventDefault();
+            onToggle(node.key.path);
+          }
         }}
       >
         {/* Expand/Collapse Arrow */}
@@ -219,12 +331,14 @@ function TreeNode({ node, depth, selectedPath, bookmarks, onSelect, onToggle, on
 
         {/* Bookmark button */}
         <button
+          type="button"
+          aria-label={`${bookmarks.has(node.key.path) ? "Remove bookmark" : "Bookmark"} ${node.key.name}`}
           onClick={(e) => {
             e.stopPropagation();
             onBookmark(node.key.path);
           }}
           className={`w-4 h-4 flex items-center justify-center shrink-0 rounded transition-all
-                       ${bookmarks.has(node.key.path) ? "text-accent" : "text-text-tertiary/30 opacity-0 group-hover:opacity-100 hover:text-accent"}`}
+                       ${bookmarks.has(node.key.path) ? "text-accent" : "text-text-tertiary/60 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-accent"}`}
         >
           {bookmarks.has(node.key.path) ? (
             <BookmarkCheck className="w-3 h-3" />
@@ -236,7 +350,7 @@ function TreeNode({ node, depth, selectedPath, bookmarks, onSelect, onToggle, on
 
       {/* Children */}
       {node.expanded && node.children && (
-        <div>
+        <div role="group">
           {node.children.map((child) => (
             <TreeNode
               key={child.key.path}
@@ -268,6 +382,14 @@ function EditValueModal({ open, regValue, onSave, onCancel }: EditModalProps) {
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
   const [regType, setRegType] = useState("String");
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const titleId = useId();
+
+  useDialogFocusTrap(dialogRef, open, {
+    onClose: onCancel,
+    initialFocusRef: textareaRef,
+  });
 
   useEffect(() => {
     if (open && regValue) {
@@ -286,16 +408,32 @@ function EditValueModal({ open, regValue, onSave, onCancel }: EditModalProps) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in">
-      <div className="glass-panel-strong w-[460px] p-5 flex flex-col gap-4 animate-slide-up">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="glass-panel-strong w-[460px] p-5 flex flex-col gap-4 animate-slide-up"
+      >
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
             <div className="flex items-center justify-center w-10 h-10 rounded-full bg-accent/15">
               <Pencil className="w-5 h-5 text-accent" />
             </div>
-            <h3 className="text-[14px] font-semibold text-text-primary/90">Edit Value</h3>
+            <h3 id={titleId} className="text-[14px] font-semibold text-text-primary/90">Edit Value</h3>
           </div>
-          <button onClick={onCancel} className="flex items-center justify-center w-6 h-6 rounded text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all">
+          <button
+            type="button"
+            aria-label="Close dialog"
+            onClick={onCancel}
+            className="flex items-center justify-center w-6 h-6 rounded text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all"
+          >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -305,6 +443,7 @@ function EditValueModal({ open, regValue, onSave, onCancel }: EditModalProps) {
             <label className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em]">Name</label>
             <input
               type="text"
+              aria-label="Value name"
               value={name}
               disabled
               className="glass-input h-8 px-3 text-[12px] font-mono opacity-60 cursor-not-allowed"
@@ -319,6 +458,8 @@ function EditValueModal({ open, regValue, onSave, onCancel }: EditModalProps) {
           <div className="flex flex-col gap-1">
             <label className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em]">Value</label>
             <textarea
+              ref={textareaRef}
+              aria-label="Registry value data"
               value={value}
               onChange={(e) => setValue(e.target.value)}
               rows={regType === "MultiString" || regType === "Binary" ? 5 : 2}
@@ -329,12 +470,13 @@ function EditValueModal({ open, regValue, onSave, onCancel }: EditModalProps) {
         </div>
 
         <div className="flex justify-end gap-2 pt-1">
-          <button onClick={onCancel} className="h-8 px-4 rounded-lg text-[12.5px] font-medium bg-surface text-text-secondary hover:bg-surface-hover transition-colors duration-200 border border-border">
+          <button type="button" onClick={onCancel} className="h-8 px-4 rounded-lg text-[12.5px] font-medium bg-surface text-text-secondary hover:bg-surface-hover transition-colors duration-200 border border-border">
             Cancel
           </button>
           <button
+            type="button"
             onClick={() => onSave(name, value, regType)}
-            className="h-8 px-4 rounded-lg text-[12.5px] font-medium bg-accent/90 hover:bg-accent text-black transition-colors duration-200 flex items-center gap-2"
+            className="h-8 px-4 rounded-lg text-[12.5px] font-medium bg-accent/90 hover:bg-accent text-on-accent transition-colors duration-200 flex items-center gap-2"
           >
             <Check className="w-3.5 h-3.5" />
             Save Changes
@@ -382,6 +524,18 @@ export default function RegistryBrowser() {
   });
   const [showBookmarks, setShowBookmarks] = useState(false);
   const bookmarksRef = useRef<HTMLDivElement>(null);
+
+  // Local Registry Backups (captured before every edit/delete/tweak)
+  const [backups, setBackups] = useState<RegistryBackupEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem(REGISTRY_BACKUPS_KEY);
+      return saved ? (JSON.parse(saved) as RegistryBackupEntry[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [showBackups, setShowBackups] = useState(false);
+  const backupsRef = useRef<HTMLDivElement>(null);
 
   // Path bar
   const [pathInput, setPathInput] = useState("");
@@ -610,6 +764,9 @@ export default function RegistryBrowser() {
       if (bookmarksRef.current && !bookmarksRef.current.contains(e.target as Node)) {
         setShowBookmarks(false);
       }
+      if (backupsRef.current && !backupsRef.current.contains(e.target as Node)) {
+        setShowBackups(false);
+      }
     };
     document.addEventListener("mousedown", handleClick);
     return () => {
@@ -619,6 +776,44 @@ export default function RegistryBrowser() {
       }
     };
   }, []);
+
+  // ─── Backup Snapshot Helper ───
+
+  const recordBackupSnapshot = useCallback(
+    async (path: string, valueName: string, action: string, fallbackType = "String") => {
+      let existing: RegistryValue | undefined;
+      try {
+        const currentVals = await api.config.getRegistryValues(path);
+        existing = currentVals.find((v) => v.name === valueName);
+      } catch {
+        existing = undefined;
+      }
+
+      const entry: RegistryBackupEntry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        timestamp: new Date().toISOString(),
+        action,
+        path,
+        valueName,
+        existed: Boolean(existing),
+        previousData: existing
+          ? normalizeRegistryEditableData(existing.data, existing.reg_type)
+          : null,
+        previousType: existing ? existing.reg_type : fallbackType,
+      };
+
+      setBackups((prev) => {
+        const next = [entry, ...prev].slice(0, 50);
+        try {
+          localStorage.setItem(REGISTRY_BACKUPS_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    []
+  );
 
   // ─── Edit handlers ───
 
@@ -633,6 +828,7 @@ export default function RegistryBrowser() {
 
       setSaving(true);
       try {
+        await recordBackupSnapshot(selectedPath, name, `Edited ${name}`, regType);
         const result = await api.config.setRegistryValue(
           selectedPath,
           name,
@@ -649,7 +845,7 @@ export default function RegistryBrowser() {
         setSaving(false);
       }
     },
-    [selectedPath, isAdmin, promptAdmin, handleSelect]
+    [selectedPath, isAdmin, promptAdmin, handleSelect, recordBackupSnapshot]
   );
 
   const handleDelete = useCallback(async () => {
@@ -662,6 +858,7 @@ export default function RegistryBrowser() {
     }
 
     try {
+      await recordBackupSnapshot(selectedPath, deleteTarget.name, `Deleted ${deleteTarget.name}`, deleteTarget.reg_type);
       const result = await api.config.deleteRegistryValue(
         selectedPath,
         deleteTarget.name
@@ -673,7 +870,7 @@ export default function RegistryBrowser() {
       showToastRef.current(`Failed to delete value: ${err instanceof Error ? err.message : String(err)}`, "error");
       setDeleteTarget(null);
     }
-  }, [deleteTarget, selectedPath, isAdmin, promptAdmin, handleSelect]);
+  }, [deleteTarget, selectedPath, isAdmin, promptAdmin, handleSelect, recordBackupSnapshot]);
 
   // ─── Path bar submit ───
 
@@ -743,6 +940,7 @@ export default function RegistryBrowser() {
       }
 
       try {
+        await recordBackupSnapshot(tweak.path, tweak.valueName, `Applied tweak: ${tweak.label}`, tweak.regType);
         const result = await api.config.setRegistryValue(
           tweak.path,
           tweak.valueName,
@@ -760,7 +958,98 @@ export default function RegistryBrowser() {
         showToastRef.current(`Failed to apply ${tweak.label}: ${err instanceof Error ? err.message : String(err)}`, "error");
       }
     },
-    [editMode, isAdmin, promptAdmin, checkTweakStatuses, selectedPath, handleSelect]
+    [editMode, isAdmin, promptAdmin, checkTweakStatuses, selectedPath, handleSelect, recordBackupSnapshot]
+  );
+
+  const revertTweak = useCallback(
+    async (tweak: CommonTweak) => {
+      if (!editMode) {
+        showToastRef.current("Enable Edit Mode first to revert tweaks", "error");
+        return;
+      }
+
+      if (tweak.requiresAdmin && !isAdmin) {
+        promptAdmin();
+        return;
+      }
+
+      try {
+        await recordBackupSnapshot(tweak.path, tweak.valueName, `Reverted tweak: ${tweak.label}`, tweak.regType);
+        if (tweak.disabledValue !== null) {
+          await api.config.setRegistryValue(
+            tweak.path,
+            tweak.valueName,
+            tweak.disabledValue,
+            tweak.regType
+          );
+        } else {
+          await api.config.deleteRegistryValue(tweak.path, tweak.valueName);
+        }
+        showToastRef.current(`${tweak.label}: Reverted to Windows default`, "success");
+        checkTweakStatuses();
+        if (selectedPath === tweak.path) {
+          handleSelect(tweak.path);
+        }
+      } catch (err) {
+        showToastRef.current(`Failed to revert ${tweak.label}: ${err instanceof Error ? err.message : String(err)}`, "error");
+      }
+    },
+    [editMode, isAdmin, promptAdmin, checkTweakStatuses, selectedPath, handleSelect, recordBackupSnapshot]
+  );
+
+  const restoreBackupEntry = useCallback(
+    async (entry: RegistryBackupEntry) => {
+      if (!editMode) {
+        showToastRef.current("Enable Edit Mode first to restore a registry backup", "error");
+        return;
+      }
+      if (entry.path.startsWith("HKLM:") && !isAdmin) {
+        promptAdmin();
+        return;
+      }
+      try {
+        if (entry.existed) {
+          await api.config.setRegistryValue(
+            entry.path,
+            entry.valueName,
+            entry.previousData ?? "",
+            entry.previousType
+          );
+        } else {
+          await api.config.deleteRegistryValue(entry.path, entry.valueName);
+        }
+        showToastRef.current(`Restored "${entry.valueName}" in ${entry.path}`, "success");
+        if (tweaksExpanded) checkTweakStatuses();
+        if (selectedPath === entry.path) handleSelect(entry.path);
+      } catch (err) {
+        showToastRef.current(
+          `Failed to restore backup: ${err instanceof Error ? err.message : String(err)}`,
+          "error"
+        );
+      }
+    },
+    [editMode, isAdmin, promptAdmin, tweaksExpanded, checkTweakStatuses, selectedPath, handleSelect]
+  );
+
+  const exportBackupAsReg = useCallback(
+    (entry: RegistryBackupEntry) => {
+      try {
+        const content = formatRegFileContent(entry);
+        const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `registry-backup-${entry.valueName.replace(/[^a-zA-Z0-9_-]/g, "_")}.reg`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToastRef.current(`Exported .reg backup for "${entry.valueName}"`, "info");
+      } catch {
+        showToastRef.current("Failed to export .reg file", "error");
+      }
+    },
+    []
   );
 
   // ─── Render ───
@@ -818,6 +1107,9 @@ export default function RegistryBrowser() {
         {/* Bookmarks */}
         <div className="relative" ref={bookmarksRef}>
           <button
+            type="button"
+            aria-label="Registry bookmarks"
+            aria-expanded={showBookmarks}
             onClick={() => setShowBookmarks(!showBookmarks)}
             className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium
                         transition-all duration-200 border
@@ -838,29 +1130,131 @@ export default function RegistryBrowser() {
                 Bookmarks
               </h2>
               {[...bookmarks].map((bm) => (
-                <button
+                <div
                   key={bm}
-                  onClick={() => {
-                    navigateToPath(bm);
-                    setShowBookmarks(false);
-                  }}
-                  className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left
-                             hover:bg-surface-hover transition-all duration-150"
+                  className="w-full flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-surface-hover transition-all duration-150"
                 >
-                  <FolderClosed className="w-3.5 h-3.5 text-warning/60 shrink-0" />
-                  <span className="text-[11px] text-text-primary font-mono truncate">{bm}</span>
                   <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleBookmark(bm);
+                    type="button"
+                    onClick={() => {
+                      navigateToPath(bm);
+                      setShowBookmarks(false);
                     }}
-                    className="ml-auto shrink-0 w-5 h-5 flex items-center justify-center rounded
+                    className="flex-1 min-w-0 flex items-center gap-2 px-1 py-1 rounded text-left"
+                  >
+                    <FolderClosed className="w-3.5 h-3.5 text-warning/80 shrink-0" />
+                    <span className="text-[11px] text-text-primary font-mono truncate">{bm}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove bookmark ${bm}`}
+                    onClick={() => toggleBookmark(bm)}
+                    className="shrink-0 w-5 h-5 flex items-center justify-center rounded
                                text-text-tertiary hover:text-danger hover:bg-danger/10 transition-all"
                   >
                     <X className="w-3 h-3" />
                   </button>
-                </button>
+                </div>
               ))}
+            </div>
+          )}
+        </div>
+
+        {/* Backup History Drawer */}
+        <div className="relative" ref={backupsRef}>
+          <button
+            type="button"
+            aria-label="Registry backup history"
+            aria-expanded={showBackups}
+            onClick={() => setShowBackups(!showBackups)}
+            className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium
+                        transition-all duration-200 border
+                        ${showBackups
+                          ? "border-accent/30 bg-accent/15 text-accent"
+                          : "border-border bg-surface text-text-secondary hover:text-text-primary hover:bg-surface-hover"
+                        }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Backups</span>
+            {backups.length > 0 && (
+              <span className="text-[10px] text-text-tertiary tabular-nums">{backups.length}</span>
+            )}
+          </button>
+
+          {showBackups && (
+            <div className="absolute left-0 top-full mt-1 z-50 w-[400px] glass-panel-strong p-3 animate-fade-in max-h-80 overflow-y-auto">
+              <div className="flex items-center justify-between mb-2">
+                <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em]">
+                  Local Edit Backups
+                </h2>
+                {backups.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBackups([]);
+                      localStorage.removeItem(REGISTRY_BACKUPS_KEY);
+                    }}
+                    className="text-[10px] text-text-tertiary hover:text-danger transition-colors"
+                  >
+                    Clear history
+                  </button>
+                )}
+              </div>
+              {backups.length === 0 ? (
+                <p className="text-[11.5px] text-text-tertiary py-3 text-center">
+                  Snapshots are recorded automatically before every registry edit, deletion, or tweak.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {backups.map((b) => (
+                    <div
+                      key={b.id}
+                      className="flex flex-col gap-1 p-2 rounded-lg bg-surface border border-border"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-text-primary truncate">
+                          {b.action}
+                        </span>
+                        <span className="text-[10.5px] text-text-tertiary font-mono shrink-0">
+                          {new Date(b.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-text-tertiary font-mono truncate">
+                        {b.path} → {b.valueName}
+                      </span>
+                      <div className="flex items-center justify-between gap-2 mt-1">
+                        <span className="text-[10px] text-text-secondary font-mono truncate">
+                          Prior: {b.existed ? `${b.previousData || "(empty)"} (${b.previousType})` : "(did not exist)"}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => exportBackupAsReg(b)}
+                            className="flex items-center gap-1 h-6 px-2 rounded text-[10px] font-medium
+                                       border border-border bg-surface-hover text-text-secondary hover:text-text-primary transition-all"
+                            title="Export as .reg file"
+                          >
+                            <Download className="w-2.5 h-2.5" />
+                            .reg
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!editMode}
+                            onClick={() => restoreBackupEntry(b)}
+                            className="flex items-center gap-1 h-6 px-2 rounded text-[10px] font-medium
+                                       border border-accent/25 bg-accent/10 text-accent hover:bg-accent/20
+                                       disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                            title={editMode ? "Restore prior value" : "Enable Edit Mode to restore"}
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                            Restore
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -869,8 +1263,8 @@ export default function RegistryBrowser() {
 
         {!isAdmin && (
           <div className="flex items-center gap-1.5">
-            <Lock className="w-3 h-3 text-warning/50" />
-            <span className="text-[10px] text-warning/40">HKLM edits need admin</span>
+            <Lock className="w-3 h-3 text-warning/80" />
+            <span className="text-[11px] text-warning/85">HKLM edits need admin</span>
           </div>
         )}
 
@@ -910,7 +1304,7 @@ export default function RegistryBrowser() {
                 >
                   <div className="flex items-center gap-2">
                     <span
-                      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[8px] font-bold border
+                      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border
                                   ${r.match_type === "key"
                                     ? "border-warning/30 bg-warning/10 text-warning"
                                     : "border-accent/30 bg-accent/10 text-accent"
@@ -958,6 +1352,9 @@ export default function RegistryBrowser() {
         )}
         {selectedPath && (
           <button
+            type="button"
+            aria-label="Copy registry path"
+            title="Copy registry path"
             onClick={() => navigator.clipboard.writeText(selectedPath).then(() => showToast("Path copied", "info"))}
             className="flex items-center justify-center w-6 h-6 rounded text-text-tertiary hover:text-accent hover:bg-accent/10 transition-all"
           >
@@ -975,6 +1372,9 @@ export default function RegistryBrowser() {
               Keys
             </h2>
             <button
+              type="button"
+              aria-label="Reset registry tree"
+              title="Reset registry tree"
               onClick={async () => {
                 setTreeLoading(true);
                 const rootNodes: TreeNodeData[] = ROOT_KEYS.map((rk) => ({
@@ -995,7 +1395,7 @@ export default function RegistryBrowser() {
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-1.5 min-h-0">
+          <div role="tree" aria-label="Registry keys" className="flex-1 overflow-y-auto p-1.5 min-h-0">
             {treeLoading ? (
               <TreeSkeleton />
             ) : (
@@ -1070,12 +1470,14 @@ export default function RegistryBrowser() {
 
                     {/* Actions */}
                     <div className={`shrink-0 flex items-center gap-0.5 pt-0.5 ${editMode ? "w-[4.5rem]" : ""}`}>
-                      {/* Copy (always visible on hover) */}
+                      {/* Copy (visible on hover or keyboard focus) */}
                       <button
+                        type="button"
+                        aria-label={`Copy value for ${v.name}`}
                         onClick={() => handleCopyValue(v)}
                         className="flex items-center justify-center w-7 h-7 rounded-md
                                    text-text-tertiary hover:text-accent hover:bg-accent/10
-                                   transition-all duration-200 opacity-0 group-hover:opacity-100"
+                                   transition-all duration-200 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                         title="Copy value"
                       >
                         <Copy className="w-3.5 h-3.5" />
@@ -1085,6 +1487,8 @@ export default function RegistryBrowser() {
                       {editMode && (
                         <>
                           <button
+                            type="button"
+                            aria-label={`Edit ${v.name}`}
                             onClick={() => setEditingValue(v)}
                             className="flex items-center justify-center w-7 h-7 rounded-md
                                        text-text-tertiary hover:text-accent hover:bg-accent/10
@@ -1094,6 +1498,8 @@ export default function RegistryBrowser() {
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
                           <button
+                            type="button"
+                            aria-label={`Delete ${v.name}`}
                             onClick={() => setDeleteTarget(v)}
                             className="flex items-center justify-center w-7 h-7 rounded-md
                                        text-text-tertiary hover:text-danger hover:bg-danger/10
@@ -1156,15 +1562,15 @@ export default function RegistryBrowser() {
                               <Lock className="w-3 h-3 text-warning/50" />
                             )}
                           </div>
-                          <p className="text-[10px] text-text-tertiary mt-0.5">{tweak.description}</p>
-                          <p className="text-[9px] text-text-tertiary/50 font-mono mt-0.5 truncate">
+                          <p className="text-[11px] text-text-tertiary mt-0.5">{tweak.description}</p>
+                          <p className="text-[10.5px] text-text-tertiary/60 font-mono mt-0.5 truncate">
                             {tweak.path} → {tweak.valueName}
                           </p>
                         </div>
 
                         {/* Status badge */}
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold
                                       ${status === "applied"
                                         ? "bg-success/15 text-success border border-success/30"
                                         : status === "not_applied"
@@ -1175,9 +1581,26 @@ export default function RegistryBrowser() {
                           {status === "applied" ? "Applied" : status === "not_applied" ? "Not Applied" : "Unknown"}
                         </span>
 
-                        {/* Apply button */}
-                        {status !== "applied" && (
+                        {/* Apply / Revert button */}
+                        {status === "applied" ? (
                           <button
+                            type="button"
+                            onClick={() => revertTweak(tweak)}
+                            disabled={!editMode}
+                            className={`flex items-center gap-1.5 h-7 px-3 rounded-lg text-[11px] font-medium
+                                        transition-all duration-200 border
+                                        ${editMode
+                                          ? "border-warning/30 bg-warning/10 text-warning hover:bg-warning/20"
+                                          : "border-border bg-surface text-text-tertiary/50 cursor-not-allowed"
+                                        }`}
+                            title={editMode ? "Revert to Windows default" : "Enable Edit Mode to revert"}
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            Revert
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
                             onClick={() => applyTweak(tweak)}
                             disabled={!editMode}
                             className={`flex items-center gap-1.5 h-7 px-3 rounded-lg text-[11px] font-medium

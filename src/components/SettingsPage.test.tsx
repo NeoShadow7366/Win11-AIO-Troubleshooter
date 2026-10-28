@@ -4,6 +4,10 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import SettingsPage from "./SettingsPage";
 import { api } from "../api";
 
+const mockNavigate = vi.fn();
+const mockToggleTheme = vi.fn();
+const mockShowToast = vi.fn();
+
 vi.mock("../api", () => ({
   api: {
     system: {
@@ -14,11 +18,12 @@ vi.mock("../api", () => ({
 }));
 
 vi.mock("./ToastProvider", () => ({
-  useToast: () => ({ showToast: vi.fn() }),
+  useToast: () => ({ showToast: mockShowToast }),
 }));
 
 vi.mock("./Layout", () => ({
-  useTheme: () => ({ theme: "dark", toggleTheme: vi.fn() }),
+  useTheme: () => ({ theme: "dark", toggleTheme: mockToggleTheme }),
+  useNavigate: () => mockNavigate,
 }));
 
 describe("SettingsPage component", () => {
@@ -27,12 +32,17 @@ describe("SettingsPage component", () => {
     localStorage.clear();
   });
 
-  it("renders settings controls and syncs close to tray", async () => {
+  it("renders settings controls, defaults processAutoRefresh to true, and syncs close to tray", async () => {
     render(<SettingsPage />);
 
     expect(screen.getByText("Settings")).toBeInTheDocument();
     expect(screen.getByText(/Dashboard Refresh/i)).toBeInTheDocument();
     expect(screen.getByText(/Minimize to Tray/i)).toBeInTheDocument();
+
+    const switches = screen.getAllByRole("switch");
+    expect(switches[0]).toHaveAttribute("aria-checked", "true");
+    expect(switches[1]).toHaveAttribute("aria-checked", "false");
+
     expect(api.system.setCloseToTray).toHaveBeenCalledWith(false);
   });
 
@@ -42,14 +52,21 @@ describe("SettingsPage component", () => {
     const resetBtn = screen.getByRole("button", { name: /Reset Defaults/i });
     fireEvent.click(resetBtn);
 
+    expect(mockShowToast).toHaveBeenCalledWith("Settings reset to defaults", "success");
     expect(screen.getByText("Settings")).toBeInTheDocument();
   });
 
-  it("renders notification alerts section with threshold selectors", () => {
+  it("renders Smart Alerts Engine in Notification Alerts and navigates to smartalerts on click", () => {
     render(<SettingsPage />);
 
     expect(screen.getByText(/Notification Alerts/i)).toBeInTheDocument();
-    expect(screen.getByText(/CPU Alert Threshold/i)).toBeInTheDocument();
-    expect(screen.getByText(/RAM Alert Threshold/i)).toBeInTheDocument();
+    expect(screen.getByText("Smart Alerts Engine")).toBeInTheDocument();
+    expect(screen.queryByText(/CPU Alert Threshold/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/RAM Alert Threshold/i)).not.toBeInTheDocument();
+
+    const configureBtn = screen.getByRole("button", { name: /Configure Smart Alerts/i });
+    fireEvent.click(configureBtn);
+
+    expect(mockNavigate).toHaveBeenCalledWith("smartalerts");
   });
 });

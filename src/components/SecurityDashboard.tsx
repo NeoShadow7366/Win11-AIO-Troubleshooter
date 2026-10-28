@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { api } from "../api";
 import { usePageVisible } from "./Layout";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import {
   Shield,
   RefreshCw,
@@ -207,6 +208,7 @@ export default function SecurityDashboard() {
   const [portsOpen, setPortsOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const isVisible = usePageVisible("security");
+  const { navigateWithIntent } = useNavigationIntent();
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
@@ -234,7 +236,7 @@ export default function SecurityDashboard() {
       <div className="flex flex-col items-center justify-center h-full gap-4 animate-fade-in">
         <Shield className="w-12 h-12 text-text-tertiary" />
         <p className="text-text-tertiary text-sm">Click to load security status</p>
-        <button onClick={() => fetchData()} className="px-4 py-2 rounded-lg bg-accent text-white text-sm font-medium hover:bg-accent/90 transition-colors">
+        <button onClick={() => fetchData()} className="px-4 py-2 rounded-lg bg-accent text-on-accent text-sm font-medium hover:bg-accent/90 transition-colors">
           Load Security Status
         </button>
       </div>
@@ -281,8 +283,8 @@ export default function SecurityDashboard() {
         <div className="flex items-center gap-4">
           <ScoreRing score={data.overall_score} status={data.overall_status} />
           <div>
-            <h1 className="text-lg font-bold text-text-primary">Security Dashboard</h1>
-            <p className="text-xs text-text-tertiary mt-0.5">Last checked: {data.last_checked}</p>
+            <h2 className="sr-only">Security Dashboard</h2>
+            <p className="text-xs font-medium text-text-secondary">Last checked: {data.last_checked}</p>
             {data.issues.length === 0 && (
               <div className="flex items-center gap-1.5 mt-1.5 text-success text-xs font-medium">
                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -389,6 +391,13 @@ export default function SecurityDashboard() {
           )) : (
             <p className="text-xs text-text-tertiary">Could not read firewall profiles</p>
           )}
+          <button
+            type="button"
+            onClick={() => navigateWithIntent("firewall")}
+            className="text-xs text-accent hover:underline text-left mt-1"
+          >
+            View Firewall Rules →
+          </button>
         </SecurityCard>
 
         {/* BitLocker */}
@@ -482,7 +491,23 @@ export default function SecurityDashboard() {
                   <span className={`font-mono font-medium ${port.suspicious ? "text-warning" : "text-text-secondary"}`}>
                     :{port.port} {port.protocol}
                   </span>
-                  <span className="text-text-tertiary truncate max-w-[120px]">{port.process_name}</span>
+                  {port.process_name ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigateWithIntent("processes", {
+                          query: port.process_name,
+                          ...(port.process_id > 0 ? { pid: port.process_id } : {}),
+                        })
+                      }
+                      title={`Inspect ${port.process_name} in Processes`}
+                      className="text-accent hover:underline truncate max-w-[150px] text-right font-medium"
+                    >
+                      {port.process_name}
+                    </button>
+                  ) : (
+                    <span className="text-text-tertiary truncate max-w-[120px]">Unknown</span>
+                  )}
                 </div>
               ))}
             </div>
@@ -536,6 +561,13 @@ export default function SecurityDashboard() {
               Up to date
             </div>
           )}
+          <button
+            type="button"
+            onClick={() => navigateWithIntent("windowsupdate")}
+            className="text-xs text-accent hover:underline text-left mt-1"
+          >
+            Open Windows Update →
+          </button>
         </SecurityCard>
       </div>
     </div>

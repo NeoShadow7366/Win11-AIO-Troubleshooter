@@ -1,6 +1,9 @@
 use serde::Serialize;
+use std::sync::atomic::{AtomicU32, Ordering};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
+
+static RUNNING_CLI_PID: AtomicU32 = AtomicU32::new(0);
 
 /// Typed streaming output sent to the frontend via Tauri Channel.
 #[derive(Clone, Serialize)]
@@ -131,6 +134,16 @@ pub async fn run_cli_tool(
         .spawn()
         .map_err(|e| format!("Failed to spawn '{}': {}", tool_id, e))?;
 
+    let spawned_pid = child.id().unwrap_or(0);
+    if spawned_pid != 0 {
+        let _ = RUNNING_CLI_PID.compare_exchange(
+            0,
+            spawned_pid,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        );
+    }
+
     let stdout = child
         .stdout
         .take()
@@ -162,10 +175,16 @@ pub async fn run_cli_tool(
     });
 
     // Wait for the child process to exit
-    let status = child
-        .wait()
-        .await
-        .map_err(|e| format!("Failed to wait for process: {}", e))?;
+    let wait_res = child.wait().await;
+    if spawned_pid != 0 {
+        let _ = RUNNING_CLI_PID.compare_exchange(
+            spawned_pid,
+            0,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        );
+    }
+    let status = wait_res.map_err(|e| format!("Failed to wait for process: {}", e))?;
 
     // Ensure we've finished reading all output
     let _ = stdout_handle.await;
@@ -178,4 +197,26 @@ pub async fn run_cli_tool(
         .map_err(|e| format!("Failed to send completion event: {}", e))?;
 
     Ok(())
+}
+
+/// Terminates the currently running CLI tool process tree (if any).
+#[tauri::command]
+pub async fn cancel_cli_tool() -> Result<String, String> {
+    let pid = RUNNING_CLI_PID.swap(0, Ordering::SeqCst);
+    if pid == 0 {
+        return Ok("No active CLI tool is running.".to_string());
+    }
+
+    let status = Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .creation_flags(0x08000000)
+        .status()
+        .await
+        .map_err(|e| format!("Failed to invoke taskkill: {}", e))?;
+
+    if status.success() {
+        Ok(format!("Stopped running tool (PID {}).", pid))
+    } else {
+        Ok(format!("Cancellation requested for PID {}.", pid))
+    }
 }

@@ -1,8 +1,10 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { open } from "@tauri-apps/plugin-shell";
 import { useAdmin } from "./Layout";
+import { useNavigationIntent } from "../hooks/useNavigationIntent";
+import { useVirtualList } from "../hooks/useVirtualList";
 import {
   Search,
   Play,
@@ -30,11 +32,28 @@ type FilterTab = "all" | "running" | "stopped";
 export default function ServicesManager() {
   const [services, setServices] = useState<ServiceInfo[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filter, setFilter] = useState<FilterTab>("all");
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [startTypeLoading, setStartTypeLoading] = useState(false);
   const { showToast } = useToast();
+  const { intent, navigateWithIntent } = useNavigationIntent();
+  const lastIntentNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!intent || intent.nonce === lastIntentNonceRef.current) return;
+    if (intent.targetPage && intent.targetPage !== "services") return;
+    if (intent.tab && intent.tab !== "services") return;
+    lastIntentNonceRef.current = intent.nonce;
+    if (intent.query !== undefined) {
+      setFilter("all");
+      setSearch(intent.query);
+      setDebouncedSearch(intent.query);
+    }
+  }, [intent]);
 
   /* ─── Service Insight state ─── */
   const [selectedService, setSelectedService] = useState<string | null>(null);
@@ -95,13 +114,20 @@ export default function ServicesManager() {
   };
 
   const fetchServices = useCallback(async () => {
+    if (!hasLoadedRef.current) {
+      setLoading(true);
+    } else {
+      setRefreshing(true);
+    }
     try {
       const data = await api.services.getServices();
       setServices(data);
+      hasLoadedRef.current = true;
     } catch (err) {
       showToast("Failed to load services", "error");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -164,6 +190,30 @@ export default function ServicesManager() {
     }
   };
 
+  const handleSetStartType = async (
+    service: ServiceInfo,
+    startType: "Automatic" | "Manual" | "Disabled"
+  ) => {
+    if (!isAdmin) {
+      promptAdmin();
+      return;
+    }
+    setStartTypeLoading(true);
+    try {
+      const result = await api.services.setServiceStartType(service.name, startType);
+      showToast(result, "success");
+      await fetchServices();
+      if (selectedService === service.name) {
+        fetchInsight(service.name);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(msg || `Failed to set ${service.display_name} to ${startType}`, "error");
+    } finally {
+      setStartTypeLoading(false);
+    }
+  };
+
   const filtered = useMemo(() => services
     .filter((s) => {
       if (filter === "running") return s.status.toLowerCase().includes("running");
@@ -181,6 +231,12 @@ export default function ServicesManager() {
     { key: "running", label: "Running", count: services.filter((s) => s.status.toLowerCase().includes("running")).length },
     { key: "stopped", label: "Stopped", count: services.filter((s) => s.status.toLowerCase().includes("stopped")).length },
   ], [services]);
+
+  const { containerRef, virtualItems, paddingTop, paddingBottom } = useVirtualList({
+    count: filtered.length,
+    estimateSize: 40,
+    overscan: 10,
+  });
 
   /* ─── Selected service object ─── */
   const selectedSvc = selectedService ? services.find((s) => s.name === selectedService) : null;
@@ -222,13 +278,16 @@ export default function ServicesManager() {
 
         <button
           id="service-refresh"
+          type="button"
+          aria-label="Refresh services"
           onClick={fetchServices}
+          disabled={loading || refreshing}
           className="flex items-center justify-center w-9 h-9 rounded-lg
                      bg-surface border border-border text-text-secondary
-                     hover:bg-surface-hover hover:text-text-primary transition-all duration-200"
+                     hover:bg-surface-hover hover:text-text-primary disabled:opacity-50 transition-all duration-200"
           title="Refresh"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+          <RefreshCw className={`w-4 h-4 ${loading || refreshing ? "animate-spin" : ""}`} />
         </button>
       </div>
 
@@ -243,13 +302,13 @@ export default function ServicesManager() {
                           text-[11px] font-semibold text-text-tertiary uppercase tracking-wider">
             <span className="w-[200px]">Name</span>
             <span className="flex-1">Display Name</span>
-            <span className="w-[90px]">Status</span>
+            <span className="w-[100px]">Status</span>
             <span className="w-[120px]">Startup</span>
             <span className="w-[130px] text-right">Actions</span>
           </div>
 
           {/* Body */}
-          <div className="flex-1 overflow-y-auto">
+          <div ref={containerRef} role="grid" aria-label="Windows services" className="flex-1 overflow-y-auto">
             {loading ? (
               Array.from({ length: 10 }).map((_, i) => (
                 <div key={i} className="flex items-center px-4 h-[40px] gap-3">
@@ -265,101 +324,120 @@ export default function ServicesManager() {
                 No services found
               </div>
             ) : (
-              filtered.map((svc, idx) => {
-                const isRunning = svc.status.toLowerCase().includes("running");
-                const isActioning = actionLoading === svc.name;
-                const isSelected = selectedService === svc.name;
-                return (
-                  <div
-                    key={svc.name}
-                    id={`service-row-${svc.name}`}
-                    onClick={() => handleRowClick(svc)}
-                    className={`flex items-center px-4 h-[40px] text-[13px] cursor-pointer
-                               transition-all duration-200 border-b border-border
-                               ${isSelected
-                                 ? "bg-accent/[0.08] border-l-2 border-l-accent"
-                                 : idx % 2 === 0
-                                   ? "bg-transparent hover:bg-surface"
-                                   : "bg-surface hover:bg-surface"
-                               }`}
-                  >
-                    <span className="w-[200px] text-text-secondary truncate font-mono text-[12px]">
-                      {svc.name}
-                    </span>
-                    <span className="flex-1 text-text-primary truncate pr-2 flex items-center gap-1.5">
-                      {isFavorite(svc.name) && <Star className="w-3 h-3 text-warning fill-warning shrink-0" />}
-                      {svc.display_name}
-                    </span>
-                    <span className="w-[100px]">
-                      <span
-                        className={`inline-flex items-center h-5 px-2.5 rounded-full text-[10px] font-semibold
-                          ${isRunning
-                            ? "bg-success/15 text-success"
-                            : "bg-danger/15 text-danger"
-                          }`}
-                      >
-                        {svc.status}
+              <>
+                {paddingTop > 0 && <div style={{ height: paddingTop }} aria-hidden="true" />}
+                {virtualItems.map(({ index: idx }) => {
+                  const svc = filtered[idx];
+                  const isRunning = svc.status.toLowerCase().includes("running");
+                  const isActioning = actionLoading === svc.name;
+                  const isSelected = selectedService === svc.name;
+                  return (
+                    <div
+                      key={svc.name}
+                      id={`service-row-${svc.name}`}
+                      role="row"
+                      aria-selected={isSelected}
+                      tabIndex={0}
+                      onClick={() => handleRowClick(svc)}
+                      onKeyDown={(e) => {
+                        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          handleRowClick(svc);
+                        }
+                      }}
+                      className={`flex items-center px-4 h-[40px] text-[13px] cursor-pointer
+                                 transition-all duration-200 border-b border-border
+                                 ${isSelected
+                                   ? "bg-accent/[0.08] border-l-2 border-l-accent"
+                                   : idx % 2 === 0
+                                     ? "bg-transparent hover:bg-surface"
+                                     : "bg-surface hover:bg-surface"
+                                 }`}
+                    >
+                      <span className="w-[200px] text-text-secondary truncate font-mono text-[12px]">
+                        {svc.name}
                       </span>
-                    </span>
-                    <span className="w-[120px] text-text-tertiary text-[12px] truncate">
-                      {svc.start_type}
-                    </span>
-                    <div className="w-[130px] flex justify-end gap-1">
-                      {isRunning ? (
-                        <>
-                          <button
-                            id={`restart-${svc.name}`}
-                            onClick={(e) => { e.stopPropagation(); handleAction(svc, "restart"); }}
-                            disabled={isActioning}
-                            className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium
-                                       bg-accent/10 text-accent/80 hover:bg-accent/20 hover:text-accent
-                                       disabled:opacity-40 transition-all duration-200 border border-accent/20"
-                            title="Restart service"
-                          >
-                            {isActioning ? (
-                              <RefreshCw className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <RotateCw className="w-3 h-3" />
-                            )}
-                          </button>
-                          <button
-                            id={`stop-${svc.name}`}
-                            onClick={(e) => { e.stopPropagation(); handleAction(svc, "stop"); }}
-                            disabled={isActioning}
-                            className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium
-                                       bg-danger/10 text-danger/80 hover:bg-danger/20 hover:text-danger
-                                       disabled:opacity-40 transition-all duration-200 border border-danger/20"
-                            title="Stop service"
-                          >
-                            {isActioning ? (
-                              <RefreshCw className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <Square className="w-3 h-3" />
-                            )}
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          id={`start-${svc.name}`}
-                          onClick={(e) => { e.stopPropagation(); handleAction(svc, "start"); }}
-                          disabled={isActioning}
-                          className="flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-medium
-                                     bg-success/10 text-success/80 hover:bg-success/20 hover:text-success
-                                     disabled:opacity-40 transition-all duration-200 border border-success/20"
-                          title="Start service"
+                      <span className="flex-1 text-text-primary truncate pr-2 flex items-center gap-1.5">
+                        {isFavorite(svc.name) && <Star className="w-3 h-3 text-warning fill-warning shrink-0" />}
+                        {svc.display_name}
+                      </span>
+                      <span className="w-[100px]">
+                        <span
+                          className={`inline-flex items-center h-5 px-2.5 rounded-full text-[10px] font-semibold
+                            ${isRunning
+                              ? "bg-success/15 text-success"
+                              : "bg-danger/15 text-danger"
+                            }`}
                         >
-                          {isActioning ? (
-                            <RefreshCw className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Play className="w-3 h-3" />
-                          )}
-                          Start
-                        </button>
-                      )}
+                          {svc.status}
+                        </span>
+                      </span>
+                      <span className="w-[120px] text-text-tertiary text-[12px] truncate">
+                        {svc.start_type}
+                      </span>
+                      <div className="w-[130px] flex justify-end gap-1">
+                        {isRunning ? (
+                          <>
+                            <button
+                              id={`restart-${svc.name}`}
+                              type="button"
+                              aria-label={`Restart ${svc.display_name}`}
+                              onClick={(e) => { e.stopPropagation(); handleAction(svc, "restart"); }}
+                              disabled={isActioning}
+                              className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium
+                                         bg-accent/10 text-accent/80 hover:bg-accent/20 hover:text-accent
+                                         disabled:opacity-40 transition-all duration-200 border border-accent/20"
+                              title="Restart service"
+                            >
+                              {isActioning ? (
+                                <RefreshCw className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <RotateCw className="w-3 h-3" />
+                              )}
+                            </button>
+                            <button
+                              id={`stop-${svc.name}`}
+                              type="button"
+                              aria-label={`Stop ${svc.display_name}`}
+                              onClick={(e) => { e.stopPropagation(); handleAction(svc, "stop"); }}
+                              disabled={isActioning}
+                              className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium
+                                         bg-danger/10 text-danger/80 hover:bg-danger/20 hover:text-danger
+                                         disabled:opacity-40 transition-all duration-200 border border-danger/20"
+                              title="Stop service"
+                            >
+                              {isActioning ? (
+                                <RefreshCw className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Square className="w-3 h-3" />
+                              )}
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            id={`start-${svc.name}`}
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); handleAction(svc, "start"); }}
+                            disabled={isActioning}
+                            className="flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-medium
+                                       bg-success/10 text-success/80 hover:bg-success/20 hover:text-success
+                                       disabled:opacity-40 transition-all duration-200 border border-success/20"
+                            title="Start service"
+                          >
+                            {isActioning ? (
+                              <RefreshCw className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Play className="w-3 h-3" />
+                            )}
+                            Start
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })
+                  );
+                })}
+                {paddingBottom > 0 && <div style={{ height: paddingBottom }} aria-hidden="true" />}
+              </>
             )}
           </div>
         </div>
@@ -378,6 +456,8 @@ export default function ServicesManager() {
               </div>
               <button
                 id="close-insight-panel"
+                type="button"
+                aria-label="Close service insight panel"
                 onClick={() => {
                   setSelectedService(null);
                   setInsightData(null);
@@ -441,6 +521,54 @@ export default function ServicesManager() {
                       <Star className={`w-3 h-3 ${isFavorite(selectedSvc.name) ? "fill-warning" : ""}`} />
                       {isFavorite(selectedSvc.name) ? "Favorited" : "Favorite"}
                     </button>
+                  </div>
+
+                  {/* Startup Type Control */}
+                  <div className="mt-3 pt-3 border-t border-border">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-text-tertiary">
+                        Startup Type
+                      </span>
+                      {(selectedSvc.start_type === "Boot" || selectedSvc.start_type === "System") && (
+                        <span className="text-[10px] text-text-tertiary font-mono">
+                          {selectedSvc.start_type} (Kernel)
+                        </span>
+                      )}
+                    </div>
+                    {selectedSvc.start_type === "Boot" || selectedSvc.start_type === "System" ? (
+                      <p className="text-[11px] text-text-tertiary">
+                        Managed by the Windows boot loader and cannot be changed here.
+                      </p>
+                    ) : (
+                      <div
+                        role="group"
+                        aria-label="Service startup type"
+                        className="grid grid-cols-3 gap-1 bg-surface p-0.5 rounded-lg border border-border"
+                      >
+                        {(["Automatic", "Manual", "Disabled"] as const).map((mode) => {
+                          const normalizedCurrent =
+                            selectedSvc.start_type === "Auto" ? "Automatic" : selectedSvc.start_type;
+                          const isCurrent = normalizedCurrent === mode;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              disabled={startTypeLoading || isCurrent}
+                              onClick={() => handleSetStartType(selectedSvc, mode)}
+                              className={`h-7 px-2 rounded-md text-[11px] font-medium transition-all duration-150
+                                ${isCurrent
+                                  ? mode === "Disabled"
+                                    ? "bg-danger/15 text-danger border border-danger/25 shadow-sm"
+                                    : "bg-accent/15 text-accent border border-accent/25 shadow-sm"
+                                  : "text-text-secondary hover:text-text-primary hover:bg-surface-hover disabled:opacity-50"
+                                }`}
+                            >
+                              {mode}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -541,12 +669,29 @@ export default function ServicesManager() {
 
                   {/* Process ID */}
                   {insightData.process_id != null && insightData.process_id > 0 && (
-                    <InsightField
-                      icon={<Hash className="w-3.5 h-3.5" />}
-                      label="Process ID"
-                      value={String(insightData.process_id)}
-                      mono
-                    />
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between text-text-tertiary">
+                        <div className="flex items-center gap-1.5">
+                          <Hash className="w-3.5 h-3.5" />
+                          <span className="text-[10px] font-semibold uppercase tracking-wider">Process ID</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigateWithIntent("processes", {
+                              pid: insightData.process_id!,
+                              query: String(insightData.process_id),
+                            })
+                          }
+                          className="text-[11px] font-medium text-accent hover:underline"
+                        >
+                          View Process →
+                        </button>
+                      </div>
+                      <span className="font-mono text-[11.5px] text-accent/70 bg-surface px-2.5 py-1.5 rounded-md border border-border">
+                        {insightData.process_id}
+                      </span>
+                    </div>
                   )}
 
                   {/* No data placeholder */}

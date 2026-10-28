@@ -4,6 +4,7 @@ import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
 import InputDialog from "./InputDialog";
 import EventViewerModals from "./EventViewerModals";
+import { useVirtualList } from "../hooks/useVirtualList";
 import {
   Search,
   Loader2,
@@ -137,23 +138,27 @@ function generateTXT(entries: EventLogEntry[]): string {
       `Message:`,
       e.message || "(no message)",
       "",
-      "â”€".repeat(80),
+      "─".repeat(80),
       "",
     ].filter(Boolean).join("\n")
   ).join("\n");
+}
+
+function escapeHtml(val: string): string {
+  return val.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function generateHTML(entries: EventLogEntry[]): string {
   const rows = entries.map((e) => {
     const levelColor = e.level === "Critical" ? "#ff4444" : e.level === "Error" ? "#ff6b6b" : e.level === "Warning" ? "#ffa726" : e.level === "Information" ? "#42a5f5" : "#9e9e9e";
     return `    <tr>
-      <td style="font-family:monospace;white-space:nowrap">${e.time_created}</td>
-      <td><span style="color:${levelColor};font-weight:600">${e.level}</span></td>
-      <td>${e.source}</td>
+      <td style="font-family:monospace;white-space:nowrap">${escapeHtml(e.time_created)}</td>
+      <td><span style="color:${levelColor};font-weight:600">${escapeHtml(e.level)}</span></td>
+      <td>${escapeHtml(e.source)}</td>
       <td style="font-family:monospace;text-align:center">${e.event_id}</td>
-      <td>${e.task_category || ""}</td>
-      <td>${e.user || ""}</td>
-      <td style="max-width:400px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(e.message || "").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</td>
+      <td>${escapeHtml(e.task_category || "")}</td>
+      <td>${escapeHtml(e.user || "")}</td>
+      <td style="max-width:400px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(e.message || "")}</td>
     </tr>`;
   }).join("\n");
 
@@ -161,7 +166,7 @@ function generateHTML(entries: EventLogEntry[]): string {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Event Log Export â€” ${new Date().toLocaleDateString()}</title>
+  <title>Event Log Export — ${new Date().toLocaleDateString()}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0d1117; color: #c9d1d9; margin: 2rem; }
     h1 { font-size: 1.25rem; color: #58a6ff; margin-bottom: 0.5rem; }
@@ -174,7 +179,7 @@ function generateHTML(entries: EventLogEntry[]): string {
 </head>
 <body>
   <h1>Windows Event Log Export</h1>
-  <p class="meta">Generated: ${new Date().toLocaleString()} â€¢ ${entries.length} events</p>
+  <p class="meta">Generated: ${new Date().toLocaleString()} • ${entries.length} events</p>
   <table>
     <thead>
       <tr><th>Time</th><th>Level</th><th>Source</th><th>ID</th><th>Category</th><th>User</th><th>Message</th></tr>
@@ -394,18 +399,24 @@ export default function EventViewer() {
   const activeAdvancedCount = [userFilter, keywordFilter].filter(Boolean).length;
   const isVisible = usePageVisible("eventviewer");
   const isFetchingRef = useRef(false);
+  const requestIdRef = useRef(0);
 
   const fetchLogs = useCallback(
     async (
       targetPage = 0,
       overrideStart?: string,
       overrideEnd?: string,
-      overrideSources?: { system: boolean; application: boolean; security: boolean },
+      overrideSources?: { system: boolean; application: boolean; security: boolean; setup?: boolean },
       overrideLevel?: LevelFilter,
       overrideSourceFilter?: string,
       overridePageSize?: number,
+      overrideEventIdFilter?: string,
+      overrideMessageSearch?: string,
+      overrideUseRegex?: boolean,
+      isBackgroundTick = false,
     ) => {
-      if (isFetchingRef.current) return;
+      if (isBackgroundTick && isFetchingRef.current) return;
+      const reqId = ++requestIdRef.current;
       isFetchingRef.current = true;
       setLoading(true);
       setSearched(true);
@@ -413,12 +424,12 @@ export default function EventViewer() {
       setFullMessage(null);
       setXmlContent(null);
 
-      const sources = overrideSources ?? { system: showSystem, application: showApplication, security: showSecurity };
+      const sources = overrideSources ?? { system: showSystem, application: showApplication, security: showSecurity, setup: showSetup };
       const logSources: string[] = [];
       if (sources.system) logSources.push("System");
       if (sources.application) logSources.push("Application");
       if (sources.security) logSources.push("Security");
-      if (showSetup) logSources.push("Setup");
+      if (sources.setup ?? showSetup) logSources.push("Setup");
       if (logSources.length === 0) logSources.push("System", "Application");
 
       const finalStart = overrideStart ?? startDate;
@@ -426,6 +437,9 @@ export default function EventViewer() {
       const finalLevel = overrideLevel ?? level;
       const finalSourceFilter = overrideSourceFilter ?? sourceFilter;
       const finalPageSize = overridePageSize ?? pageSize;
+      const finalEventIdFilter = overrideEventIdFilter ?? eventIdFilter;
+      const finalMessageSearch = overrideMessageSearch ?? messageSearch;
+      const finalUseRegex = overrideUseRegex ?? useRegex;
 
       try {
         const data = await api.events.getCrashLogs({
@@ -436,66 +450,27 @@ export default function EventViewer() {
           logSources,
           page: targetPage,
           pageSize: finalPageSize,
-          eventIdFilter: eventIdFilter || null,
-          messageSearch: messageSearch || null,
-          useRegex: useRegex || null,
+          eventIdFilter: finalEventIdFilter || null,
+          messageSearch: finalMessageSearch || null,
+          useRegex: finalUseRegex || null,
         });
+        if (reqId !== requestIdRef.current) return;
         setResult(data);
         setPage(targetPage);
       } catch (err) {
+        if (reqId !== requestIdRef.current) return;
         console.error("EventViewer fetch error:", err);
         showToast(`Failed to load event logs: ${err}`, "error");
         setResult({ entries: [], total_count: 0 });
       } finally {
-        isFetchingRef.current = false;
-        setLoading(false);
+        if (reqId === requestIdRef.current) {
+          isFetchingRef.current = false;
+          setLoading(false);
+        }
       }
     },
-    [startDate, endDate, sourceFilter, level, showSystem, showApplication, showSecurity, showSetup, pageSize, eventIdFilter, messageSearch, useRegex]
+    [startDate, endDate, sourceFilter, level, showSystem, showApplication, showSecurity, showSetup, pageSize, eventIdFilter, messageSearch, useRegex, showToast]
   );
-
-  // Find Next / Prev logic
-  useEffect(() => {
-    if (!messageSearch || !result?.entries) {
-      setFindMatches([]);
-      setFindIndex(-1);
-      return;
-    }
-    const term = messageSearch.toLowerCase();
-    const matches = result.entries.reduce<number[]>((acc, entry, i) => {
-      if (entry.message?.toLowerCase().includes(term)) acc.push(i);
-      return acc;
-    }, []);
-    setFindMatches(matches);
-    setFindIndex(matches.length > 0 ? 0 : -1);
-  }, [messageSearch, result]);
-
-  const findNext = () => {
-    if (findMatches.length === 0) return;
-    const next = (findIndex + 1) % findMatches.length;
-    setFindIndex(next);
-    setExpandedRow(findMatches[next]);
-  };
-
-  const findPrev = () => {
-    if (findMatches.length === 0) return;
-    const prev = (findIndex - 1 + findMatches.length) % findMatches.length;
-    setFindIndex(prev);
-    setExpandedRow(findMatches[prev]);
-  };
-
-  // F3 / Shift+F3 keyboard shortcut
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "F3") {
-        e.preventDefault();
-        if (e.shiftKey) findPrev();
-        else findNext();
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  });
 
   // Save custom view
   const saveCurrentView = () => {
@@ -536,7 +511,23 @@ export default function EventViewer() {
     if (f.keywordFilter !== undefined) setKeywordFilter(f.keywordFilter);
     if (f.activePreset !== undefined) setActivePreset(f.activePreset);
     setShowSavedViews(false);
-    fetchLogs(0, f.startDate, f.endDate);
+    fetchLogs(
+      0,
+      f.startDate,
+      f.endDate,
+      {
+        system: f.showSystem ?? showSystem,
+        application: f.showApplication ?? showApplication,
+        security: f.showSecurity ?? showSecurity,
+        setup: f.showSetup ?? showSetup,
+      },
+      f.level,
+      f.sourceFilter,
+      undefined,
+      f.eventIdFilter,
+      f.messageSearch,
+      f.useRegex,
+    );
     showToast(`Loaded view "${view.name}"`, "success");
   };
 
@@ -590,9 +581,6 @@ export default function EventViewer() {
     setSuppressionRules(updated);
     localStorage.setItem("ev_suppression", JSON.stringify(updated));
   };
-
-  const isSuppressed = (entry: EventLogEntry) =>
-    suppressionRules.some(r => r.source === entry.source && r.eventId === entry.event_id);
 
   // Column toggle
   const toggleColumn = (col: ColumnKey) => {
@@ -681,7 +669,7 @@ export default function EventViewer() {
     setShowAttachTask(true);
   };
 
-  // Event correlation â€” group events within a time window
+  // Event correlation — group events within a time window
   const correlatedGroups = useMemo(() => {
     if (!result?.entries || result.entries.length === 0) return [];
     const entries = [...result.entries].sort((a, b) => a.time_created.localeCompare(b.time_created));
@@ -699,7 +687,7 @@ export default function EventViewer() {
           groups.push({
             key: `${currentGroup[0].time_created}_${currentGroup.length}`,
             events: currentGroup,
-            timeSpan: `${currentGroup[0].time_created} â†’ ${currentGroup[currentGroup.length - 1].time_created}`,
+            timeSpan: `${currentGroup[0].time_created} → ${currentGroup[currentGroup.length - 1].time_created}`,
           });
         }
         currentGroup = [entries[i]];
@@ -709,7 +697,7 @@ export default function EventViewer() {
       groups.push({
         key: `${currentGroup[0].time_created}_${currentGroup.length}`,
         events: currentGroup,
-        timeSpan: `${currentGroup[0].time_created} â†’ ${currentGroup[currentGroup.length - 1].time_created}`,
+        timeSpan: `${currentGroup[0].time_created} → ${currentGroup[currentGroup.length - 1].time_created}`,
       });
     }
     return groups.sort((a, b) => b.events.length - a.events.length).slice(0, 20);
@@ -719,7 +707,7 @@ export default function EventViewer() {
   useEffect(() => {
     if (liveMode && isVisible) {
       liveIntervalRef.current = setInterval(() => {
-        fetchLogs(0);
+        fetchLogs(0, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, true);
       }, 5000);
     } else if (liveIntervalRef.current) {
       clearInterval(liveIntervalRef.current);
@@ -733,11 +721,16 @@ export default function EventViewer() {
     };
   }, [liveMode, isVisible, fetchLogs]);
 
-  // Auto-load on mount
+  // Auto-load once when first visible (prevents per-keystroke IPC storms & date resets)
+  const hasInitialLoadedRef = useRef(false);
   useEffect(() => {
+    if (!isVisible || hasInitialLoadedRef.current) return;
+    hasInitialLoadedRef.current = true;
     const { start, end } = getPresetDates("7days");
+    setStartDate(start);
+    setEndDate(end);
     fetchLogs(0, start, end);
-  }, [fetchLogs]);
+  }, [isVisible, fetchLogs]);
 
   const handlePreset = (preset: DatePreset) => {
     setActivePreset(preset);
@@ -752,6 +745,14 @@ export default function EventViewer() {
   // Quick preset handler
   const handleQuickPreset = (qp: typeof quickPresets[0]) => {
     const { start, end } = getPresetDates(qp.preset);
+    const needsSecurity = qp.ids === "4625";
+    const nextSources = {
+      system: showSystem,
+      application: showApplication,
+      security: needsSecurity ? true : showSecurity,
+      setup: showSetup,
+    };
+    if (needsSecurity) setShowSecurity(true);
     setActivePreset(qp.preset);
     setStartDate(start);
     setEndDate(end);
@@ -759,7 +760,7 @@ export default function EventViewer() {
     setSourceFilter(qp.source);
     setEventIdFilter(qp.ids);
     setMessageSearch("");
-    fetchLogs(0, start, end, undefined, qp.level, qp.source);
+    fetchLogs(0, start, end, nextSources, qp.level, qp.source, undefined, qp.ids, "");
   };
 
   // Open .evtx file via PowerShell file dialog
@@ -1077,7 +1078,7 @@ export default function EventViewer() {
     } finally {
       setExporting(false);
     }
-  }, [showSystem, showApplication, showSecurity, startDate, endDate, sourceFilter, level, eventIdFilter, messageSearch, showToast]);
+  }, [showSystem, showApplication, showSecurity, showSetup, startDate, endDate, sourceFilter, level, eventIdFilter, messageSearch, useRegex, showToast]);
 
   const totalPages = result ? Math.max(1, Math.ceil(result.total_count / pageSize)) : 0;
 
@@ -1119,11 +1120,136 @@ export default function EventViewer() {
     return entries;
   }, [result, sortField, sortDirection]);
 
-  // Apply noise suppression
+  // Apply noise suppression + Advanced Filters (user & keyword)
   const filteredEntries = useMemo(() => {
-    if (suppressionRules.length === 0) return sortedEntries;
-    return sortedEntries.filter(e => !isSuppressed(e));
-  }, [sortedEntries, suppressionRules]);
+    const userTerm = userFilter.trim().toLowerCase();
+    const kwTerm = keywordFilter.trim().toLowerCase();
+    if (suppressionRules.length === 0 && !userTerm && !kwTerm) return sortedEntries;
+    return sortedEntries.filter(e => {
+      if (suppressionRules.some(r => r.source === e.source && r.eventId === e.event_id)) {
+        return false;
+      }
+      if (userTerm && !(e.user || "").toLowerCase().includes(userTerm)) {
+        return false;
+      }
+      if (kwTerm && !(e.keywords || "").toLowerCase().includes(kwTerm)) {
+        return false;
+      }
+      return true;
+    });
+  }, [sortedEntries, suppressionRules, userFilter, keywordFilter]);
+
+  // Reset expanded row when sorting, suppression, or client filters shift indices
+  useEffect(() => {
+    setExpandedRow(null);
+    setFullMessage(null);
+    setXmlContent(null);
+  }, [sortField, sortDirection, suppressionRules, userFilter, keywordFilter]);
+
+  // Find Next / Prev logic indexed against filteredEntries
+  useEffect(() => {
+    if (!messageSearch || filteredEntries.length === 0) {
+      setFindMatches([]);
+      setFindIndex(-1);
+      return;
+    }
+    const term = messageSearch.toLowerCase();
+    const matches = filteredEntries.reduce<number[]>((acc, entry, i) => {
+      if (entry.message?.toLowerCase().includes(term)) acc.push(i);
+      return acc;
+    }, []);
+    setFindMatches(matches);
+    setFindIndex(matches.length > 0 ? 0 : -1);
+  }, [messageSearch, filteredEntries]);
+
+  const jumpToMatch = useCallback((matchArrayIdx: number) => {
+    const rowIdx = findMatches[matchArrayIdx];
+    if (rowIdx === undefined) return;
+    setFindIndex(matchArrayIdx);
+    const entry = filteredEntries[rowIdx];
+    if (entry && expandedRow !== rowIdx) {
+      setExpandedRow(rowIdx);
+      setDetailTab("general");
+      if (!(entry.message.endsWith("...") && entry.message.length >= 800)) {
+        setFullMessage(entry.message);
+      }
+      fetchEventDetail(entry);
+    }
+  }, [findMatches, filteredEntries, expandedRow, fetchEventDetail]);
+
+  const findNext = useCallback(() => {
+    if (findMatches.length === 0) return;
+    const next = (findIndex + 1) % findMatches.length;
+    jumpToMatch(next);
+  }, [findMatches.length, findIndex, jumpToMatch]);
+
+  const findPrev = useCallback(() => {
+    if (findMatches.length === 0) return;
+    const prev = (findIndex - 1 + findMatches.length) % findMatches.length;
+    jumpToMatch(prev);
+  }, [findMatches.length, findIndex, jumpToMatch]);
+
+  // F3 / Shift+F3 keyboard shortcut (scoped strictly to visible EventViewer)
+  useEffect(() => {
+    if (!isVisible) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "F3") {
+        e.preventDefault();
+        if (e.shiftKey) findPrev();
+        else findNext();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [isVisible, findNext, findPrev]);
+
+  const [expandedRowHeight, setExpandedRowHeight] = useState(320);
+  const expandedRowObserverRef = useRef<ResizeObserver | null>(null);
+  const expandedRowRef = useCallback((node: HTMLDivElement | null) => {
+    expandedRowObserverRef.current?.disconnect();
+    expandedRowObserverRef.current = null;
+    if (!node) return;
+    const measureNode = () => {
+      const h = node.offsetHeight;
+      if (h > 0) setExpandedRowHeight((prev) => (prev !== h ? h : prev));
+    };
+    measureNode();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(measureNode);
+      ro.observe(node);
+      expandedRowObserverRef.current = ro;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      expandedRowObserverRef.current?.disconnect();
+    };
+  }, []);
+
+  const getEventRowSize = useCallback(
+    (index: number) => (index === expandedRow ? expandedRowHeight : 41),
+    [expandedRow, expandedRowHeight],
+  );
+
+  const {
+    containerRef: eventsContainerRef,
+    virtualItems: virtualEventItems,
+    paddingTop: eventsPaddingTop,
+    paddingBottom: eventsPaddingBottom,
+    scrollToIndex: scrollToEventIndex,
+  } = useVirtualList({
+    count: filteredEntries.length,
+    estimateSize: 41,
+    getItemSize: getEventRowSize,
+    overscan: 10,
+  });
+
+  useEffect(() => {
+    if (findIndex >= 0 && findMatches[findIndex] !== undefined) {
+      scrollToEventIndex(findMatches[findIndex], "center");
+    }
+  }, [findIndex, findMatches, scrollToEventIndex]);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -1453,6 +1579,7 @@ export default function EventViewer() {
               placeholder="Filter by source..."
               value={sourceFilter}
               onChange={(e) => setSourceFilter(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") fetchLogs(0); }}
               className="glass-input w-full h-8 pl-8 pr-3 text-[12px]"
             />
           </div>
@@ -1465,6 +1592,7 @@ export default function EventViewer() {
               placeholder="Event ID (1,2,1-50)"
               value={eventIdFilter}
               onChange={(e) => setEventIdFilter(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") fetchLogs(0); }}
               className="glass-input w-full h-8 pl-8 pr-3 text-[12px]"
             />
           </div>
@@ -1481,6 +1609,9 @@ export default function EventViewer() {
               className="glass-input w-full h-8 pl-8 pr-12 text-[12px]"
             />
             <button
+              type="button"
+              aria-pressed={useRegex}
+              aria-label="Toggle regular expression search"
               onClick={() => setUseRegex(!useRegex)}
               title={useRegex ? "Regex mode (click for wildcard)" : "Wildcard mode (click for regex)"}
               className={`absolute right-1 top-1/2 -translate-y-1/2 h-6 px-1.5 rounded text-[10px] font-bold
@@ -1500,10 +1631,10 @@ export default function EventViewer() {
               <span className="text-[10px] text-text-tertiary tabular-nums">
                 {findIndex + 1}/{findMatches.length}
               </span>
-              <button onClick={findPrev} className="w-6 h-6 rounded flex items-center justify-center bg-surface text-text-tertiary hover:text-text-secondary" title="Previous match (Shift+F3)">
+              <button type="button" aria-label="Previous match" onClick={findPrev} className="w-6 h-6 rounded flex items-center justify-center bg-surface text-text-tertiary hover:text-text-secondary" title="Previous match (Shift+F3)">
                 <SkipBack className="w-3 h-3" />
               </button>
-              <button onClick={findNext} className="w-6 h-6 rounded flex items-center justify-center bg-surface text-text-tertiary hover:text-text-secondary" title="Next match (F3)">
+              <button type="button" aria-label="Next match" onClick={findNext} className="w-6 h-6 rounded flex items-center justify-center bg-surface text-text-tertiary hover:text-text-secondary" title="Next match (F3)">
                 <SkipForward className="w-3 h-3" />
               </button>
             </div>
@@ -1512,15 +1643,19 @@ export default function EventViewer() {
           {/* Level */}
           <select
             value={level}
-            onChange={(e) => setLevel(e.target.value as LevelFilter)}
+            onChange={(e) => {
+              const next = e.target.value as LevelFilter;
+              setLevel(next);
+              fetchLogs(0, undefined, undefined, undefined, next);
+            }}
             className="glass-input h-8 px-3 text-[12px] cursor-pointer appearance-auto bg-surface border-border"
           >
-            <option value="All" className="bg-[#1a1a2e]">All Levels</option>
-            <option value="Critical" className="bg-[#1a1a2e]">Critical</option>
-            <option value="Error" className="bg-[#1a1a2e]">Error</option>
-            <option value="Warning" className="bg-[#1a1a2e]">Warning</option>
-            <option value="Information" className="bg-[#1a1a2e]">Information</option>
-            <option value="Verbose" className="bg-[#1a1a2e]">Verbose</option>
+            <option value="All" className="bg-surface">All Levels</option>
+            <option value="Critical" className="bg-surface">Critical</option>
+            <option value="Error" className="bg-surface">Error</option>
+            <option value="Warning" className="bg-surface">Warning</option>
+            <option value="Information" className="bg-surface">Information</option>
+            <option value="Verbose" className="bg-surface">Verbose</option>
           </select>
 
           {/* Advanced Filters Toggle */}
@@ -1547,7 +1682,7 @@ export default function EventViewer() {
             onClick={() => fetchLogs(0)}
             disabled={loading}
             className="flex items-center gap-2 h-8 px-4 rounded-lg text-[12px] font-medium
-                       bg-accent/90 text-black hover:bg-accent disabled:opacity-40
+                       bg-accent/90 text-on-accent hover:bg-accent disabled:opacity-40
                        transition-all duration-200"
           >
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
@@ -1570,7 +1705,7 @@ export default function EventViewer() {
               </button>
 
               {showExportMenu && (
-                <div className="absolute top-full right-0 mt-1 w-36 rounded-lg border border-border bg-[#1a1a2e] shadow-xl z-50 overflow-hidden animate-fade-in">
+                <div className="absolute top-full right-0 mt-1 w-36 rounded-lg info-panel-opaque shadow-xl z-50 overflow-hidden animate-fade-in">
                   {([
                     { format: "csv" as ExportFormat, label: "CSV (.csv)" },
                     { format: "json" as ExportFormat, label: "JSON (.json)" },
@@ -1613,9 +1748,9 @@ export default function EventViewer() {
               onChange={(e) => setKeywordFilter(e.target.value)}
               className="glass-input h-7 px-3 text-[11px] cursor-pointer appearance-auto bg-surface border-border"
             >
-              <option value="" className="bg-[#1a1a2e]">All Keywords</option>
-              <option value="Audit Success" className="bg-[#1a1a2e]">Audit Success</option>
-              <option value="Audit Failure" className="bg-[#1a1a2e]">Audit Failure</option>
+              <option value="" className="bg-surface">All Keywords</option>
+              <option value="Audit Success" className="bg-surface">Audit Success</option>
+              <option value="Audit Failure" className="bg-surface">Audit Failure</option>
             </select>
 
             {/* Clear Advanced */}
@@ -1656,16 +1791,16 @@ export default function EventViewer() {
 
           {/* Info/Verbose hint */}
           {showInfoHint && (
-            <div className="flex items-center gap-1.5 ml-2 text-[11px] text-warning/70">
+            <div className="flex items-center gap-1.5 ml-2 text-[11px] text-warning/85">
               <AlertTriangle className="w-3 h-3" />
-              <span>High volume â€” use tighter date ranges for best performance</span>
+              <span>High volume — use tighter date ranges for best performance</span>
             </div>
           )}
 
           {/* Active date range indicator */}
           {activePreset && activePreset !== "custom" && startDate && !showInfoHint && (
             <span className="text-[11px] text-text-tertiary ml-auto font-mono">
-              {new Date(startDate).toLocaleDateString()} â€” {new Date(endDate).toLocaleDateString()}
+              {new Date(startDate).toLocaleDateString()} — {new Date(endDate).toLocaleDateString()}
             </span>
           )}
         </div>
@@ -1691,43 +1826,47 @@ export default function EventViewer() {
           <div className="flex items-center px-4 h-10 border-b border-border bg-surface shrink-0
                           text-[11px] font-semibold text-text-tertiary uppercase tracking-wider">
             {visibleColumns.time && (
-              <span
-                className="w-[160px] cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
+              <button
+                type="button"
+                className="w-[160px] text-left uppercase tracking-wider cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
                 onClick={() => handleSort("time_created")}
               >
                 Time <SortIcon field="time_created" />
-              </span>
+              </button>
             )}
             {visibleColumns.level && (
-              <span
-                className="w-[100px] cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
+              <button
+                type="button"
+                className="w-[100px] text-left uppercase tracking-wider cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
                 onClick={() => handleSort("level")}
               >
                 Level <SortIcon field="level" />
-              </span>
+              </button>
             )}
             {visibleColumns.source && (
-              <span
-                className="w-[180px] cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
+              <button
+                type="button"
+                className="w-[180px] text-left uppercase tracking-wider cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
                 onClick={() => handleSort("source")}
               >
                 Source <SortIcon field="source" />
-              </span>
+              </button>
             )}
             {visibleColumns.eventId && (
-              <span
-                className="w-[80px] cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
+              <button
+                type="button"
+                className="w-[80px] text-left uppercase tracking-wider cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
                 onClick={() => handleSort("event_id")}
               >
                 Event ID <SortIcon field="event_id" />
-              </span>
+              </button>
             )}
             {visibleColumns.message && <span className="flex-1">Message</span>}
             <span className="w-[80px]" />
           </div>
 
           {/* Table Body */}
-          <div className="flex-1 overflow-y-auto">
+          <div ref={eventsContainerRef} role="grid" aria-label="Event log entries" className="flex-1 overflow-y-auto">
             {loading ? (
               Array.from({ length: 10 }).map((_, i) => (
                 <div key={i} className="flex items-center px-4 h-[40px] gap-3">
@@ -1738,70 +1877,86 @@ export default function EventViewer() {
                   <div className="flex-1 h-3 shimmer" />
                 </div>
               ))
-            ) : !result || result.entries.length === 0 ? (
+            ) : !result || result.entries.length === 0 || filteredEntries.length === 0 ? (
               <div className="flex items-center justify-center h-32 text-text-tertiary text-[13px]">
                 No events found matching your criteria
               </div>
             ) : (
-              filteredEntries.map((log, idx) => {
-                const expanded = expandedRow === idx;
-                const matchHighlight = findMatches.includes(idx) && findIndex >= 0 && findMatches[findIndex] === idx;
-                return (
-                  <div key={idx} className="border-b border-border">
-                    <div
-                      className={`flex items-center px-4 h-[40px] text-[13px]
-                                 cursor-pointer transition-colors duration-150
-                                 hover:bg-surface
-                                 ${matchHighlight ? "bg-accent/10 border-l-2 border-accent" : idx % 2 === 0 ? "bg-transparent" : "bg-surface"}
-                                 ${expanded ? "bg-surface-hover" : ""}`}
-                      onClick={() => handleExpandRow(idx, log)}
-                    >
-                      {visibleColumns.time && (
-                        <span className="w-[160px] text-text-secondary text-[12px] font-mono tabular-nums truncate">
-                          {log.time_created}
-                        </span>
-                      )}
-                      {visibleColumns.level && (
-                        <span className="w-[100px]">
-                          <span className={`inline-flex items-center h-5 px-2 rounded-full text-[10px] font-semibold ${levelBadge(log.level)}`}>
-                            {log.level}
+              <>
+                {eventsPaddingTop > 0 && <div style={{ height: eventsPaddingTop }} aria-hidden="true" />}
+                {virtualEventItems.map(({ index: idx }) => {
+                  const log = filteredEntries[idx];
+                  const expanded = expandedRow === idx;
+                  const matchHighlight = findMatches.includes(idx) && findIndex >= 0 && findMatches[findIndex] === idx;
+                  return (
+                    <div key={idx} ref={expanded ? expandedRowRef : undefined} className="border-b border-border">
+                      <div
+                        role="row"
+                        tabIndex={0}
+                        aria-expanded={expanded}
+                        className={`flex items-center px-4 h-[40px] text-[13px]
+                                   cursor-pointer transition-colors duration-150
+                                   hover:bg-surface
+                                   ${matchHighlight ? "bg-accent/10 border-l-2 border-accent" : idx % 2 === 0 ? "bg-transparent" : "bg-surface"}
+                                   ${expanded ? "bg-surface-hover" : ""}`}
+                        onClick={() => handleExpandRow(idx, log)}
+                        onKeyDown={(e) => {
+                          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                            e.preventDefault();
+                            handleExpandRow(idx, log);
+                          }
+                        }}
+                      >
+                        {visibleColumns.time && (
+                          <span className="w-[160px] text-text-secondary text-[12px] font-mono tabular-nums truncate">
+                            {log.time_created}
                           </span>
+                        )}
+                        {visibleColumns.level && (
+                          <span className="w-[100px]">
+                            <span className={`inline-flex items-center h-5 px-2 rounded-full text-[10px] font-semibold ${levelBadge(log.level)}`}>
+                              {log.level}
+                            </span>
+                          </span>
+                        )}
+                        {visibleColumns.source && (
+                          <span className="w-[180px] text-text-secondary truncate text-[12px]">
+                            {log.source}
+                          </span>
+                        )}
+                        {visibleColumns.eventId && (
+                          <span className="w-[80px] text-text-tertiary font-mono text-[12px] tabular-nums">
+                            {log.event_id}
+                          </span>
+                        )}
+                        {visibleColumns.message && (
+                          <span className="flex-1 text-text-secondary truncate pr-2 text-[12.5px]">
+                            {log.message}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={isBookmarked(log) ? "Remove bookmark" : "Bookmark this event"}
+                          onClick={(e) => { e.stopPropagation(); toggleBookmark(log, idx); }}
+                          className={`w-6 h-6 rounded flex items-center justify-center transition-all shrink-0
+                                     ${isBookmarked(log) ? "text-amber-400" : "text-text-tertiary hover:text-amber-400/60"}`}
+                          title={isBookmarked(log) ? "Remove bookmark" : "Bookmark this event"}
+                        >
+                          <Bookmark className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Suppress ${log.source} #${log.event_id}`}
+                          onClick={(e) => { e.stopPropagation(); addSuppression(log.source, log.event_id); }}
+                          className="w-6 h-6 rounded flex items-center justify-center text-text-tertiary hover:text-rose-400/60 transition-all shrink-0"
+                          title={`Suppress ${log.source} #${log.event_id}`}
+                        >
+                          <EyeOff className="w-3 h-3" />
+                        </button>
+                        <span className="w-[32px] flex justify-center text-text-tertiary">
+                          {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                         </span>
-                      )}
-                      {visibleColumns.source && (
-                        <span className="w-[180px] text-text-secondary truncate text-[12px]">
-                          {log.source}
-                        </span>
-                      )}
-                      {visibleColumns.eventId && (
-                        <span className="w-[80px] text-text-tertiary font-mono text-[12px] tabular-nums">
-                          {log.event_id}
-                        </span>
-                      )}
-                      {visibleColumns.message && (
-                        <span className="flex-1 text-text-secondary truncate pr-2 text-[12.5px]">
-                          {log.message}
-                        </span>
-                      )}
-                      <button
-                        onClick={(e) => { e.stopPropagation(); toggleBookmark(log, idx); }}
-                        className={`w-6 h-6 rounded flex items-center justify-center transition-all shrink-0
-                                   ${isBookmarked(log) ? "text-amber-400" : "text-text-tertiary hover:text-amber-400/60"}`}
-                        title={isBookmarked(log) ? "Remove bookmark" : "Bookmark this event"}
-                      >
-                        <Bookmark className="w-3 h-3" />
-                      </button>
-                      <button
-                        onClick={(e) => { e.stopPropagation(); addSuppression(log.source, log.event_id); }}
-                        className="w-6 h-6 rounded flex items-center justify-center text-text-tertiary hover:text-rose-400/60 transition-all shrink-0"
-                        title={`Suppress ${log.source} #${log.event_id}`}
-                      >
-                        <EyeOff className="w-3 h-3" />
-                      </button>
-                      <span className="w-[32px] flex justify-center text-text-tertiary">
-                        {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                      </span>
-                    </div>
+                      </div>
 
                     {expanded && (
                       <div className="px-6 py-4 bg-surface border-t border-border animate-fade-in">
@@ -1920,7 +2075,7 @@ export default function EventViewer() {
                             {fullMessage || log.message}
                           </p>
                         ) : (
-                          <div className="max-h-[400px] overflow-y-auto rounded-lg bg-black/30 border border-border p-3">
+                          <div className="max-h-[400px] overflow-y-auto rounded-lg bg-[#0d1117] text-[#e6edf3] border border-border p-3">
                             {xmlContent ? (
                               <pre className="text-[11.5px] leading-[1.6] font-mono">
                                 {highlightXml(xmlContent)}
@@ -1934,7 +2089,9 @@ export default function EventViewer() {
                     )}
                   </div>
                 );
-              })
+              })}
+              {eventsPaddingBottom > 0 && <div style={{ height: eventsPaddingBottom }} aria-hidden="true" />}
+              </>
             )}
           </div>
 
@@ -1955,7 +2112,7 @@ export default function EventViewer() {
                   className="glass-input h-7 px-2 text-[11px] cursor-pointer appearance-auto bg-surface border-border"
                 >
                   {pageSizeOptions.map((n) => (
-                    <option key={n} value={n} className="bg-[#1a1a2e]">
+                    <option key={n} value={n} className="bg-surface">
                       {n} per page
                     </option>
                   ))}
@@ -1964,6 +2121,8 @@ export default function EventViewer() {
 
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
+                  aria-label="Previous page"
                   onClick={() => fetchLogs(page - 1)}
                   disabled={page === 0 || loading}
                   className="flex items-center justify-center w-7 h-7 rounded-md
@@ -1976,6 +2135,8 @@ export default function EventViewer() {
                   {page + 1} / {totalPages || 1}
                 </span>
                 <button
+                  type="button"
+                  aria-label="Next page"
                   onClick={() => fetchLogs(page + 1)}
                   disabled={page >= totalPages - 1 || loading}
                   className="flex items-center justify-center w-7 h-7 rounded-md

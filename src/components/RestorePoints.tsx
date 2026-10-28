@@ -82,7 +82,7 @@ export default function RestorePoints() {
   const [confirmRestore, setConfirmRestore] = useState<RestorePoint | null>(null);
   const [creating, setCreating] = useState(false);
   const { isAdmin, promptAdmin } = useAdmin();
-  const isVisible = usePageVisible("restore");
+  const isVisible = usePageVisible("restorepoints");
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;

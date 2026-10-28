@@ -1,17 +1,37 @@
-import React, { useEffect, useState, useCallback, useMemo, useRef, createContext, useContext, Suspense } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef, useId, createContext, useContext, Suspense } from "react";
 import { api } from "../api";
 import { open } from "@tauri-apps/plugin-shell";
-import { ShieldAlert, ShieldCheck, X, Info, ArrowUpCircle } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ShieldAlert, ShieldCheck, X, Info, ArrowUpCircle, Search } from "lucide-react";
 import { useToast } from "./ToastProvider";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import { checkForUpdates, type UpdateInfo } from "../utils/updateChecker";
 import TitleBar from "./TitleBar";
 import Sidebar from "./Sidebar";
 import Dashboard from "./Dashboard";
 import ExportButton from "./ExportButton";
 import CommandPalette from "./CommandPalette";
+import {
+  NavigationIntentContext,
+  useNavigationIntentController,
+  type NavigationIntentInput,
+} from "../hooks/useNavigationIntent";
 import type { AlertRule, FiredAlert } from "../types";
 
-/* ─── Lazy-loaded page components ─── */
+/* ─── Lazy-loaded Fluent Pivot Hub components (15-Hub IA) ─── */
+const ProcessesHub = React.lazy(() => import("./hubs/ProcessesHub"));
+const PerfHardwareHub = React.lazy(() => import("./hubs/PerfHardwareHub"));
+const StartupTasksHub = React.lazy(() => import("./hubs/StartupTasksHub"));
+const StabilityCenterHub = React.lazy(() => import("./hubs/StabilityCenterHub"));
+const NetworkHub = React.lazy(() => import("./hubs/NetworkHub"));
+const SecurityHub = React.lazy(() => import("./hubs/SecurityHub"));
+const RepairUtilitiesHub = React.lazy(() => import("./hubs/RepairUtilitiesHub"));
+const ServicesDriversHub = React.lazy(() => import("./hubs/ServicesDriversHub"));
+const ProgramsUpdatesHub = React.lazy(() => import("./hubs/ProgramsUpdatesHub"));
+const RegistryEnvHub = React.lazy(() => import("./hubs/RegistryEnvHub"));
+const RecoverySnapshotsHub = React.lazy(() => import("./hubs/RecoverySnapshotsHub"));
+
+/* ─── Lazy-loaded standalone & legacy direct-route page components ─── */
 const ProcessManager = React.lazy(() => import("./ProcessManager"));
 const ServicesManager = React.lazy(() => import("./ServicesManager"));
 const EventViewer = React.lazy(() => import("./EventViewer"));
@@ -60,7 +80,8 @@ export function useAdmin() {
 }
 
 /* ─── Navigation Context ─── */
-const NavigateContext = createContext<(page: string) => void>(() => {});
+export type NavigateFn = (page: string, intent?: NavigationIntentInput) => void;
+const NavigateContext = createContext<NavigateFn>(() => {});
 
 export function useNavigate() {
   return useContext(NavigateContext);
@@ -68,9 +89,17 @@ export function useNavigate() {
 
 /* ─── Page Visibility Context ─── */
 const PageVisibilityContext = createContext<string>("dashboard");
+export const PageActiveContext = createContext<boolean | null>(null);
 
-export function usePageVisible(pageId: string): boolean {
+export function useIsPageActive(): boolean {
+  const slotActive = useContext(PageActiveContext);
+  return slotActive ?? true;
+}
+
+export function usePageVisible(pageId: PageId): boolean {
+  const slotActive = useContext(PageActiveContext);
   const activePage = useContext(PageVisibilityContext);
+  if (slotActive !== null) return slotActive;
   return activePage === pageId;
 }
 
@@ -105,6 +134,25 @@ function AdminPrompt({ onClose }: { onClose: () => void }) {
   const [relaunching, setRelaunching] = useState(false);
   const [launched, setLaunched] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const gotItBtnRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+
+  useDialogFocusTrap(dialogRef, true, { onClose });
+
+  useEffect(() => {
+    if (!launched) return;
+    gotItBtnRef.current?.focus();
+    const timer = window.setTimeout(() => {
+      try {
+        getCurrentWindow().destroy().catch(() => {});
+      } catch {
+        // Ignore in non-Tauri browser/test environments
+      }
+      onClose();
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [launched, onClose]);
 
   const handleRelaunch = async () => {
     setRelaunching(true);
@@ -124,75 +172,85 @@ function AdminPrompt({ onClose }: { onClose: () => void }) {
     }
   };
 
-  if (launched) {
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in">
-        <div className="glass-panel-strong w-[420px] p-6 flex flex-col gap-4 animate-slide-up">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center justify-center w-10 h-10 rounded-full bg-success/15">
-              <ShieldCheck className="w-5 h-5 text-success" />
-            </div>
-            <div>
-              <h3 className="text-[14px] font-semibold text-text-primary">Admin Instance Launched</h3>
-              <p className="text-[12px] text-text-secondary">A new window with admin privileges is opening</p>
-            </div>
-          </div>
-          <p className="text-[13px] text-text-secondary leading-relaxed">
-            Switch to the new admin window for full access to all features.
-            You can keep this window open or close it from the taskbar.
-          </p>
-          <div className="flex justify-end pt-1">
-            <button onClick={onClose}
-              className="h-8 px-4 rounded-lg text-[12.5px] font-medium bg-accent/90 text-black hover:bg-accent transition-colors duration-200 flex items-center gap-2">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Got It
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in">
-      <div className="glass-panel-strong w-[420px] p-6 flex flex-col gap-4 animate-slide-up">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center justify-center w-10 h-10 rounded-full bg-warning/15">
-            <ShieldAlert className="w-5 h-5 text-warning" />
-          </div>
-          <div>
-            <h3 className="text-[14px] font-semibold text-text-primary">Administrator Required</h3>
-            <p className="text-[12px] text-text-secondary">This action needs elevated privileges</p>
-          </div>
-        </div>
-        <p className="text-[13px] text-text-secondary leading-relaxed">
-          Some features require administrator privileges to function properly, including:
-        </p>
-        <ul className="text-[12.5px] text-text-secondary list-disc list-inside space-y-1 ml-1">
-          <li>Quick Tools (SFC, DISM, Check Disk, etc.)</li>
-          <li>Starting/stopping/restarting services</li>
-          <li>Killing protected processes</li>
-          <li>Accessing Security event logs</li>
-        </ul>
-        <p className="text-[13px] text-text-secondary leading-relaxed">
-          Would you like to relaunch the application as Administrator?
-        </p>
-        {error && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-danger/10 border border-danger/20">
-            <span className="text-[12px] text-danger/80">{error}</span>
-          </div>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="glass-panel-strong w-[420px] p-6 flex flex-col gap-4 animate-slide-up"
+      >
+        {launched ? (
+          <>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center justify-center w-10 h-10 rounded-full bg-success/15">
+                <ShieldCheck className="w-5 h-5 text-success" />
+              </div>
+              <div>
+                <h3 id={titleId} className="text-[14px] font-semibold text-text-primary">Admin Instance Launched</h3>
+                <p className="text-[12px] text-text-secondary">Switching to the elevated window automatically</p>
+              </div>
+            </div>
+            <p className="text-[13px] text-text-secondary leading-relaxed">
+              The elevated Administrator instance is opening now, and this non-admin window will close automatically.
+            </p>
+            <div className="flex justify-end pt-1">
+              <button
+                ref={gotItBtnRef}
+                type="button"
+                onClick={onClose}
+                className="h-8 px-4 rounded-lg text-[12.5px] font-medium bg-accent/90 text-on-accent hover:bg-accent transition-colors duration-200 flex items-center gap-2"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Close Now
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center justify-center w-10 h-10 rounded-full bg-warning/15">
+                <ShieldAlert className="w-5 h-5 text-warning" />
+              </div>
+              <div>
+                <h3 id={titleId} className="text-[14px] font-semibold text-text-primary">Administrator Required</h3>
+                <p className="text-[12px] text-text-secondary">This action needs elevated privileges</p>
+              </div>
+            </div>
+            <p className="text-[13px] text-text-secondary leading-relaxed">
+              Some features require administrator privileges to function properly, including:
+            </p>
+            <ul className="text-[12.5px] text-text-secondary list-disc list-inside space-y-1 ml-1">
+              <li>Quick Tools (SFC, DISM, Check Disk, etc.)</li>
+              <li>Starting/stopping/restarting services</li>
+              <li>Killing protected processes</li>
+              <li>Accessing Security event logs</li>
+            </ul>
+            <p className="text-[13px] text-text-secondary leading-relaxed">
+              Would you like to relaunch the application as Administrator?
+            </p>
+            {error && (
+              <div role="alert" className="flex items-center gap-2 px-3 py-2 rounded-lg bg-danger/10 border border-danger/20">
+                <span className="text-[12px] text-danger/80">{error}</span>
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={onClose}
+                className="h-8 px-4 rounded-lg text-[12.5px] font-medium bg-surface-hover text-text-secondary hover:bg-surface transition-colors duration-200 border border-border">
+                Not Now
+              </button>
+              <button type="button" onClick={handleRelaunch} disabled={relaunching}
+                className="h-8 px-4 rounded-lg text-[12.5px] font-medium bg-accent/90 text-on-accent hover:bg-accent disabled:opacity-50 transition-colors duration-200 flex items-center gap-2">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                {relaunching ? "Launching..." : "Relaunch as Admin"}
+              </button>
+            </div>
+          </>
         )}
-        <div className="flex justify-end gap-2 pt-1">
-          <button onClick={onClose}
-            className="h-8 px-4 rounded-lg text-[12.5px] font-medium bg-surface-hover text-text-secondary hover:bg-surface transition-colors duration-200 border border-border">
-            Not Now
-          </button>
-          <button onClick={handleRelaunch} disabled={relaunching}
-            className="h-8 px-4 rounded-lg text-[12.5px] font-medium bg-accent/90 text-black hover:bg-accent disabled:opacity-50 transition-colors duration-200 flex items-center gap-2">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            {relaunching ? "Launching..." : "Relaunch as Admin"}
-          </button>
-        </div>
       </div>
     </div>
   );
@@ -207,22 +265,22 @@ interface LayoutProps {
 
 const PAGE_TITLES: Record<string, string> = {
   dashboard:       "Dashboard",
-  processes:       "Process Manager",
-  services:        "Services",
+  processes:       "Processes & Apps",
+  services:        "Services & Drivers",
   eventviewer:     "Event Viewer",
   appinsights:     "App Insights",
   serviceinsights: "Service Insights",
-  quicktools:      "Quick Tools",
-  bsod:            "BSOD Analyzer",
+  quicktools:      "Repair & OS Tools",
+  bsod:            "Stability & Crash Center",
   hardware:        "Hardware Health",
-  startup:         "Startup Manager",
-  network:         "Network Diagnostics",
+  startup:         "Startup & Tasks",
+  network:         "Network & Hosts",
   settings:        "Settings",
   restorepoints:   "Restore Points",
   drivers:         "Driver Manager",
   taskscheduler:   "Task Scheduler",
-  programs:        "Installed Programs",
-  diskanalyzer:    "Disk Analyzer",
+  programs:        "Programs & Updates",
+  diskanalyzer:    "Storage & Disks",
   firewall:        "Firewall Manager",
   windowsupdate:   "Windows Update",
   users:           "Users",
@@ -230,68 +288,68 @@ const PAGE_TITLES: Record<string, string> = {
   envvars:         "Environment Variables",
   hostsfile:       "Hosts File Editor",
   powerplans:      "Power Plans",
-  perfmon:         "Performance Monitor",
-  registry:        "Registry Browser",
+  perfmon:         "Performance & Hardware",
+  registry:        "Registry & Environment",
   reliability:     "Reliability History",
   ostools:         "OS Tools",
-  snapshots:       "System Snapshots",
-  security:        "Security Dashboard",
+  snapshots:       "Recovery & Snapshots",
+  security:        "Security & Firewall",
   smartalerts:     "Smart Alerts",
   crashtimeline:   "Crash Timeline",
 };
 
 const PAGE_DESCRIPTIONS: Record<string, string> = {
-  dashboard:       "Overview of your system's health. Monitor real-time CPU, RAM, GPU, and disk usage with live sparkline graphs (click any to expand). GPU gauge and CPU clock speed display. Memory composition bar showing used, cached, paged pool, and available memory. Extended 120-point history. The health score aggregates key metrics into a 0–100 rating with per-category breakdowns.",
-  processes:       "View all running processes with CPU, memory, and disk I/O. Click any process to open a detail panel with PID, path, threads, start time, CPU Affinity editor, loaded DLLs inspector, VirusTotal hash scanner, and network connections viewer. End process trees, suspend/resume processes, and set efficiency mode. Toggle tree view, group by app name, or customize visible columns. Export to CSV. Star processes as favorites.",
-  services:        "Manage Windows services. Start, stop, or restart services. Change startup type between Automatic, Manual, and Disabled. Click a service row to see its details in a side panel. Some actions require administrator privileges.",
+  dashboard:       "Overview of your system's health with guided symptom workflows ('What issue are you solving?') and live CPU, RAM, GPU, and disk telemetry. Click any sparkline to expand, click a Disk card to inspect storage on that drive, or inspect the 0–100 health score breakdown.",
+  processes:       "Unified Processes & Apps hub combining live process control, grouped App Insights, and cumulative App History. Inspect PIDs, CPU Affinity, loaded DLLs, VirusTotal SHA-256 hashes, and network sockets; terminate process trees, suspend/resume, or star cross-page favorites.",
+  services:        "Unified Services & Drivers hub combining Windows Service controls (Start, Stop, Restart, and Startup Type: Automatic, Manual, Disabled), WMI Service Insights with System event logs, and Driver Manager with signing and INF inspection.",
   eventviewer:     "Browse Windows event logs (System, Application, Security). Use preset date ranges (Today, 7 Days, 30 Days) or set a custom range. Filter by source name and severity level (Critical, Error, Warning). Click any row to expand its full message.",
   appinsights:     "Browse all running applications grouped by name. Click any app to open a detail panel showing its running processes, related event logs, executable path, and install directory. Use the search bar to filter. Star apps as favorites. Click 'View in Processes' to jump to the Process Manager.",
   serviceinsights: "Deep-dive into Windows services. Click any service to see its description, executable path, startup mode, dependencies, and related event logs in the side panel. Star services as favorites for quick access.",
-  quicktools:      "Run system maintenance and diagnostic tools. Select a tool from the categorized list (Repair, Network, Performance, Security, Diagnostics), read its description, then click Run. Output streams in real-time to the terminal below. Use PC Health Check to run a full automated routine.",
-  bsod:            "Analyze Blue Screen of Death (BSOD) crash dumps. Click a minidump file to see its analysis: bug check code, faulting module, and parameters. Click BSOD history entries to open a detail panel with error info and a 'Search Web for Fix' button for troubleshooting. Requires admin to access crash data.",
+  quicktools:      "Repair & OS Tools hub combining streaming CLI repairs (with exact command & duration previews, Stop/Cancel button, Quick Tune-Up ~60s, and Deep OS Repair 25–45m) alongside built-in Windows 11 management consoles (.msc/.exe).",
+  bsod:            "Stability & Crash Center unifying automated root-cause Crash Investigation hypotheses, ±5m correlated Crash Timeline, Minidump & BSOD Analyzer (with 1-click Driver/Process deep-links), and Windows Reliability History.",
   hardware:        "Monitor hardware health: CPU temperatures, GPU stats (NVIDIA), memory modules, and disk S.M.A.R.T. data including wear level and power-on hours. Data auto-refreshes every 5 seconds. Some sensors require administrator privileges.",
-  startup:         "Manage programs that start automatically with Windows. Toggle items on/off from Registry, Startup Folder, and Scheduled Tasks. View color-coded startup impact ratings (High, Medium, Low). Last BIOS time displayed in the header. Use 'What is this?' to look up unknown entries. HKLM and scheduled task changes require admin.",
-  network:         "Network diagnostic tools: view active TCP connections with process names, run ping and traceroute tests, perform DNS lookups, and check WiFi signal info. Use the tabs to switch between tools.",
+  startup:         "Startup & Tasks hub managing auto-start Registry/Folder/Logon items (with Last BIOS Time and boot impact ratings) alongside the full Windows Task Scheduler.",
+  network:         "Network & Hosts hub combining active TCP sockets, streaming Ping & Traceroute, DNS lookups, Wi-Fi signal telemetry, and the Windows Hosts File Editor.",
   settings:        "Configure application preferences including refresh intervals, theme, process auto-refresh, system tray behavior (minimize to tray on close), notification alert thresholds for CPU/RAM, and network defaults.",
   restorepoints:   "View and manage Windows System Restore points. See existing restore points with creation dates and types. Create new restore points or restore your system to a previous state. Requires administrator privileges.",
   drivers:         "View all installed device drivers. Filter by device class or status. See driver version, signing status, and identify problem devices. Click any driver for detailed information.",
   taskscheduler:   "Browse and manage all Windows scheduled tasks. Filter by state and trigger type. Enable/disable tasks, run them on demand, and view last run results. Requires administrator for modifications.",
-  programs:        "View all installed programs with version, publisher, and size. Search and filter the list. Uninstall programs with confirmation. Toggle system component visibility.",
+  programs:        "Programs & Updates hub combining Installed Programs (search, filter, uninstall) with Windows Update history and pending KB checks.",
   diskanalyzer:    "Analyze and manage disk space, partitions, and volumes. Visual partition layout per physical disk like Disk Management. Drill into folders with treemap, find largest files, and view file type breakdown (full drive or Users only). Disk cleanup to reclaim temp files and Recycle Bin space. Optimize drives (defrag HDD / TRIM SSD) and run error checks. Mount and eject ISO/VHD images. View BitLocker encryption status, Storage Sense configuration, and disk quotas. Change drive letters and format volumes (admin required). Browse shadow copy snapshots.",
   firewall:        "Manage Windows Firewall rules. Create custom rules or use presets for gaming, development, and services. Toggle rules on/off, delete rules, and filter by direction, action, and state. Click a rule for full details. Add Rule opens a side panel with a form and categorized presets that pre-fill the form.",
   windowsupdate:   "View Windows Update history and check for pending updates. See installation status, KB articles, and support links. Filter by status.",
   users:           "View all logged-in user sessions with their CPU, memory, and process usage. See session status, logon times, and sign out users. Auto-refreshes every 5 seconds.",
-  apphistory:      "View per-application resource usage aggregated from all running processes. Summary stat cards for total apps, CPU, memory, and disk I/O. Sortable table with search filter and auto-refresh every 10 seconds.",
+  apphistory:      "View per-application resource usage aggregated from all running processes. Summary stat cards for total apps, cumulative CPU time, memory, and disk I/O. Sortable table with search filter and auto-refresh every 10 seconds.",
   envvars:         "Manage user and system environment variables. Edit values inline, add new variables, delete existing ones. Special PATH editor with drag-to-reorder and arrow buttons. Export variables as JSON backup. System variable changes require administrator privileges.",
-  hostsfile:       "Edit the Windows hosts file to map hostnames to IP addresses. Toggle entries on/off, add new entries, import popular ad-blocking and malware blocklists (StevenBlack, OISD). Preview imports before merging. Saving requires administrator privileges.",
+  hostsfile:       "Edit the Windows hosts file to map hostnames to IP addresses. Toggle entries on/off, add new entries, Discard unsaved edits, Restore Default Windows loopback hosts, or import curated blocklists (StevenBlack, OISD). Saving requires administrator privileges.",
   powerplans:      "View and switch between Windows power plans. See active plan details, power settings (display timeout, sleep), and delete custom plans. Quick-switch between Balanced, High Performance, and Power Saver profiles.",
-  perfmon:         "Full-page performance monitoring with live-updating charts for CPU, Memory, GPU, Network (up/down), and Disk I/O (read/write). Configurable time windows (1m to 1h). Per-core CPU breakdown. Export performance data to CSV.",
-  registry:        "Browse Windows Registry keys and values in a tree view. Navigate HKCU and HKLM hives. Search for keys and values. Read-only by default with opt-in edit mode for advanced users. Common registry tweaks available as presets. HKLM writes require administrator.",
+  perfmon:         "Performance & Hardware hub combining live time-series CPU, Memory, GPU, Network, and Disk I/O charts with CPU/GPU thermal sensors, RAM modules, S.M.A.R.T. health, and Windows Power Plans.",
+  registry:        "Registry & Environment hub combining a read-only-by-default Registry Browser (with reversible Common Tweaks, automatic pre-edit local Backups, 1-click Restore, and .reg export) alongside User/System Environment Variables.",
   reliability:     "View Windows Reliability History with a daily stability index chart (1–10), event category icon rows (App Failures, Windows Failures, Misc Failures, Warnings, Info), and a filterable event timeline. Click any day on the chart to drill into that day's events. Toggle between daily and weekly aggregation views. Click any event row to open a structured detail panel with full message, source, and a 'Search Web for Fix' button. Export to CSV or JSON.",
   ostools:         "A searchable, categorized catalog of Windows 11's built-in diagnostic and reporting tools. Filter by category (System Info, Repair, Network, Security, Events, Administration) or search by name. Click any card to expand its detailed description. Click Launch to open the tool in its own native window — Windows handles UAC elevation automatically for tools that require it.",
-  snapshots:       "Take point-in-time snapshots of your system's software configuration (installed programs, services, startup items, drivers, environment variables). Compare any two snapshots to see exactly what changed — installations, service modifications, driver updates, and more. Essential for tracking changes before and after updates or troubleshooting.",
-  security:        "One-page security health check: Windows Defender status, firewall profiles, BitLocker encryption, UAC level, open/suspicious listening ports, and pending security updates. Computes an overall security score with a prioritized issue list.",
+  snapshots:       "Recovery & Snapshots hub combining Windows System Restore Points with point-in-time configuration Snapshots (diffing installed programs, services, startup items, drivers, and environment variables with 1-click deep-links).",
+  security:        "Security & Firewall hub combining Defender status, Firewall profiles, BitLocker, UAC, and suspicious listening-port PID links alongside full Inbound/Outbound Windows Firewall rule management.",
   smartalerts:     "Proactive background monitoring with configurable thresholds. Set alerts for high CPU/RAM, low disk space, critical event log errors, and BSOD minidumps. Polls automatically on a configurable interval and fires in-app notifications when conditions are met. Alert history is persisted locally.",
   crashtimeline:   "Unified crash investigation timeline correlating BSOD minidumps, Kernel-Power unexpected shutdowns (ID 41), Windows Error Reporting app crashes, Reliability Monitor failures, driver events, and critical system log errors into a single chronological view. Events occurring within 5 minutes of a crash are highlighted as correlated. Filter by event type, search by keyword, or toggle 'near crashes only' to focus on the most relevant pre-crash activity.",
 };
 
-const PAGE_COMPONENTS: Record<string, React.ComponentType> = {
+const PAGE_COMPONENTS = {
   dashboard: Dashboard,
-  processes: ProcessManager,
-  services: ServicesManager,
+  processes: ProcessesHub,
+  services: ServicesDriversHub,
   eventviewer: EventViewer,
   appinsights: AppInsights,
   serviceinsights: ServiceInsights,
-  quicktools: QuickTools,
-  bsod: BsodAnalyzer,
+  quicktools: RepairUtilitiesHub,
+  bsod: StabilityCenterHub,
   hardware: HardwareHealth,
-  startup: StartupManager,
-  network: NetworkDiagnostics,
+  startup: StartupTasksHub,
+  network: NetworkHub,
   settings: SettingsPage,
   restorepoints: RestorePoints,
   drivers: DriverManager,
   taskscheduler: TaskScheduler,
-  programs: InstalledPrograms,
+  programs: ProgramsUpdatesHub,
   diskanalyzer: DiskAnalyzer,
   firewall: FirewallViewer,
   windowsupdate: WindowsUpdate,
@@ -300,15 +358,29 @@ const PAGE_COMPONENTS: Record<string, React.ComponentType> = {
   envvars: EnvironmentVars,
   hostsfile: HostsFileEditor,
   powerplans: PowerPlanManager,
-  perfmon: PerformanceMonitor,
-  registry: RegistryBrowser,
+  perfmon: PerfHardwareHub,
+  registry: RegistryEnvHub,
   reliability: ReliabilityHistory,
   ostools:    OsTools,
-  snapshots:  SystemSnapshots,
-  security:   SecurityDashboard,
+  snapshots:  RecoverySnapshotsHub,
+  security:   SecurityHub,
   smartalerts: SmartAlerts,
   crashtimeline: CrashTimeline,
-};
+  // Preserve reference to ProcessManager/ServicesManager/QuickTools/BsodAnalyzer/StartupManager/NetworkDiagnostics/InstalledPrograms/PerformanceMonitor/RegistryBrowser/SystemSnapshots/SecurityDashboard for legacy type safety
+  _legacy_processes: ProcessManager,
+  _legacy_services: ServicesManager,
+  _legacy_quicktools: QuickTools,
+  _legacy_bsod: BsodAnalyzer,
+  _legacy_startup: StartupManager,
+  _legacy_network: NetworkDiagnostics,
+  _legacy_programs: InstalledPrograms,
+  _legacy_perfmon: PerformanceMonitor,
+  _legacy_registry: RegistryBrowser,
+  _legacy_snapshots: SystemSnapshots,
+  _legacy_security: SecurityDashboard,
+} as const satisfies Record<string, React.ComponentType>;
+
+export type PageId = keyof typeof PAGE_COMPONENTS;
 
 /* ─── Page Loading Fallback ─── */
 function PageFallback() {
@@ -350,16 +422,18 @@ function KeepAlivePages({ activePage }: { activePage: string }) {
   return (
     <>
       {pageOrder.map((pageId) => {
-        const Component = PAGE_COMPONENTS[pageId] || Dashboard;
+        const Component = PAGE_COMPONENTS[pageId as PageId] || Dashboard;
         const isActive = pageId === activePage;
         return (
           <div
             key={pageId}
             className={isActive ? "flex flex-col flex-1 min-h-0 animate-fade-in" : "hidden"}
           >
-            <Suspense fallback={<PageFallback />}>
-              <Component />
-            </Suspense>
+            <PageActiveContext.Provider value={isActive}>
+              <Suspense fallback={<PageFallback />}>
+                <Component />
+              </Suspense>
+            </PageActiveContext.Provider>
           </div>
         );
       })}
@@ -385,11 +459,17 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
 
   // Zoom state — persisted in localStorage
   const [zoomLevel, setZoomLevel] = useState(() => {
-    const saved = localStorage.getItem('app-zoom-level');
-    return saved ? parseFloat(saved) : 1.0;
+    try {
+      const saved = localStorage.getItem('app-zoom-level');
+      const parsed = saved ? parseFloat(saved) : 1.0;
+      return Number.isFinite(parsed) ? Math.min(2.0, Math.max(0.6, parsed)) : 1.0;
+    } catch {
+      return 1.0;
+    }
   });
   const [showZoomIndicator, setShowZoomIndicator] = useState(false);
   const zoomTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasMountedZoomRef = useRef(false);
 
   // Theme state
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
@@ -409,7 +489,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
         e.preventDefault();
         setZoomLevel(prev => {
           const delta = e.deltaY > 0 ? -0.05 : 0.05;
-          const next = Math.round(Math.min(1.6, Math.max(0.6, prev + delta)) * 100) / 100;
+          const next = Math.round(Math.min(2.0, Math.max(0.6, prev + delta)) * 100) / 100;
           localStorage.setItem('app-zoom-level', String(next));
           return next;
         });
@@ -419,7 +499,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
       if (e.ctrlKey && (e.key === '=' || e.key === '+')) {
         e.preventDefault();
         setZoomLevel(prev => {
-          const next = Math.round(Math.min(1.6, prev + 0.05) * 100) / 100;
+          const next = Math.round(Math.min(2.0, prev + 0.05) * 100) / 100;
           localStorage.setItem('app-zoom-level', String(next));
           return next;
         });
@@ -444,11 +524,23 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
     };
   }, []);
 
-  // Show transient zoom indicator when zoom changes
+  // Apply native WebView2 zoom & show transient zoom indicator on user-initiated zoom changes
   useEffect(() => {
+    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+      import("@tauri-apps/api/webview")
+        .then(({ getCurrentWebview }) => getCurrentWebview().setZoom(zoomLevel))
+        .catch(() => {});
+    }
+    if (!hasMountedZoomRef.current) {
+      hasMountedZoomRef.current = true;
+      return;
+    }
     setShowZoomIndicator(true);
     if (zoomTimerRef.current) clearTimeout(zoomTimerRef.current);
     zoomTimerRef.current = setTimeout(() => setShowZoomIndicator(false), 2000);
+    return () => {
+      if (zoomTimerRef.current) clearTimeout(zoomTimerRef.current);
+    };
   }, [zoomLevel]);
 
   // Apply theme to document
@@ -481,22 +573,26 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
   // Background Smart Alerts monitoring
   const lastAlertNotificationRef = useRef<Map<string, number>>(new Map());
   const isAlertCheckingRef = useRef(false);
+  const activePageRef = useRef(activePage);
+  activePageRef.current = activePage;
   useEffect(() => {
     let timer: ReturnType<typeof setInterval>;
     let isCancelled = false;
 
     const runAlertCheck = async () => {
-      if (isAlertCheckingRef.current) return;
+      // Skip background poll while SmartAlerts view is foreground-active
+      if (isAlertCheckingRef.current || activePageRef.current === "smartalerts") return;
       isAlertCheckingRef.current = true;
       try {
         let rules: AlertRule[] = [];
         const stored = localStorage.getItem("smart_alert_rules");
         if (stored) {
           try {
-            rules = JSON.parse(stored);
+            const parsed = JSON.parse(stored);
+            if (Array.isArray(parsed)) rules = parsed;
           } catch {}
         }
-        if (!rules || rules.length === 0) {
+        if (rules.length === 0) {
           rules = await api.maintenance.getDefaultAlertRules();
         }
 
@@ -534,15 +630,31 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
       }
     };
 
+    const getIntervalMs = () => {
+      const savedSec = Number(localStorage.getItem("smart_alert_interval_sec") || "60");
+      return Math.max(15, Number.isFinite(savedSec) ? savedSec : 60) * 1000;
+    };
+
+    const scheduleTimer = () => {
+      if (timer) clearInterval(timer);
+      timer = setInterval(runAlertCheck, getIntervalMs());
+    };
+
     const initialTimeout = setTimeout(() => {
       runAlertCheck();
-      timer = setInterval(runAlertCheck, 90_000);
+      scheduleTimer();
     }, 8_000);
+
+    const handleConfigChanged = () => {
+      scheduleTimer();
+    };
+    window.addEventListener("smart-alerts-config-changed", handleConfigChanged);
 
     return () => {
       isCancelled = true;
       clearTimeout(initialTimeout);
       if (timer) clearInterval(timer);
+      window.removeEventListener("smart-alerts-config-changed", handleConfigChanged);
     };
   }, [showToast]);
 
@@ -556,6 +668,9 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
   useEffect(() => {
     setShowPageInfo(false);
   }, [activePage]);
+
+  const navIntentController = useNavigationIntentController(onNavigate);
+  const handleNavigate = navIntentController.navigateWithIntent;
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -581,7 +696,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
       // Ctrl+, → Settings
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ",") {
         e.preventDefault();
-        onNavigate("settings");
+        handleNavigate("settings");
         return;
       }
 
@@ -590,7 +705,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
         const num = parseInt(e.key);
         if (num >= 1 && num <= 9 && SHORTCUT_PAGES[num - 1]) {
           e.preventDefault();
-          onNavigate(SHORTCUT_PAGES[num - 1]);
+          handleNavigate(SHORTCUT_PAGES[num - 1]);
           return;
         }
         // Ctrl+/ → toggle page info
@@ -611,7 +726,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onNavigate, showPageInfo, showAdminPrompt, commandPaletteOpen, toggleTheme]);
+  }, [handleNavigate, showPageInfo, showAdminPrompt, commandPaletteOpen, toggleTheme]);
 
   const adminValue = useMemo(() => ({ isAdmin, promptAdmin }), [isAdmin, promptAdmin]);
   const themeValue = useMemo(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
@@ -619,9 +734,10 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
   return (
     <ThemeContext.Provider value={themeValue}>
     <PageVisibilityContext.Provider value={activePage}>
-    <NavigateContext.Provider value={onNavigate}>
+    <NavigationIntentContext.Provider value={navIntentController}>
+    <NavigateContext.Provider value={handleNavigate}>
       <AdminContext.Provider value={adminValue}>
-      <div className="flex flex-col h-screen w-screen bg-bg-base overflow-hidden" style={{ zoom: zoomLevel }}>
+      <div className="flex flex-col h-screen w-screen bg-bg-base overflow-hidden">
         {/* Title Bar */}
         <TitleBar />
 
@@ -630,7 +746,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
           <div className="flex items-center justify-between px-4 h-9 bg-warning/10 border-b border-warning/20 shrink-0 animate-fade-in">
             <div className="flex items-center gap-2">
               <ShieldAlert className="w-3.5 h-3.5 text-warning" />
-              <span className="text-[12px] text-warning/90 font-medium">
+              <span className="text-[12px] text-warning font-medium">
                 Running without administrator privileges — some features may be limited.
               </span>
               <button
@@ -643,7 +759,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
             <button
               onClick={() => setBannerDismissed(true)}
               aria-label="Dismiss banner"
-              className="flex items-center justify-center w-6 h-6 rounded text-warning/50 hover:text-warning hover:bg-warning/10 transition-all"
+              className="flex items-center justify-center w-6 h-6 rounded text-warning hover:bg-warning/15 transition-all"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -653,7 +769,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
         {/* Main Area */}
         <div className="flex flex-1 min-h-0">
           {/* Sidebar */}
-          <Sidebar activePage={activePage} onNavigate={onNavigate} />
+          <Sidebar activePage={activePage} onNavigate={handleNavigate} />
 
           {/* Content */}
           <main className="flex-1 flex flex-col min-w-0 min-h-0">
@@ -667,6 +783,9 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
                   <div className="relative">
                     <button
                       id="page-info-btn"
+                      type="button"
+                      aria-label="How to use this page"
+                      aria-expanded={showPageInfo}
                       onClick={() => setShowPageInfo(!showPageInfo)}
                       className={`flex items-center justify-center w-6 h-6 rounded-full transition-all duration-200
                         ${showPageInfo
@@ -692,6 +811,8 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
                               </p>
                             </div>
                             <button
+                              type="button"
+                              aria-label="Close page help"
                               onClick={() => setShowPageInfo(false)}
                               className="flex items-center justify-center w-5 h-5 rounded text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all shrink-0"
                             >
@@ -704,7 +825,27 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
                   </div>
                 )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
+                {/* Windows 11 Command Palette Search Pill */}
+                <button
+                  type="button"
+                  onClick={() => setCommandPaletteOpen(true)}
+                  className="flex items-center justify-between gap-3 h-8 px-3 sm:min-w-[260px] rounded-full text-[12px]
+                             bg-surface border border-border text-text-secondary shadow-inner
+                             hover:bg-surface-hover hover:border-accent/35 hover:text-text-primary
+                             transition-all duration-150"
+                  title="Search tools, processes, or type > for actions (Ctrl+K)"
+                  aria-label="Open command palette (Ctrl+K)"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Search className="w-3.5 h-3.5 text-accent/80 shrink-0" />
+                    <span className="hidden sm:inline truncate">Search tools, processes, or &gt; actions...</span>
+                  </span>
+                  <kbd className="text-[10.5px] font-mono text-text-tertiary bg-bg-card px-1.5 py-0.5 rounded border border-border shrink-0">
+                    Ctrl+K
+                  </kbd>
+                </button>
+
                 {/* Update badge */}
                 {updateInfo && (
                   <button
@@ -718,18 +859,18 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
                     v{updateInfo.latestVersion} Available
                   </button>
                 )}
-                {activePage === "dashboard" && <ExportButton />}
+                <ExportButton />
                 {adminChecked && (
                   <div className="flex items-center gap-1.5">
                     {isAdmin ? (
                       <>
-                        <ShieldCheck className="w-3.5 h-3.5 text-success/60" />
-                        <span className="text-[11px] text-success/50 font-medium">Admin</span>
+                        <ShieldCheck className="w-3.5 h-3.5 text-success" />
+                        <span className="text-[11px] text-success font-medium">Admin</span>
                       </>
                     ) : (
                       <button
                         onClick={() => setShowAdminPrompt(true)}
-                        className="flex items-center gap-1.5 text-warning/50 hover:text-warning transition-colors"
+                        className="flex items-center gap-1.5 text-warning hover:underline transition-colors"
                       >
                         <ShieldAlert className="w-3.5 h-3.5" />
                         <span className="text-[11px] font-medium">Not Admin</span>
@@ -758,13 +899,16 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
         <CommandPalette
           open={commandPaletteOpen}
           onClose={() => setCommandPaletteOpen(false)}
-          onNavigate={onNavigate}
+          onNavigate={handleNavigate}
           activePage={activePage}
         />
 
         {/* Zoom level indicator */}
         {showZoomIndicator && (
           <div
+            role="status"
+            aria-live="polite"
+            aria-label={`Zoom ${Math.round(zoomLevel * 100)}%`}
             className="fixed bottom-4 right-4 z-50 px-3 py-1.5 rounded-lg bg-surface border border-border text-text-secondary text-xs font-mono animate-fade-in"
             style={{ transition: 'opacity 0.3s ease' }}
           >
@@ -774,6 +918,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
       </div>
       </AdminContext.Provider>
     </NavigateContext.Provider>
+    </NavigationIntentContext.Provider>
     </PageVisibilityContext.Provider>
     </ThemeContext.Provider>
   );

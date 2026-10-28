@@ -279,14 +279,23 @@ pub async fn set_registry_value(
             _ => "String",
         };
 
-        // For DWord/QWord, parse the value as numeric
+        // For DWord/QWord, parse the value as numeric; for Binary, validate hex bytes
         let value_expr = match reg_type.as_str() {
             "DWord" => format!("([int]'{}')", sanitized_value),
             "QWord" => format!("([long]'{}')", sanitized_value),
-            "Binary" => format!(
-                "([byte[]]@({}))",
-                sanitized_value
-            ),
+            "Binary" => {
+                let mut byte_literals = Vec::new();
+                for token in value.split(|c: char| c.is_whitespace() || c == ',') {
+                    let trimmed = token.trim().trim_start_matches("0x").trim_start_matches("0X");
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    let b = u8::from_str_radix(trimmed, 16)
+                        .map_err(|_| format!("Invalid hex byte '{}' in Binary value", token))?;
+                    byte_literals.push(format!("0x{:02X}", b));
+                }
+                format!("([byte[]]@({}))", byte_literals.join(","))
+            }
             "MultiString" => format!("@('{}')", sanitized_value.replace('\n', "','")),
             _ => format!("'{}'", sanitized_value),
         };
