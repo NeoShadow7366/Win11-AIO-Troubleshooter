@@ -46,7 +46,7 @@ Before any build is packaged or published, it must pass three non-negotiable ver
 ```mermaid
 flowchart LR
     A["1. npm run build"] -->|Typecheck & Vite Bundle| B["2. npm test"]
-    B -->|50 Vitest Suites / 143 Tests| C["3. cargo check"]
+    B -->|55 Vitest Suites / 176 Tests| C["3. cargo check"]
     C -->|Rust Backend Compilation| D["Packaging / Release"]
     style A fill:#1e293b,stroke:#3b82f6,color:#fff
     style B fill:#1e293b,stroke:#22c55e,color:#fff
@@ -106,7 +106,7 @@ sequenceDiagram
     Script->>Git: Check working tree cleanliness
     Script->>Script: Synchronize package.json, Cargo.toml, tauri.conf.json
     Script->>Build: Run npm run build (TypeScript check)
-    Script->>Build: Run npm test (143 Vitest tests)
+    Script->>Build: Run npm test (176 Vitest tests)
     Script->>Build: Run cargo check (Rust backend)
     Script->>Build: Run npm run tauri build (NSIS, MSI, exe)
     Script->>Out: Copy Setup.exe, MSI, and create Portable.zip

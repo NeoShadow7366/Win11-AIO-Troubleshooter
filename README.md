@@ -9,9 +9,9 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=for-the-badge&logo=windows)](https://www.microsoft.com/windows)
 [![Built with Tauri](https://img.shields.io/badge/Built%20with-Tauri-FFC131?style=for-the-badge&logo=tauri&logoColor=white)](https://tauri.app)
 
-A modern, beautiful desktop application for diagnosing, repairing, and maintaining your Windows PC. Built with **Tauri** (Rust backend) and **React** (TypeScript frontend) for blazing-fast performance in a lightweight package.
+A modern, accessible desktop application for diagnosing, repairing, and maintaining your Windows PC. Built with **Tauri v2** (Rust backend) and **React 18** (TypeScript frontend) around **15 Windows 11 Fluent Pivot Hubs**, symptom-based guided workflows, high-density virtualization, and **WCAG 2.2 AA** accessibility.
 
-[**Download Latest Release →**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest)
+[**Download Latest Release (v2.5.0) →**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest)
 
 </div>
 
@@ -19,120 +19,73 @@ A modern, beautiful desktop application for diagnosing, repairing, and maintaini
 
 ## ✨ Features at a Glance
 
-| Feature | Description |
-|---------|-------------|
-| 📊 **Dashboard** | Real-time system gauges, per-disk storage, network IPs, hardware specs |
-| ⚙️ **Process Manager** | Inspect, kill, and favorite processes with icons, disk I/O, priority controls |
-| 🔧 **Services Manager** | Start/stop/restart services with WMI insights and Google search |
-| 📋 **Event Viewer** | Unified log browser with preset date ranges and advanced filtering |
-| 🔍 **App Insights** | Search apps, view related processes/events, open file paths in Explorer |
-| ⚡ **Service Insights** | Favorite services grid with detailed WMI data and event correlation |
-| 🛠️ **Quick Tools** | 25 system tools across 5 categories in best-practice order |
-| 💚 **PC Healthcare** | Guided 10-step system health routine with Run/Skip controls |
-| 💀 **BSOD Analyzer** | Minidump crash analysis with structured data and web search |
-| 🌡️ **Hardware Health** | CPU temps, GPU stats, memory modules, disk S.M.A.R.T. data |
-| 🚀 **Startup Manager** | Toggle startup items with color-coded impact ratings |
-| 🌐 **Network Diagnostics** | Active connections, ping, traceroute, DNS lookup, WiFi info |
-| 💾 **Disk Analyzer** | Treemap space analysis, partition layout, cleanup, optimize, BitLocker, format |
-| 🛡️ **Firewall Manager** | Browse, create, toggle, and delete Windows Firewall rules with presets |
-| 🔌 **Driver Manager** | View installed device drivers with version, signing, and status info |
-| 📦 **Installed Programs** | View, search, and uninstall programs with system component toggle |
-| ⏰ **Task Scheduler** | Browse, enable/disable, and run scheduled tasks on demand |
-| 🔄 **Restore Points** | View, create, and restore System Restore points |
-| ☁️ **Windows Update** | View update history and check for pending Windows Updates |
-| 👥 **Users** | View logged-in user sessions with resource usage and sign-out |
-| 📊 **App History** | Per-application resource usage with sortable table and stat cards |
-| ⚙️ **Settings** | Configure refresh intervals, system tray, notification alerts, network defaults |
-| 📖 **Feature Guide** | Interactive help panel with step-by-step instructions for every feature |
-| 🔐 **Admin Detection** | Auto-detects privileges, one-click UAC elevation when needed |
-| 🌓 **Theme Toggle** | Dark/light mode with smooth transitions |
-| 🔍 **Command Palette** | Raycast-style spotlight (`Ctrl+K` / `F1`) indexing all 29 views + instant actions |
-| 📄 **Export Reports** | Generate comprehensive HTML system reports |
-| ⌨️ **Keyboard Shortcuts** | `Ctrl+K`/`F1` palette, `Ctrl+,` settings, `Ctrl+Shift+T` theme, `Ctrl+1-9` pages |
+Win11 AIO Troubleshooter organizes **32 specialized diagnostic and repair views** into **15 cohesive Windows 11 Fluent Pivot Hubs** with instant sidebar search, pinned favorites, and cross-view deep-linking:
+
+| Hub / Capability | Description |
+|------------------|-------------|
+| 📊 **Dashboard & Symptom Workflows** | Live CPU/RAM/disk gauges, per-drive cards, IPs, specs, and *"What issue are you solving?"* guided workflows (Slow/Hot PC, BSOD/Crash, Internet/Wi-Fi, Disk Almost Full) |
+| 🔔 **Smart Alerts** | Unified background alert engine monitoring CPU, memory pressure, disk space, and system thresholds |
+| ⚙️ **Processes & Apps Hub** | Virtualized **Live Processes** (icons, disk I/O, priority, affinity, DLLs), **App Insights**, **Resource History**, and **User Sessions** |
+| 📈 **Performance & Hardware Hub** | Multi-chart **Live Performance** telemetry, **Hardware & Sensors** (CPU/GPU thermals, DIMMs, S.M.A.R.T.), and **Power Plans** |
+| 🚀 **Startup & Tasks Hub** | **Startup Apps** (Registry, Startup folders, impact ratings) and virtualized **Scheduled Tasks** |
+| 💾 **Storage & Disks Hub** | Treemap space analyzer, virtualized largest files, partition layout, cleanup, optimize/TRIM, BitLocker, ISO/VHDX mount, and volume formatting |
+| 💀 **Stability & Crash Center Hub** | Automated **Root-Cause Hypotheses**, ±5m **Crash Timeline**, **BSOD & Minidumps** analyzer, and daily **Reliability Monitor** |
+| 📋 **Event Viewer** | Unified System, Application, and Security log browser with preset date ranges, debounced filtering, and pagination |
+| 🌐 **Network & Hosts Hub** | **Network Diagnostics** (TCP connections, ping, traceroute, DNS, Wi-Fi) and virtualized **Hosts File Editor** (100k+ blocklists, Discard & Restore Default) |
+| 🛡️ **Security & Firewall Hub** | **Security Posture** (Defender, BitLocker, UAC, listening ports) and virtualized **Firewall Rules** manager with presets |
+| 🛠️ **Repair & OS Tools Hub** | **25 CLI tools** with command/duration previews & live **Stop** button, split **Quick Tune-Up (~60s)** & **Deep OS Repair (25–45m)** routines, plus **Windows Snap-ins** |
+| 🔧 **Services & Drivers Hub** | Virtualized **Services Manager** (Start/Stop/Restart + `Automatic`/`Manual`/`Disabled` startup type with critical-service protection), **Service Event Logs**, and **Device Drivers** |
+| 📦 **Programs & Updates Hub** | Virtualized **Installed Programs** manager/uninstaller and **Windows Update** KB history & pending scan |
+| 🗝️ **Registry & Environment Hub** | **Registry Browser** (reversible tweaks, automatic edit **Backups** with 1-click **Restore**, full Regedit5 `.reg` export) and **Environment Variables** (`PATH` editor) |
+| 📸 **Recovery & Snapshots Hub** | Point-in-time **System Snapshots** (side-by-side diffs with deep-links) and Windows **Restore Points** |
+| 🔗 **Contextual Deep-Linking** | One-click jumps across hubs (BSOD faulting module → Driver Manager, PID/port → Process Manager, disk card → Storage & Disks, snapshot diff → target manager) |
+| 🔍 **Command Palette** | Raycast-style spotlight (`Ctrl+K` / `F1`) indexing all 15 hubs, 32 sub-views, symptom workflows, and instant actions |
+| 📄 **Export Reports (Redact PII)** | Global header HTML system report export with opt-in **Redact PII** mode scrubbing external IP, hostname, and Windows username |
+| ♿ **WCAG 2.2 AA & Zoom** | `4.5:1+` contrast in Dark & Light modes, modal focus traps, WAI-ARIA `tablist`/`tree`/`switch`/`log` roles, `prefers-reduced-motion`, and WebView2 zoom up to `200%` |
+| 🔐 **Smart Admin Mode** | Non-admin diagnostics work immediately; one-click UAC **Relaunch as Admin** automatically exits the unprivileged window and tray icon |
+| ⌨️ **Keyboard Shortcuts** | `Ctrl+K`/`F1` palette, `Ctrl+,` settings, `Ctrl+Shift+T` theme, `Ctrl+1–8` hubs, `Ctrl+=`/`-`/`0` zoom, `Escape` modal close |
 
 ---
 
-## 📊 Dashboard
+## 📊 Dashboard & Symptom-Based Guided Workflows
 
-Your system's health at a glance:
+Your system's health and starting point for troubleshooting:
 
-- **Live Resource Gauges** — CPU, memory, and total disk usage with smooth animated circular gauges
+- **"What issue are you solving?" (`SymptomTroubleshooter`)** — Goal-oriented diagnostic cards on the Dashboard and Command Palette for **Slow or Hot PC**, **BSOD or Unexpected Crash**, **No Internet / Slow Wi-Fi**, and **Disk Almost Full**, launching curated multi-step checks with contextual deep-links
+- **Live Resource Gauges** — Zero-CLS circular gauges for CPU, memory, and total storage utilization
 - **Network Information** — Internal and external IP addresses with one-click copy to clipboard
-- **Per-Disk Storage** — Individual cards for every attached drive showing name, type (SSD/HDD), filesystem, and usage bar
-- **System Specs** — OS version, processor, GPU, hostname, and uptime
+- **Per-Disk Storage Cards** — Drive type (SSD/HDD/NVMe), filesystem, capacity bar, and one-click deep-linking straight to **Storage & Disks**
+- **System Specs** — OS build, processor, GPU, hostname, and uptime
 
 ---
 
-## ⚙️ Process Manager
+## ⚙️ Processes & Apps Hub
 
-Full visibility into running processes:
+Consolidates **Live Processes**, **App Insights**, **Resource History**, and **User Sessions** under a single Fluent Pivot Hub:
 
-- **Process List** — Sortable table with PID, name, CPU%, memory, and status
-- **Process Icons** — Automatically extracted application icons displayed inline
-- **Detail Panel** — Click any process to see command line, threads, company, file path, and more
-- **"What is this?"** — One-click Google search to learn about unknown processes
-- **Favorites** — Star processes to track them across App Insights
-- **Kill Process** — Terminate any process directly (requires admin for protected processes)
-- **Disk I/O** — Per-process disk read/write activity displayed inline
-- **Priority Controls** — Change process priority (Idle → Realtime) from the detail panel
-- **System Process Toggle** — Show/hide system-level processes for a cleaner view
+- **Virtualized Process Table** — Smoothly scrolls thousands of processes with PID, CPU%, memory, disk read/write I/O, and batched executable icon extraction
+- **Detail Panel & Priority** — Inspect command line, threads, company, loaded paths, and adjust process priority (`Idle` → `Realtime`) or terminate processes
+- **Cross-Page Favorites** — Star `.exe` processes in **Live Processes** and inspect correlated Windows Event Logs and install/AppData paths in **App Insights**
+- **Resource History & User Sessions** — Track cumulative CPU time, peak memory, and disk I/O per app, or manage active Console/RDP user sessions
 
 ---
 
-## 🔧 Services Manager
+## 🔧 Services & Drivers Hub
 
-Complete control over Windows services:
+Unified control over **Services**, **Service Event Logs**, and **Device Drivers**:
 
-- **Service Grid** — All services with status badges, start type, and display name
-- **Quick Filters** — Toggle between All, Running, and Stopped services
-- **Start / Stop / Restart** — One-click service control (requires admin)
-- **Insight Panel** — WMI-sourced details including description, executable path, PID, and start mode
-- **"What is this?"** — Google search for any service
-- **Favorites** — Star services for quick access in Service Insights
+- **Start / Stop / Restart & Startup Type** — Control service state and configure startup mode (`Automatic`, `Manual`, `Disabled`) via `set_service_start_type`, protected by `CRITICAL_SERVICES` guardrails and sanitized PowerShell execution
+- **Contextual Deep-Links** — Jump directly from a running service's PID into **Process Manager**, or from a **BSOD Analyzer** faulting module directly into **Device Drivers**
+- **Service Event Logs & WMI Insights** — Inspect binary paths, dependencies, WMI metadata, and correlated System event logs
+- **Virtualized Driver Inventory** — Filter kernel and hardware drivers by device class, signing status, and problem codes
 
 ---
 
-## 📋 Event Viewer
+## 🛠️ Repair & OS Tools Hub
 
-Unified Windows Event Log browser (combines the functionality of Event Logs + Crash Logs):
+Combines **25 streaming CLI maintenance tools**, **two time-transparent guided repair routines**, and native **Windows Snap-ins** (`devmgmt.msc`, `resmon`, `msinfo32`, etc.):
 
-- **Preset Date Ranges** — One-click buttons for **Today**, **Last 7 Days**, **Last 30 Days**, or **Custom Range**
-- **Log Source Toggles** — System, Application, and Security logs
-- **Level Filtering** — All, Critical, Error, or Warning
-- **Source Filter** — Text search to narrow by event source/provider
-- **Expandable Rows** — Click any event to read the full message
-- **Server-Side Pagination** — Navigate through thousands of events with page controls
-
----
-
-## 🔍 App Insights
-
-Deep dive into any application:
-
-- **Search by Name** — Type any app name to find matching processes and events
-- **Favorited Apps** — Starred processes appear at the top for instant access
-- **Live Process Data** — PID, CPU, memory, and status for all matching processes
-- **Related Event Logs** — Correlated system events filtered by the app's source name
-- **Clickable Paths** — Exe path, install directory, and AppData folder open directly in File Explorer
-
----
-
-## ⚡ Service Insights
-
-Dedicated service analysis page:
-
-- **Favorites Grid** — Your starred services displayed as quick-access cards
-- **Searchable Service List** — Find any service by name or display name
-- **Detail Panel** — WMI data (description, executable, start mode, state, PID) + related System event logs
-- **"What is this?"** — Google search for unfamiliar services
-
----
-
-## 🛠️ Quick Tools
-
-**25 system tools** organized into **5 categories**, ordered by best practice:
-
-### Categories
+### 25 System Tools Across 5 Categories
 
 | Category | Tools | Description |
 |----------|-------|-------------|
@@ -142,234 +95,84 @@ Dedicated service analysis page:
 | **Security & Policy** | 3 tools | Defender Scan → GP Update → View Credentials |
 | **Diagnostics** | 5 tools | System Info → DxDiag → Battery → WiFi Report → Memory Diagnostic |
 
-### Key Features
-- **Best-Practice Ordering** — Tools within each category are ordered from safest/first to most impactful/last
-- **Admin Badges** — Each tool clearly indicates whether admin privileges are required
-- **Detailed Info** — ℹ️ button on every tool card explains what it does and when to use it
-- **Live Terminal Output** — Real-time streaming output with copy-to-clipboard support
+### Key Safety & Execution Features
+- **Command & Duration Previews** — Every tool card displays the exact underlying CLI command and estimated runtime before execution
+- **Live Terminal with Stop Button** — `requestAnimationFrame`-buffered real-time output (`role="log"`) with copy-to-clipboard and an interactive **Stop** button (`cancel_cli_tool` via `taskkill /T /F`) to safely abort long-running scans
+- **Admin Badges & Real-Time Search** — Clear privilege indicators and instant keyword filtering across all 25 tools
+
+### 💚 Guided Repair Routines: Quick Tune-Up vs. Deep OS Repair
+
+Instead of mixing 10-second cache cleanups with 30-minute OS image repairs, v2.5.0 provides two dedicated sequential workflows with **Run**, **Skip**, and live **Stop** controls:
+
+| Routine | Est. Duration | Focus & Included Steps |
+|---------|---------------|------------------------|
+| ⚡ **Quick Tune-Up** | **~60 seconds** | Fast, safe everyday maintenance — clears temporary files, empties Recycle Bin, flushes stale DNS cache, and runs a quick Defender check without lengthy disk/image scans |
+| 🛡️ **Deep OS Repair** | **25–45 minutes** | Comprehensive system recovery in best-practice order — Create Restore Point → DISM Component Store Repair → SFC System File Scan → Check Disk |
 
 ---
 
-## 💚 PC Healthcare Routine
+## 💀 Stability & Crash Center Hub
 
-A guided **10-step system health checkup** that walks you through the most important maintenance tools in the correct order:
+End-to-end crash forensics across four Fluent Pivot tabs:
 
-| Step | Tool | Why |
-|------|------|-----|
-| 1 | Create Restore Point | Safety checkpoint before making changes |
-| 2 | Defender Quick Scan | Check for malware that could cause issues |
-| 3 | Clear Temp Files | Free up disk space quickly |
-| 4 | Disk Cleanup | Deep clean system caches |
-| 5 | Empty Recycle Bin | Free up space by emptying the Recycle Bin |
-| 6 | DISM Repair | Repair the Windows component store |
-| 7 | SFC Scan | Fix system files using the repaired store |
-| 8 | Flush DNS | Clear stale DNS entries |
-| 9 | Clear Update Cache | Fix stuck Windows Updates |
-| 10 | Check Disk | Verify disk integrity |
-
-- **Run / Skip** controls on each step
-- **Progress tracking** with ✓ completed, ⏭ skipped, and ▸ current indicators
-- **Sequential execution** — auto-advances to the next step on completion
+- **Root-Cause Hypotheses** — Automated crash pattern analysis correlating WER reports, bugcheck codes, and crash dump configuration
+- **Crash Timeline** — ±5-minute correlated timeline linking BSODs, `Kernel-Power 41` events, application crashes, and driver warnings
+- **BSOD & Minidumps** — Scans `C:\Windows\Minidump` for bugcheck codes, parameters, faulting driver modules (1-click deep-link to **Driver Manager**), and crash-time processes (1-click deep-link to **Process Manager**)
+- **Reliability Monitor** — Daily `1–10` Windows stability index chart and categorized failure history
 
 ---
 
-## 💀 BSOD Analyzer
+## 📋 Event Viewer
 
-Investigate blue screen crashes:
+Unified Windows Event Log browser across **System**, **Application**, and **Security** channels:
 
-- **Minidump Scanner** — Automatically finds dump files in `C:\Windows\Minidump`
-- **Structured Analysis** — Bug check code, faulting module, crash-time process, OS version, parameters
-- **BSOD History** — Past blue screen events with descriptions
-- **Action Buttons** — Search Web (Google the bug check), Open File, Open Folder
-
----
-
-## 💾 Disk Analyzer
-
-Comprehensive disk management suite:
-
-- **Space Analysis** — Treemap visualization of folder sizes with drill-down navigation
-- **Largest Files** — Find and locate the biggest files on any drive
-- **File Types** — Categorize disk usage by file type, with full-drive vs user-files toggle
-- **Partition Layout** — Visual partition bars per physical disk (like Disk Management)
-- **Disk Cleanup** — Clean temp files, Recycle Bin, thumbnails, and Windows Update cache
-- **Optimize Drives** — Defrag HDD or TRIM SSD per drive
-- **Error Check** — Quick scan or scan-and-fix for file system errors
-- **Mount/Eject** — Mount ISO, VHD, and VHDX images
-- **BitLocker** — View encryption status, method, progress, and key protectors
-- **Drive Letters** — Reassign drive letters (admin required)
-- **Format Volumes** — Format non-system volumes with double confirmation safety
-- **Storage Sense** — Toggle automatic cleanup on/off
-- **Disk Quotas** — View per-user quota usage and limits
-- **Shadow Copies** — Browse VSS snapshots
+- **Preset & Custom Date Ranges** — **Today**, **Last 7 Days**, **Last 30 Days**, or **Custom Range** with clean filter reset behavior
+- **Debounced Filtering** — Filter by severity (**Critical**, **Error**, **Warning**) and provider/source without per-keystroke query storms, plus scoped `F3` search focus
+- **Expandable Details & Server-Side Pagination** — Inspect full event payloads across thousands of log entries
 
 ---
 
-## 🛡️ Firewall Manager
+## 💾 Storage & Disks Hub
 
-Manage Windows Firewall rules:
+Comprehensive disk analysis and volume management:
 
-- **Rule Browser** — All inbound/outbound rules with direction, action, and state filters
-- **Create Rules** — Custom rules with port, protocol, and profile targeting
-- **Presets** — Categorized presets for Gaming, Development, and Services
-- **Toggle/Delete** — Enable/disable or remove rules with confirmation
-- **Detail Panel** — Full rule details including port ranges, protocols, and profiles
+- **Space Analysis & Virtualized Largest Files** — Interactive folder treemap drill-down, file-type breakdown, and virtualized largest-file lists
+- **Partitions & Volumes** — Visual physical disk partition bars, drive letter reassignment, ISO/VHD/VHDX mount & eject, BitLocker encryption status, disk quotas, Storage Sense toggle, VSS shadow copies, and double-confirmed non-system volume formatting
+- **Disk Maintenance** — Targeted cache cleanup, SSD TRIM / HDD defragmentation, and file system error checking
 
 ---
 
-## 🔌 Driver Manager
+## 🌐 Network & Hosts & 🛡️ Security & Firewall Hubs
 
-View all installed device drivers:
-
-- **Driver List** — Version, provider, signing status, and current state
-- **Class Filter** — Filter by device category (Display, Network, etc.)
-- **Status Filter** — Filter by OK, Error, or Degraded status
-- **Detail Panel** — Full driver info including INF name and driver date
+- **Network Diagnostics** — Active TCP connections, configurable Ping & Traceroute, DNS lookups, and Wi-Fi signal/SSID telemetry
+- **Hosts File Editor** — Virtualized editor capable of handling **100,000+ domain blocklists** smoothly, complete with **Discard** unsaved changes and **Restore Default** Windows loopback hosts safety controls
+- **Security Posture & Firewall Rules** — At-a-glance status for Windows Defender, BitLocker, UAC, and listening ports (with PID deep-links to **Process Manager**), paired with a virtualized inbound/outbound **Firewall Rules** browser and presets
 
 ---
 
-## 📦 Installed Programs
+## 🗝️ Registry & Environment & 📸 Recovery & Snapshots Hubs
 
-Manage installed software:
-
-- **Program List** — All installed programs with version, publisher, install date, and size
-- **Search & Filter** — Filter by name or publisher
-- **Uninstall** — Remove programs with confirmation dialog
-- **System Components** — Toggle visibility of minor components
+- **Registry Browser** — Inspect `HKCU`/`HKLM` keys, apply or **Revert** curated `COMMON_TWEAKS` in one click, restore previous edits from the automatic local **Backups** drawer, and export spec-compliant Regedit5 `.reg` files (`DWord`, `QWord`, `Binary`, `ExpandString`, `MultiString`, `String`, and deletions)
+- **Environment Variables** — Browse User/System variables and edit `PATH` entries cleanly
+- **System Snapshots & Restore Points** — Capture point-in-time software, driver, and service snapshots with side-by-side diff comparison (deep-linking straight to changed items) alongside Windows System Restore checkpoint creation and rollback
 
 ---
 
-## ⏰ Task Scheduler
+## ♿ Accessibility (WCAG 2.2 AA) & Theme Parity
 
-Browse and manage scheduled tasks:
-
-- **Task List** — All tasks with state, trigger type, last run result, and next run time
-- **Enable/Disable** — Toggle tasks on or off
-- **Run on Demand** — Execute tasks immediately
-- **Filters** — Filter by state (Ready, Running, Disabled) and trigger type
-
----
-
-## 🔄 Restore Points
-
-Manage Windows System Restore:
-
-- **Restore Point List** — Existing points with creation dates and types
-- **Create** — Make new restore points before system changes
-- **Restore** — Roll back to a previous state
-- **Admin Required** — All operations need administrator privileges
-
----
-
-## ☁️ Windows Update
-
-Monitor Windows Updates:
-
-- **Update History** — Recent installations with status and KB articles
-- **Check for Updates** — Scan for pending updates
-- **Status Filter** — Filter by Installed, Failed, or Pending
-- **KB Links** — Click to open Microsoft support articles
-
----
-
-## 👥 Users
-
-View logged-in user sessions:
-
-- **Session Cards** — User name, session ID, type (Console/RDP), and logon time
-- **Resource Usage** — Per-user CPU, memory, and process count
-- **Sign Out** — Disconnect user sessions (requires admin)
-- **Auto-Refresh** — Data updates every 5 seconds
-
----
-
-## 📊 App History
-
-Per-application resource usage:
-
-- **Summary Cards** — Total apps, CPU usage, memory, and disk I/O
-- **Sortable Table** — Instance count, CPU%, current and peak memory, disk R/W
-- **Search Filter** — Filter by application name
-- **Auto-Refresh** — Updates every 10 seconds
-
----
-
-## ⚙️ Settings
-
-Configure application preferences:
-
-- **Appearance** — Dark/light theme toggle
-- **Performance** — Dashboard and hardware refresh intervals, process auto-refresh
-- **System Tray** — Minimize to tray on close, live CPU/RAM tooltip
-- **Notification Alerts** — Desktop notifications with configurable CPU/RAM thresholds
-- **Network Defaults** — Default ping count and traceroute max hops
-- **Reset Defaults** — Restore all settings to original values
-
----
-
-## 📖 Feature Guide
-
-Built-in interactive documentation:
-
-- **Access** — Click the `?` icon in the sidebar footer
-- **Categorized Features** — Monitoring, Analysis, and Tools categories
-- **Detail Cards** — Description, numbered how-to steps, and pro tips for every feature
-- **Searchable** — Filter by category to find what you need
-
----
-
-## 🌡️ Hardware Health
-
-Monitor your system's hardware:
-
-- **CPU Temperatures** — Real-time temperature readings per core
-- **GPU Stats** — NVIDIA GPU monitoring (temperature, load, memory)
-- **Memory Modules** — Installed RAM module details (type, speed, capacity)
-- **Disk S.M.A.R.T.** — Health status, wear level, power-on hours, temperature
-- **Auto-Refresh** — Data updates every 5 seconds
-
----
-
-## 🚀 Startup Manager
-
-Control what runs at boot:
-
-- **Registry Entries** — HKCU and HKLM Run/RunOnce keys
-- **Startup Folder** — User and common startup folder items
-- **Scheduled Tasks** — Logon-triggered scheduled tasks
-- **Toggle On/Off** — Enable or disable items with one click
-- **Impact Rating** — Color-coded startup impact (High, Medium, Low)
-- **"What is this?"** — Google lookup for unknown startup entries
-
----
-
-## 🌐 Network Diagnostics
-
-Network troubleshooting tools:
-
-- **Active Connections** — TCP connections with process names and remote addresses
-- **Ping Test** — Latency testing to any host
-- **Traceroute** — Hop-by-hop route tracing
-- **DNS Lookup** — Resolve domain names to IP addresses
-- **WiFi Info** — Signal strength, SSID, authentication type
-
----
-
-## 🌓 Theme Toggle
-
-- **Dark Mode** — Deep dark theme with glassmorphism (default)
-- **Light Mode** — Clean white/slate palette with subtle transparency
-- **Persistent** — Theme choice saved to localStorage
-- **Smooth Transitions** — Animated color transitions when switching
+- **Dark & Light Mode Parity** — Glassmorphic Dark Mode and crisp Light Mode engineered for `4.5:1+` text and badge contrast (`--color-on-accent`) with zero dark-surface leaks
+- **Keyboard & Screen Reader Semantics** — Standardized WAI-ARIA `FluentPivotBar` (`role="tablist"` with Arrow/Home/End navigation), `<FluentSwitch />` (`role="switch"`), `role="tree"` registry navigation, `role="log"` live CLI output, and stacked modal focus trapping (`useDialogFocusTrap`)
+- **Motion & Scaling** — Respects OS `prefers-reduced-motion` preferences and supports native WebView2 zoom up to `200%`
 
 ---
 
 ## 📄 Export Reports
 
-- **System Report** — Generates a comprehensive HTML report
-- **Includes** — System info, CPU/RAM usage, disk storage, BSOD history
-- **Styled** — Dark-themed HTML that matches the app's design
-- **One-Click** — Export button on the Dashboard header
+Generate shareable diagnostic reports from anywhere in the app:
+
+- **Global Header Action** — Click **Export Report** in the top application bar from any hub
+- **Comprehensive HTML Output** — Self-contained, styled HTML report bundling OS/hardware specs, live CPU/RAM metrics, per-disk storage, and BSOD/stability history
+- **Redact PII Mode** — Optional privacy toggle that automatically scrubs external IP addresses, hostnames, and Windows usernames so reports can be safely attached to public GitHub issues or support threads
 
 ---
 
@@ -377,43 +180,50 @@ Network troubleshooting tools:
 
 | Shortcut | Action |
 |----------|--------|
+| `Ctrl+K` / `F1` | Toggle Command Palette (search hubs, sub-tools, symptom workflows & quick actions) |
+| `Ctrl+,` | Open Settings |
+| `Ctrl+Shift+T` / `Ctrl+Shift+L` | Toggle between Dark and Light themes |
 | `Ctrl+1` | Dashboard |
-| `Ctrl+2` | Processes |
-| `Ctrl+3` | Services |
-| `Ctrl+4` | Hardware Health |
-| `Ctrl+5` | Network Diagnostics |
-| `Ctrl+6` | Quick Tools |
-| `Ctrl+7` | Startup Manager |
+| `Ctrl+2` | Processes & Apps Hub |
+| `Ctrl+3` | Services & Drivers Hub |
+| `Ctrl+4` | Performance & Hardware Hub |
+| `Ctrl+5` | Network & Hosts Hub |
+| `Ctrl+6` | Repair & OS Tools Hub |
+| `Ctrl+7` | Startup & Tasks Hub |
 | `Ctrl+8` | Event Viewer |
-| `Ctrl+9` | App Insights |
-| `Ctrl+/` | Toggle page info |
-| `Escape` | Close modal/panel |
+| `Ctrl+=` / `Ctrl++` | Zoom In (up to `200%`) |
+| `Ctrl+-` | Zoom Out |
+| `Ctrl+0` | Reset Zoom (`100%`) |
+| `Ctrl+/` | Toggle Feature Guide / page help |
+| `F3` | Focus search filter (scoped within Event Viewer) |
+| `Escape` | Close topmost modal, drawer, or Command Palette (restores focus) |
 
 ---
 
 ## 🔐 Admin Mode
 
-Smart privilege management:
+Smart, non-intrusive privilege management:
 
-- **Auto-Detection** — Checks admin status on launch
-- **Warning Banner** — Dismissible amber banner when running without admin
-- **Header Badge** — Green "Admin" or amber "Not Admin" indicator
-- **Smart Gating** — Only admin-required actions prompt for elevation (non-admin tools work normally)
-- **One-Click Elevation** — "Relaunch as Admin" triggers UAC for seamless elevation
-- **Modal Explanation** — Lists exactly which features need admin before you decide
+- **Auto-Detection & Header Badge** — Displays clear **Admin** or **Not Admin** status on launch with a dismissible informational banner
+- **Smart Action Gating** — Read-only diagnostics and user-level utilities work without elevation; administrator-only actions explain why elevation is needed before prompting
+- **Clean One-Click UAC Elevation** — Clicking **Relaunch as Admin** triggers Windows UAC and **automatically exits the unprivileged window and system tray icon** once the elevated instance starts
 
 ---
 
 ## 🚀 Installation
 
-### Option 1: MSI Installer (Recommended)
-Download `AIO Troubleshooter_2.3.0_x64_en-US.msi` from the [latest release](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest) and run the installer.
+Download the latest **v2.5.0** release assets from [**GitHub Releases**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest):
 
-### Option 2: NSIS Setup
-Download `AIO Troubleshooter_2.3.0_x64-setup.exe` for a compact installer.
+### Option 1: Enterprise MSI Installer (Recommended)
+Download `AIO-Troubleshooter-v2.5.0-x64.msi` and run the Windows Installer package.
 
-### Option 3: Portable
-Download `aio-troubleshooter.exe` and run it directly — no installation required.
+### Option 2: NSIS Setup Installer
+Download `AIO-Troubleshooter-v2.5.0-Setup.exe` for a fast, compact setup wizard.
+
+### Option 3: Portable ZIP Edition
+Download `AIO-Troubleshooter-v2.5.0-Portable.zip`, extract anywhere, and run `aio-troubleshooter.exe` directly — no installation required.
+
+> **Checksum Verification**: Verify downloaded artifacts against `SHA256SUMS.txt` attached to each release.
 
 ### Requirements
 - **OS**: Windows 10 or Windows 11 (x64)
@@ -456,73 +266,107 @@ The release build outputs to:
 
 ```
 Win11-AIO-Troubleshooter/
-├── src/                            # React frontend (TypeScript)
+├── src/                                    # React 18 frontend (Strict TypeScript)
+│   ├── api/                                # 100% strongly-typed Tauri IPC clients
 │   ├── components/
-│   │   ├── Dashboard.tsx           # System gauges, disks, IPs, specs
-│   │   ├── ProcessManager.tsx      # Process list, icons, info panel, priority
-│   │   ├── ServicesManager.tsx     # Service control, insights
-│   │   ├── EventViewer.tsx         # Unified event log browser
-│   │   ├── AppInsights.tsx         # App search, processes, events
-│   │   ├── ServiceInsights.tsx     # Favorite services deep-dive
-│   │   ├── QuickTools.tsx          # 25 tools + PC Healthcare Routine
-│   │   ├── BsodAnalyzer.tsx        # Minidump crash analysis
-│   │   ├── HardwareHealth.tsx      # CPU/GPU temps, SMART data
-│   │   ├── StartupManager.tsx      # Boot item management
-│   │   ├── NetworkDiagnostics.tsx   # Ping, traceroute, DNS, WiFi
-│   │   ├── DiskAnalyzer.tsx        # Space analysis, partitions, cleanup
-│   │   ├── DiskMaintenanceTab.tsx  # Cleanup, optimize, error check, mount
-│   │   ├── DiskPartitionsTab.tsx   # Visual partition layout
-│   │   ├── DiskVolumesTab.tsx      # BitLocker, drive letters, format, quotas
-│   │   ├── FirewallViewer.tsx      # Firewall rule management
-│   │   ├── DriverManager.tsx       # Device driver listing
-│   │   ├── InstalledPrograms.tsx   # Program list + uninstall
-│   │   ├── TaskScheduler.tsx       # Scheduled task management
-│   │   ├── RestorePoints.tsx       # System Restore management
-│   │   ├── WindowsUpdate.tsx       # Update history + pending
-│   │   ├── UsersPage.tsx           # User sessions + sign-out
-│   │   ├── AppHistory.tsx          # Per-app resource usage
-│   │   ├── SettingsPage.tsx        # App configuration
-│   │   ├── FeatureGuide.tsx        # Interactive help panel
-│   │   ├── ExportButton.tsx        # System report export
-│   │   ├── ConfirmDialog.tsx       # Reusable confirmation modal
-│   │   ├── ToastProvider.tsx       # Toast notification system
-│   │   ├── Layout.tsx              # Admin detection, routing, themes
-│   │   ├── Sidebar.tsx             # Navigation + theme toggle
-│   │   └── TitleBar.tsx            # Custom window controls
-│   ├── utils/updateChecker.ts      # GitHub release update checker
-│   ├── types/index.ts              # TypeScript type definitions
-│   └── main.tsx                    # App entry point
-├── src-tauri/                      # Rust backend (Tauri)
+│   │   ├── hubs/                           # 11 multi-tab Windows 11 Fluent Pivot Hubs
+│   │   │   ├── ProcessesHub.tsx            # Live Processes, App Insights, History, Users
+│   │   │   ├── PerfHardwareHub.tsx         # Live Performance, Hardware & Sensors, Power Plans
+│   │   │   ├── StartupTasksHub.tsx         # Startup Apps & Scheduled Tasks
+│   │   │   ├── StabilityCenterHub.tsx      # Hypotheses, Crash Timeline, BSOD, Reliability
+│   │   │   ├── NetworkHub.tsx              # Network Diagnostics & Hosts File Editor
+│   │   │   ├── SecurityHub.tsx             # Security Posture & Firewall Rules
+│   │   │   ├── RepairUtilitiesHub.tsx      # Repair & Tune-Up + Windows Snap-ins
+│   │   │   ├── ServicesDriversHub.tsx      # Services, Service Event Logs, Device Drivers
+│   │   │   ├── ProgramsUpdatesHub.tsx      # Installed Programs & Windows Update
+│   │   │   ├── RegistryEnvHub.tsx          # Registry Browser & Environment Variables
+│   │   │   └── RecoverySnapshotsHub.tsx    # System Snapshots & Restore Points
+│   │   ├── FluentPivotBar.tsx              # WAI-ARIA tablist pivot bar & FluentPivotHub shell
+│   │   ├── FluentSwitch.tsx                # Accessible Windows 11 role="switch" control
+│   │   ├── SymptomTroubleshooter.tsx       # "What issue are you solving?" guided workflows
+│   │   ├── CommandPalette.tsx              # Raycast-style spotlight (Ctrl+K / F1)
+│   │   ├── Dashboard.tsx                   # System gauges, disks, IPs, specs & workflows
+│   │   ├── SmartAlerts.tsx                 # Threshold alert rules & live evaluation
+│   │   ├── ProcessManager.tsx              # Virtualized process table, icons, priority
+│   │   ├── AppInsights.tsx                 # Grouped app processes, events & paths
+│   │   ├── AppHistory.tsx                  # Per-app cumulative CPU, RAM & disk I/O
+│   │   ├── UsersPage.tsx                   # Active Windows user sessions & sign-out
+│   │   ├── PerformanceMonitor.tsx          # Real-time CPU, RAM, GPU, disk & net charts
+│   │   ├── HardwareHealth.tsx              # CPU/GPU thermals, DIMMs & S.M.A.R.T.
+│   │   ├── PowerPlanManager.tsx            # Active power scheme & timeout controls
+│   │   ├── StartupManager.tsx              # Registry/folder/task startup toggles
+│   │   ├── TaskScheduler.tsx               # Virtualized Windows Task Scheduler manager
+│   │   ├── DiskAnalyzer.tsx                # Space treemap, largest files, maintenance
+│   │   ├── DiskMaintenanceTab.tsx          # Cleanup, optimize/TRIM, error check, mount
+│   │   ├── DiskPartitionsTab.tsx           # Visual physical disk partition layout
+│   │   ├── DiskVolumesTab.tsx              # BitLocker, drive letters, format, quotas
+│   │   ├── CrashInvestigation.tsx          # Automated root-cause crash hypotheses
+│   │   ├── CrashTimeline.tsx               # ±5m correlated BSOD & error event timeline
+│   │   ├── BsodAnalyzer.tsx                # Minidump bugcheck & faulting module analyzer
+│   │   ├── ReliabilityHistory.tsx          # Daily 1–10 stability index & failure breakdown
+│   │   ├── EventViewer.tsx                 # Unified event log browser (+ EventViewerModals)
+│   │   ├── NetworkDiagnostics.tsx          # Connections, ping, traceroute, DNS, Wi-Fi
+│   │   ├── HostsFileEditor.tsx             # Virtualized 100k+ hosts & blocklist editor
+│   │   ├── SecurityDashboard.tsx           # Defender, BitLocker, UAC & open ports
+│   │   ├── FirewallViewer.tsx              # Virtualized Windows Firewall rule CRUD
+│   │   ├── QuickTools.tsx                  # 25 CLI tools, Quick Tune-Up & Deep OS Repair
+│   │   ├── OsTools.tsx                     # Native Windows 11 administrative snap-ins
+│   │   ├── ServicesManager.tsx             # Virtualized services & startup type config
+│   │   ├── ServiceInsights.tsx             # Service WMI details & correlated events
+│   │   ├── DriverManager.tsx               # Virtualized kernel/device driver inventory
+│   │   ├── InstalledPrograms.tsx           # Virtualized software list & uninstaller
+│   │   ├── WindowsUpdate.tsx               # Installed KB history & pending update scan
+│   │   ├── RegistryBrowser.tsx             # HKCU/HKLM tree, reversible tweaks, backups, .reg
+│   │   ├── EnvironmentVars.tsx             # User/System variables & PATH editor
+│   │   ├── SystemSnapshots.tsx             # State snapshots & side-by-side diffs
+│   │   ├── RestorePoints.tsx               # System Restore checkpoints & rollback
+│   │   ├── SettingsPage.tsx                # Refresh intervals, tray & alert preferences
+│   │   ├── FeatureGuide.tsx                # Interactive built-in help drawer
+│   │   ├── ExportButton.tsx                # Global HTML report export + Redact PII
+│   │   ├── ConfirmDialog.tsx               # Focus-trapped confirmation modal
+│   │   ├── ToastProvider.tsx               # Toast notification system
+│   │   ├── Layout.tsx                      # Admin gating, shortcuts, zoom & routing
+│   │   ├── Sidebar.tsx                     # 15-hub navigation, sub-tool filter & pins
+│   │   └── TitleBar.tsx                    # Custom window chrome & global actions
+│   ├── hooks/
+│   │   ├── useNavigationIntent.tsx         # Hub route aliases & cross-view deep-linking
+│   │   ├── useVirtualList.ts               # Zero-dependency 1.5k–150k+ row virtualizer
+│   │   ├── useDialogFocusTrap.ts           # WCAG 2.2 AA stacked modal focus trap & Escape
+│   │   └── useSettings.ts                  # Persistent localStorage settings hook
+│   ├── utils/updateChecker.ts              # GitHub release update checker
+│   ├── types/index.ts                      # Strict TypeScript domain & IPC definitions
+│   └── main.tsx                            # Application entry point
+├── src-tauri/                              # Rust native backend (Tauri v2)
 │   └── src/
 │       ├── commands/
-│       │   ├── system_info.rs      # CPU, RAM, disk, IP queries
-│       │   ├── processes.rs        # Process listing, details, icons, priority
-│       │   ├── services.rs         # Service control, WMI queries
-│       │   ├── event_logs.rs       # Windows Event Log access
-│       │   ├── crash_logs.rs       # Multi-source log querying
-│       │   ├── app_insights.rs     # App search + event correlation
-│       │   ├── bsod_analyzer.rs    # Minidump + WER analysis
-│       │   ├── cli_tools.rs        # 25 CLI tool streaming executor
-│       │   ├── favorites.rs        # Persistent favorites (JSON)
-│       │   ├── hardware_health.rs  # Hardware monitoring
-│       │   ├── health_score.rs     # System health scoring
-│       │   ├── startup_manager.rs  # Startup item management
-│       │   ├── network_diagnostics.rs # Network tools
-│       │   ├── disk_analyzer.rs    # Disk space analysis
-│       │   ├── disk_management.rs  # Partitions, volumes, cleanup
-│       │   ├── firewall.rs         # Firewall rule CRUD
-│       │   ├── driver_manager.rs   # Device driver queries
-│       │   ├── installed_programs.rs # Registry program listing
-│       │   ├── task_scheduler.rs   # Scheduled task management
-│       │   ├── restore_points.rs   # System Restore operations
-│       │   ├── windows_update.rs   # Windows Update queries
-│       │   ├── users.rs            # User session management
-│       │   ├── app_history.rs      # Per-app resource aggregation
-│       │   ├── export.rs           # HTML report generation
-│       │   └── admin.rs            # Admin check, UAC relaunch
-│       ├── utils/powershell.rs     # PowerShell execution wrapper
-│       └── lib.rs                  # Command registration & tray telemetry
-└── package.json                    # Frontend dependencies
+│       │   ├── system_info.rs              # CPU, RAM, disk, IP queries
+│       │   ├── processes.rs                # Process listing, details, batched icons, priority
+│       │   ├── services.rs                 # Service control, startup type & WMI queries
+│       │   ├── event_logs.rs               # Windows Event Log access
+│       │   ├── crash_logs.rs               # Multi-source log querying
+│       │   ├── app_insights.rs             # App search + event correlation
+│       │   ├── bsod_analyzer.rs            # Minidump + WER analysis
+│       │   ├── cli_tools.rs                # 25 CLI tool streaming executor + cancel_cli_tool
+│       │   ├── favorites.rs                # Persistent favorites (JSON)
+│       │   ├── hardware_health.rs          # Hardware sensor & S.M.A.R.T. monitoring
+│       │   ├── health_score.rs             # System health scoring
+│       │   ├── startup_manager.rs          # Startup item management
+│       │   ├── network_diagnostics.rs      # Network tools & connections
+│       │   ├── disk_analyzer.rs            # Disk space analysis
+│       │   ├── disk_management.rs          # Partitions, volumes, cleanup
+│       │   ├── firewall.rs                 # Firewall rule CRUD
+│       │   ├── driver_manager.rs           # Device driver queries
+│       │   ├── installed_programs.rs       # Registry program listing
+│       │   ├── task_scheduler.rs           # Scheduled task management
+│       │   ├── restore_points.rs           # System Restore operations
+│       │   ├── windows_update.rs           # Windows Update queries
+│       │   ├── users.rs                    # User session management
+│       │   ├── app_history.rs              # Per-app resource aggregation
+│       │   ├── export.rs                   # HTML report generation
+│       │   └── admin.rs                    # Admin check & clean UAC relaunch
+│       ├── utils/powershell.rs             # Sanitized PowerShell execution wrapper
+│       └── lib.rs                          # Command registration & live tray telemetry
+└── package.json                            # Frontend scripts & dependencies
 ```
 
 ### Tech Stack
@@ -531,25 +375,26 @@ Win11-AIO-Troubleshooter/
 | **Frontend** | React 18, TypeScript (Strict), Tailwind CSS v4, Lucide Icons |
 | **Backend** | Rust, Tauri v2, Tokio (async), Serde (serialization), Sysinfo |
 | **IPC Layer** | 100% Strongly-Typed Services (`src/api/*`) |
-| **System Queries** | Win32 APIs, WMI/CIM, Registry (`winreg`), PowerShell |
-| **Testing** | Vitest, React Testing Library, jsdom (50 test suites, 143 unit tests) |
+| **Accessibility & UI** | Windows 11 Fluent Pivot Hubs, WAI-ARIA 1.2, WCAG 2.2 AA Contrast & Focus Traps |
+| **System Queries** | Win32 APIs, WMI/CIM, Registry (`winreg`), Sanitized PowerShell |
+| **Testing** | Vitest, React Testing Library, jsdom (**55 test files, 176 unit tests**) + Cargo (**6 Rust unit tests**) |
 | **Build & Release** | Vite (frontend), Cargo (native backend), NSIS, WiX (MSI) |
 
 ---
 
 ## 🧪 Testing & Quality Assurance
 
-The codebase includes an extensive automated test suite covering all 29 diagnostic pages, dialogs, titlebars, layouts, and API service wrappers:
+The codebase includes an extensive automated test suite covering all **15 Fluent Pivot Hubs**, **32 diagnostic and repair views**, virtualization and modal focus-trap hooks, dialogs, layouts, strongly-typed API clients (**55 test files / 176 unit tests**), and **6 Rust backend unit tests**:
 
 ```bash
-# Run the complete automated test suite (50 files / 143 tests):
+# Run the complete frontend automated test suite (55 test files / 176 unit tests):
 npm test
 
 # Run frontend typechecking and production build:
 npm run build
 
-# Verify Rust backend compilation:
-cargo check --manifest-path src-tauri/Cargo.toml
+# Verify Rust backend compilation and unit tests (6 Rust unit tests):
+cargo test --lib --manifest-path src-tauri/Cargo.toml
 ```
 
 ---
@@ -574,10 +419,10 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump patch
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump minor -CreateTag -Push
 ```
 
-Generated release artifacts in `dist-release/vX.Y.Z/`:
-- `AIO-Troubleshooter-vX.Y.Z-Setup.exe` (NSIS Installer)
-- `AIO-Troubleshooter-vX.Y.Z-x64.msi` (Enterprise MSI Installer)
-- `AIO-Troubleshooter-vX.Y.Z-Portable.zip` (Portable Edition)
+Generated release artifacts in `dist-release/v2.5.0/`:
+- `AIO-Troubleshooter-v2.5.0-Setup.exe` (NSIS Installer)
+- `AIO-Troubleshooter-v2.5.0-x64.msi` (Enterprise MSI Installer)
+- `AIO-Troubleshooter-v2.5.0-Portable.zip` (Portable Edition)
 - `SHA256SUMS.txt` (Cryptographic verification manifest)
 
 ---

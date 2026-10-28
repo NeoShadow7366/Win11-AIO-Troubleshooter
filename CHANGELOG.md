@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.5.0] - 2026-10-28
+
+### Added
+- **Symptom-Based Guided Workflows (`SymptomTroubleshooter.tsx`)**: Added *"What issue are you solving?"* interactive troubleshooting workflows (**Slow or Hot PC**, **BSOD or Unexpected Crash**, **No Internet / Slow Wi-Fi**, **Disk Almost Full**) on the Dashboard and Command Palette.
+- **Contextual Cross-View Deep-Linking (`NavigationIntentContext`)**: Added `src/hooks/useNavigationIntent.tsx` enabling one-click investigative jumps across tools (BSOD Faulting Module → **Driver Manager**, BSOD Process / Security Port / Service PID → **Process Manager**, Dashboard Disk Card → **Storage & Disks**, **System Snapshots** diff → target manager).
+- **Service Startup Type Configuration (`set_service_start_type`)**: Added `Automatic`, `Manual`, and `Disabled` startup mode controls in `ServicesManager`, hardened with `CRITICAL_SERVICES` protection and PowerShell Unicode single-quote sanitization.
+- **Live CLI Cancellation & Command Previews (`QuickTools`)**: Added `cancel_cli_tool` (`taskkill /T /F`) wired to a live **Stop** button in the terminal drawer, alongside exact CLI command and estimated duration previews across all 25 system tools.
+- **Reversible Registry Tweaks, Backups & Full `.reg` Export (`RegistryBrowser`)**: Added 1-click **Apply** and **Revert** actions for `COMMON_TWEAKS`, an automatic local edit **Backups** drawer with 1-click **Restore**, and full Regedit5 `.reg` export (`DWord`, `QWord`, `Binary`, `ExpandString`, `MultiString`, `String`, and deletions).
+- **Hosts File Safety Actions (`HostsFileEditor`)**: Added **Discard** unsaved changes and **Restore Default** Windows loopback hosts actions.
+- **Global Export Report with PII Redaction**: Added global header **Export Report** access with an opt-in **Redact PII** mode that scrubs external IP addresses, hostnames, and Windows usernames from generated HTML reports.
+- **Native WebView2 Zoom Controls**: Added `Ctrl+=` / `Ctrl++`, `Ctrl+-`, and `Ctrl+0` keyboard shortcuts scaling the interface cleanly up to `200%`.
+- **High-Density Virtualization (`useVirtualList`)**: Added zero-dependency `src/hooks/useVirtualList.ts` across 8 high-row views (`ProcessManager`, `FirewallViewer`, `ServicesManager`, `DriverManager`, `InstalledPrograms`, `TaskScheduler`, `DiskAnalyzer`, and `HostsFileEditor` supporting 100k+ domain blocklists).
+- **Accessible Primitives & Modal Focus Traps**: Standardized `<FluentSwitch />` (`src/components/FluentSwitch.tsx`), `FluentPivotBar` (`src/components/FluentPivotBar.tsx`), and `useDialogFocusTrap` (`src/hooks/useDialogFocusTrap.ts`) with stacked-modal `Tab` trapping, `Escape` dismissal, and focus restoration.
+- **Expanded Automated Test Suite**: Expanded coverage to **55 Vitest test files (176 passing unit tests)** and **6 Rust backend unit tests**.
+
+### Changed
+- **15 Windows 11 Fluent Pivot Hubs**: Consolidated 32 flat sidebar views into 15 cohesive hubs (`Dashboard`, `Smart Alerts`, `Processes & Apps`, `Performance & Hardware`, `Startup & Tasks`, `Storage & Disks`, `Stability & Crash Center`, `Event Viewer`, `Network & Hosts`, `Security & Firewall`, `Repair & OS Tools`, `Services & Drivers`, `Programs & Updates`, `Registry & Environment`, `Recovery & Snapshots`) powered by WAI-ARIA `FluentPivotBar` and `src/components/hubs/*`, while preserving legacy route aliases (`HUB_ROUTE_ALIASES`).
+- **Split Guided Maintenance Routines (`QuickTools`)**: Replaced the single 10-step healthcare checklist with two dedicated, time-transparent workflows: **Quick Tune-Up (~60s)** for everyday maintenance and **Deep OS Repair (25–45m)** for thorough DISM/SFC/CHKDSK system recovery.
+- **Clean UAC Elevation Hand-Off**: Updated **Relaunch as Admin** to automatically exit the unprivileged window and system tray icon once the elevated instance launches.
+- **WCAG 2.2 AA Accessibility & Light/Dark Parity**: Added `--color-on-accent`, raised text and badge contrast above `4.5:1` across both Dark and Light themes, applied WAI-ARIA `tablist`/`tree`/`switch`/`log` roles, and honored `prefers-reduced-motion`.
+- **Zero-CLS & IPC Responsiveness**: Added batched process icon IPC resolution, `requestAnimationFrame` CLI terminal output buffering, stale-while-revalidate tab revisits, and fixed-size chart/gauge layout slots.
+
+### Fixed
+- **Pivot-Hosted View Lifecycle (`PageActiveContext`)**: Restored `RestorePoints`, `TaskScheduler`, and `PowerPlanManager` state initialization and refresh behavior inside multi-tab Pivot Hubs.
+- **Unified Smart Alerts Polling**: Consolidated `SmartAlerts` background polling to eliminate duplicate timers and stale alert evaluations.
+- **Command Palette Temp Cleanup & Admin Gating**: Fixed the `"clear_temp"` Command Palette action and enforced proper administrator privilege gating.
+- **Event Viewer Query Storm & Focus Leaks**: Debounced `EventViewer` search/filter inputs to prevent per-keystroke query storms, fixed date-range reset state, and scoped `F3` shortcut handling to prevent global key leaks.
+- **Light Mode Theme Leaks**: Fixed hardcoded dark surfaces and low-contrast text tokens leaking into Light Mode.
+- **Process Favorites & App History CPU Formatting**: Fixed cross-page `.exe` Favorites matching between `ProcessManager` and `AppInsights`, and corrected cumulative CPU time formatting in `AppHistory`.
+
+---
+
 ## [2.4.0] - 2026-10-06
 
 ### Added

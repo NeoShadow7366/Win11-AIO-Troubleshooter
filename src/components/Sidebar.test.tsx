@@ -12,7 +12,7 @@ vi.mock("./FeatureGuide", () => ({
 }));
 
 vi.mock("@tauri-apps/api/app", () => ({
-  getVersion: vi.fn().mockResolvedValue("2.4.0"),
+  getVersion: vi.fn().mockResolvedValue("2.5.0"),
 }));
 
 describe("Sidebar component", () => {

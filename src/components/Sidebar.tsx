@@ -270,7 +270,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
   useEffect(() => {
     import("@tauri-apps/api/app")
       .then(({ getVersion }) => getVersion().then((v) => setAppVersion(v)))
-      .catch(() => setAppVersion("2.4.0"));
+      .catch(() => setAppVersion("2.5.0"));
   }, []);
 
   const togglePin = (id: string, e: React.MouseEvent) => {

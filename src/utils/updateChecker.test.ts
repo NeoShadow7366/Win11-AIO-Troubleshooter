@@ -38,8 +38,8 @@ describe("updateChecker utility", () => {
 
     it("returns update info when remote release is newer and force is true", async () => {
       const mockRelease = {
-        tag_name: "v2.4.0",
-        html_url: "https://github.com/test/release/2.4.0",
+        tag_name: "v2.6.0",
+        html_url: "https://github.com/test/release/2.6.0",
         body: "Fixed several bugs and improved performance",
       };
 
@@ -51,14 +51,14 @@ describe("updateChecker utility", () => {
       const result = await checkForUpdates(true);
       expect(result).not.toBeNull();
       expect(result?.isNewer).toBe(true);
-      expect(result?.latestVersion).toBe("2.4.0");
+      expect(result?.latestVersion).toBe("2.6.0");
       expect(result?.downloadUrl).toBe(mockRelease.html_url);
     });
 
     it("returns null when remote is equal or older", async () => {
       const mockRelease = {
-        tag_name: "v2.3.0",
-        html_url: "https://github.com/test/release/2.3.0",
+        tag_name: "v2.5.0",
+        html_url: "https://github.com/test/release/2.5.0",
         body: "Current version",
       };
 

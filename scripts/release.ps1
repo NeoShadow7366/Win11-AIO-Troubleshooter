@@ -172,6 +172,24 @@ if ($NewVersion -ne $CurrentVersion) {
         $tauriContent = $tauriContent -replace '"version":\s*"[^"]+"', ('"version": "' + $NewVersion + '"')
         [System.IO.File]::WriteAllText($tauriConfPath, $tauriContent, $utf8NoBom)
         Write-Success "Updated src-tauri/tauri.conf.json"
+
+        # 4. src/utils/updateChecker.ts
+        $updateCheckerPath = Join-Path $ProjectRoot "src\utils\updateChecker.ts"
+        if (Test-Path $updateCheckerPath) {
+            $ucContent = Get-Content $updateCheckerPath -Raw
+            $ucContent = $ucContent -replace 'const CURRENT_VERSION = "[^"]+";', ('const CURRENT_VERSION = "' + $NewVersion + '";')
+            [System.IO.File]::WriteAllText($updateCheckerPath, $ucContent, $utf8NoBom)
+            Write-Success "Updated src/utils/updateChecker.ts"
+        }
+
+        # 5. src/components/Sidebar.tsx fallback version
+        $sidebarPath = Join-Path $ProjectRoot "src\components\Sidebar.tsx"
+        if (Test-Path $sidebarPath) {
+            $sbContent = Get-Content $sidebarPath -Raw
+            $sbContent = $sbContent -replace 'setAppVersion\("[^"]+"\)', ('setAppVersion("' + $NewVersion + '")')
+            [System.IO.File]::WriteAllText($sidebarPath, $sbContent, $utf8NoBom)
+            Write-Success "Updated src/components/Sidebar.tsx"
+        }
     }
 }
 
@@ -181,17 +199,22 @@ if (-not $SkipTests) {
 
     Write-Host "1/3: Running Frontend Build & Typecheck (tsc && vite build)..."
     if (-not $DryRun) {
-        npm run build
+        node ".\node_modules\typescript\bin\tsc" --noEmit
         if ($LASTEXITCODE -ne 0) {
-            Write-Err "Frontend build failed. Aborting release."
+            Write-Err "TypeScript check failed. Aborting release."
+            exit $LASTEXITCODE
+        }
+        node ".\node_modules\vite\bin\vite.js" build
+        if ($LASTEXITCODE -ne 0) {
+            Write-Err "Frontend Vite build failed. Aborting release."
             exit $LASTEXITCODE
         }
     }
     Write-Success "Frontend build passed."
 
-    Write-Host "2/3: Running Full Automated Test Suite (npm test)..."
+    Write-Host "2/3: Running Full Automated Test Suite (Vitest)..."
     if (-not $DryRun) {
-        npm test
+        node ".\node_modules\vitest\vitest.mjs" run --pool=vmThreads --maxWorkers=1
         if ($LASTEXITCODE -ne 0) {
             Write-Err "Vitest test suite failed. Aborting release."
             exit $LASTEXITCODE
@@ -219,9 +242,15 @@ if (-not $SkipBuild) {
     Write-Step "Compiling Native Release Binary & Installers (npm run tauri build)"
 
     if ($DryRun) {
-        Write-Host "[DRY RUN] Would execute 'npm run tauri build' and package artifacts into $DistReleaseDir"
+        Write-Host "[DRY RUN] Would execute 'tauri build' and package artifacts into $DistReleaseDir"
     } else {
-        npm run tauri build
+        if ($SkipTests) {
+            node ".\node_modules\typescript\bin\tsc" --noEmit
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            node ".\node_modules\vite\bin\vite.js" build
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        node ".\node_modules\@tauri-apps\cli\tauri.js" build --config '{\"build\":{\"beforeBuildCommand\":\"\"}}'
         if ($LASTEXITCODE -ne 0) {
             Write-Err "Tauri release compilation failed."
             exit $LASTEXITCODE
@@ -311,7 +340,7 @@ Administrator privileges recommended for hardware and repair tools.
 if ($CreateTag -and (-not $DryRun)) {
     Write-Step "Creating Git Release Commit and Tag"
 
-    git add package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json CHANGELOG.md
+    git add package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json CHANGELOG.md README.md docs/RELEASE_PROCESS.md scripts/release.ps1 src/utils/updateChecker.ts src/utils/updateChecker.test.ts src/components/Sidebar.tsx src/components/Sidebar.test.tsx
     if (Test-Path "package-lock.json") { git add package-lock.json }
     if (Test-Path "src-tauri/Cargo.lock") { git add src-tauri/Cargo.lock }
 
