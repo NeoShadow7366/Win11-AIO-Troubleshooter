@@ -1,6 +1,8 @@
+use std::path::{Component, Path};
+
 use serde::{Deserialize, Serialize};
 
-use crate::utils::powershell::{run_powershell, run_powershell_json};
+use crate::utils::powershell::{run_powershell_env, run_powershell_json};
 
 // ─── Public Structs ───
 
@@ -9,7 +11,7 @@ pub struct StartupItem {
     pub name: String,
     pub command: Option<String>,
     pub location: String,
-    pub source: String,   // "Registry", "StartupFolder", "ScheduledTask"
+    pub source: String, // "Registry", "StartupFolder", "ScheduledTask"
     pub enabled: bool,
     pub publisher: Option<String>,
 }
@@ -40,6 +42,90 @@ struct PsScheduledTaskItem {
     task_path: Option<String>,
     #[serde(alias = "State", default)]
     state: Option<String>,
+}
+
+// ─── Location Validation Helpers ───
+
+const ALLOWED_REGISTRY_RUN_PREFIXES: &[&str] = &[
+    r"hklm:\software\microsoft\windows\currentversion\run",
+    r"hklm:\software\microsoft\windows\currentversion\runonce",
+    r"hklm:\software\wow6432node\microsoft\windows\currentversion\run",
+    r"hklm:\software\wow6432node\microsoft\windows\currentversion\runonce",
+    r"hkcu:\software\microsoft\windows\currentversion\run",
+    r"hkcu:\software\microsoft\windows\currentversion\runonce",
+    r"hkcu:\software\wow6432node\microsoft\windows\currentversion\run",
+    r"hkcu:\software\wow6432node\microsoft\windows\currentversion\runonce",
+];
+
+fn validate_registry_startup_location(location: &str) -> Result<(), String> {
+    let norm = location
+        .trim()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase();
+
+    let allowed = ALLOWED_REGISTRY_RUN_PREFIXES
+        .iter()
+        .any(|prefix| norm == *prefix || norm.starts_with(&format!("{}\\", prefix)));
+
+    if allowed {
+        Ok(())
+    } else {
+        Err(format!(
+            "Disallowed startup registry location '{}': must be a standard Run/RunOnce key.",
+            location
+        ))
+    }
+}
+
+fn validate_startup_folder_location(location: &str) -> Result<(), String> {
+    let trimmed = location.trim();
+    if trimmed.is_empty() {
+        return Err("Startup folder location cannot be empty.".to_string());
+    }
+    let path = Path::new(trimmed);
+    if path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("Startup folder location must not contain parent traversal ('..').".to_string());
+    }
+
+    let norm = trimmed
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase();
+
+    let mut allowed_roots = Vec::new();
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        if !appdata.trim().is_empty() {
+            allowed_roots.push(format!(
+                r"{}\microsoft\windows\start menu\programs\startup",
+                appdata.trim().replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase()
+            ));
+        }
+    }
+    let prog_data = std::env::var("ProgramData")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| r"C:\ProgramData".to_string());
+    allowed_roots.push(format!(
+        r"{}\microsoft\windows\start menu\programs\startup",
+        prog_data.trim().replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase()
+    ));
+
+    let allowed = allowed_roots
+        .iter()
+        .any(|root| norm == *root || norm.starts_with(&format!("{}\\", root)));
+
+    if allowed {
+        Ok(())
+    } else {
+        Err(format!(
+            "Disallowed Startup folder path '{}': must be inside user or common Startup directory.",
+            location
+        ))
+    }
 }
 
 // ─── Commands ───
@@ -82,13 +168,11 @@ pub async fn toggle_startup_item(
     location: String,
     enabled: bool,
 ) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || {
-        match source.as_str() {
-            "Registry" => toggle_registry_item(&name, &location, enabled),
-            "StartupFolder" => toggle_folder_item(&name, &location, enabled),
-            "ScheduledTask" => toggle_scheduled_task(&name, enabled),
-            _ => Err(format!("Unknown source: {}", source)),
-        }
+    tokio::task::spawn_blocking(move || match source.as_str() {
+        "Registry" => toggle_registry_item(&name, &location, enabled),
+        "StartupFolder" => toggle_folder_item(&name, &location, enabled),
+        "ScheduledTask" => toggle_scheduled_task(&name, &location, enabled),
+        _ => Err(format!("Unknown source: {}", source)),
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -258,49 +342,102 @@ fn get_scheduled_tasks() -> Result<Vec<StartupItem>, String> {
 // ─── Toggle helpers ───
 
 fn toggle_registry_item(name: &str, location: &str, enabled: bool) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("Startup item name cannot be empty.".to_string());
+    }
+    validate_registry_startup_location(location)?;
+
     let script = if enabled {
-        format!(
-            r#"Rename-ItemProperty -Path '{}' -Name '~DISABLED~{}' -NewName '{}' -ErrorAction Stop"#,
-            location, name, name
-        )
+        r#"Rename-ItemProperty -LiteralPath $env:AIO_LOC -Name ('~DISABLED~' + $env:AIO_NAME) -NewName $env:AIO_NAME -ErrorAction Stop"#
     } else {
-        format!(
-            r#"Rename-ItemProperty -Path '{}' -Name '{}' -NewName '~DISABLED~{}' -ErrorAction Stop"#,
-            location, name, name
-        )
+        r#"Rename-ItemProperty -LiteralPath $env:AIO_LOC -Name $env:AIO_NAME -NewName ('~DISABLED~' + $env:AIO_NAME) -ErrorAction Stop"#
     };
 
-    run_powershell(&script).map(|_| ())
+    run_powershell_env(script, &[("AIO_LOC", location), ("AIO_NAME", name)]).map(|_| ())
 }
 
 fn toggle_folder_item(name: &str, location: &str, enabled: bool) -> Result<(), String> {
+    if name.trim().is_empty() || name.contains('\\') || name.contains('/') || name.contains("..") {
+        return Err("Invalid startup file name.".to_string());
+    }
+    validate_startup_folder_location(location)?;
+
     let script = if enabled {
-        // Find the .disabled file and rename back
-        format!(
-            r#"Get-ChildItem '{}' -Filter '{}.*disabled' -ErrorAction Stop | Rename-Item -NewName {{ $_.Name -replace '\.disabled$','' }} -ErrorAction Stop"#,
-            location, name
-        )
+        r#"
+$escaped = [Management.Automation.WildcardPattern]::Escape($env:AIO_NAME)
+Get-ChildItem -LiteralPath $env:AIO_LOC -File -ErrorAction Stop |
+    Where-Object { $_.Extension -eq '.disabled' -and ($_.BaseName -eq $env:AIO_NAME -or $_.BaseName -like "$escaped.*") } |
+    Rename-Item -NewName { $_.Name -replace '\.disabled$','' } -ErrorAction Stop
+"#
     } else {
-        // Rename the file to .disabled
-        format!(
-            r#"Get-ChildItem '{}' -Filter '{}.*' -ErrorAction Stop | Where-Object {{ $_.Extension -ne '.disabled' }} | Select-Object -First 1 | Rename-Item -NewName {{ $_.Name + '.disabled' }} -ErrorAction Stop"#,
-            location, name
-        )
+        r#"
+$escaped = [Management.Automation.WildcardPattern]::Escape($env:AIO_NAME)
+Get-ChildItem -LiteralPath $env:AIO_LOC -File -ErrorAction Stop |
+    Where-Object { $_.Extension -ne '.disabled' -and ($_.BaseName -eq $env:AIO_NAME -or $_.Name -like "$escaped.*") } |
+    Select-Object -First 1 |
+    Rename-Item -NewName { $_.Name + '.disabled' } -ErrorAction Stop
+"#
     };
 
-    run_powershell(&script).map(|_| ())
+    run_powershell_env(script, &[("AIO_LOC", location), ("AIO_NAME", name)]).map(|_| ())
 }
 
-fn toggle_scheduled_task(name: &str, enabled: bool) -> Result<(), String> {
-    let cmd = if enabled {
-        "Enable-ScheduledTask"
-    } else {
-        "Disable-ScheduledTask"
-    };
-    let script = format!(
-        r#"{} -TaskName '{}' -ErrorAction Stop"#,
-        cmd, name
-    );
+fn toggle_scheduled_task(name: &str, location: &str, enabled: bool) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("Scheduled task name cannot be empty.".to_string());
+    }
+    let norm_loc = location.trim().replace('/', "\\").to_ascii_lowercase();
+    if !enabled
+        && (norm_loc == r"\microsoft\windows" || norm_loc.starts_with(r"\microsoft\windows\"))
+    {
+        return Err(format!(
+            "Refusing to disable protected Windows system task '{}'.",
+            name
+        ));
+    }
 
-    run_powershell(&script).map(|_| ())
+    let script = match (enabled, !location.trim().is_empty()) {
+        (true, true) => {
+            r#"Enable-ScheduledTask -TaskName $env:AIO_NAME -TaskPath $env:AIO_LOC -ErrorAction Stop | Out-Null"#
+        }
+        (true, false) => {
+            r#"Enable-ScheduledTask -TaskName $env:AIO_NAME -ErrorAction Stop | Out-Null"#
+        }
+        (false, true) => {
+            r#"Disable-ScheduledTask -TaskName $env:AIO_NAME -TaskPath $env:AIO_LOC -ErrorAction Stop | Out-Null"#
+        }
+        (false, false) => {
+            r#"Disable-ScheduledTask -TaskName $env:AIO_NAME -ErrorAction Stop | Out-Null"#
+        }
+    };
+
+    run_powershell_env(script, &[("AIO_LOC", location), ("AIO_NAME", name)]).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_startup_location_validation() {
+        assert!(validate_registry_startup_location(
+            r"HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+        )
+        .is_ok());
+        assert!(validate_registry_startup_location(
+            r"HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce"
+        )
+        .is_ok());
+        assert!(validate_registry_startup_location(r"HKLM:\SYSTEM\CurrentControlSet").is_err());
+
+        assert!(validate_startup_folder_location(
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup"
+        )
+        .is_ok());
+        assert!(validate_startup_folder_location(r"C:\Windows\System32").is_err());
+        assert!(validate_startup_folder_location(
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\..\..\Temp"
+        )
+        .is_err());
+    }
 }

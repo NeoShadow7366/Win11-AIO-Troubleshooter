@@ -1,9 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-use crate::utils::powershell::{run_powershell, run_powershell_json};
+use crate::utils::powershell::{
+    escape_ps_single_quoted, run_powershell_env, run_powershell_json,
+};
 
-/// Critical system services that must NEVER be stopped or started
-/// to prevent OS instability or crash.
+/// Critical system services that must NEVER be stopped, restarted, or reconfigured
+/// to prevent OS instability, security bypass, or system crash.
 const CRITICAL_SERVICES: &[&str] = &[
     "wuauserv",
     "WinDefend",
@@ -24,6 +26,15 @@ const CRITICAL_SERVICES: &[&str] = &[
     "PlugPlay",
     "EventLog",
     "Winmgmt",
+    "profsvc",
+    "bfe",
+    "mpssvc",
+    "dhcp",
+    "dnscache",
+    "nsi",
+    "schedule",
+    "trustedinstaller",
+    "gpsvc",
 ];
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -91,19 +102,15 @@ pub async fn get_services() -> Result<Vec<ServiceInfo>, String> {
 }
 
 fn is_critical_service(name: &str) -> bool {
+    let trimmed = name.trim();
     CRITICAL_SERVICES
         .iter()
-        .any(|&s| s.eq_ignore_ascii_case(name))
+        .any(|&s| s.eq_ignore_ascii_case(trimmed))
 }
 
 /// Escapes ASCII and Unicode smart single-quote characters recognized by Windows PowerShell 5.1.
 fn sanitize_ps_single_quoted(input: &str) -> String {
-    input
-        .replace('\'', "''")
-        .replace('\u{2018}', "''")
-        .replace('\u{2019}', "''")
-        .replace('\u{201A}', "''")
-        .replace('\u{201B}', "''")
+    escape_ps_single_quoted(input)
 }
 
 /// Start a Windows service by name. Blocked for critical system services.
@@ -117,10 +124,10 @@ pub async fn start_service(name: String) -> Result<String, String> {
     }
 
     tokio::task::spawn_blocking(move || {
-        // Sanitize name to prevent injection
-        let sanitized = sanitize_ps_single_quoted(&name);
-        let script = format!("Start-Service -Name '{}'", sanitized);
-        run_powershell(&script)?;
+        run_powershell_env(
+            "Start-Service -Name $env:AIO_SVC_NAME -ErrorAction Stop",
+            &[("AIO_SVC_NAME", &name)],
+        )?;
         Ok(format!("Service '{}' started successfully.", name))
     })
     .await
@@ -138,9 +145,10 @@ pub async fn stop_service(name: String) -> Result<String, String> {
     }
 
     tokio::task::spawn_blocking(move || {
-        let sanitized = sanitize_ps_single_quoted(&name);
-        let script = format!("Stop-Service -Name '{}' -Force", sanitized);
-        run_powershell(&script)?;
+        run_powershell_env(
+            "Stop-Service -Name $env:AIO_SVC_NAME -Force -ErrorAction Stop",
+            &[("AIO_SVC_NAME", &name)],
+        )?;
         Ok(format!("Service '{}' stopped successfully.", name))
     })
     .await
@@ -158,9 +166,10 @@ pub async fn restart_service(name: String) -> Result<String, String> {
     }
 
     tokio::task::spawn_blocking(move || {
-        let sanitized = sanitize_ps_single_quoted(&name);
-        let script = format!("Restart-Service -Name '{}' -Force", sanitized);
-        run_powershell(&script)?;
+        run_powershell_env(
+            "Restart-Service -Name $env:AIO_SVC_NAME -Force -ErrorAction Stop",
+            &[("AIO_SVC_NAME", &name)],
+        )?;
         Ok(format!("Service '{}' restarted successfully.", name))
     })
     .await
@@ -190,12 +199,11 @@ pub async fn set_service_start_type(name: String, start_type: String) -> Result<
     };
 
     tokio::task::spawn_blocking(move || {
-        let sanitized = sanitize_ps_single_quoted(&name);
         let script = format!(
-            "Set-Service -Name '{}' -StartupType {}",
-            sanitized, normalized
+            "Set-Service -Name $env:AIO_SVC_NAME -StartupType {} -ErrorAction Stop",
+            normalized
         );
-        run_powershell(&script)?;
+        run_powershell_env(&script, &[("AIO_SVC_NAME", &name)])?;
         Ok(format!(
             "Service '{}' startup type set to {}.",
             name, normalized
@@ -211,7 +219,7 @@ pub async fn get_service_insights(service_id: String) -> Result<ServiceInsightRe
     tokio::task::spawn_blocking(move || {
         let sanitized = sanitize_ps_single_quoted(&service_id).replace('\\', "\\\\");
         let script = format!(
-            r#"$svc = Get-WmiObject Win32_Service -Filter ('Name=''' + '{}' + '''')
+            r#"$svc = Get-CimInstance Win32_Service -Filter ('Name=''' + '{}' + '''') -ErrorAction SilentlyContinue
 if ($svc) {{
     [PSCustomObject]@{{
         PathName = $svc.PathName
@@ -226,7 +234,7 @@ if ($svc) {{
             sanitized
         );
 
-        let raw = run_powershell(&script)?;
+        let raw = run_powershell_env(&script, &[])?;
         if raw.is_empty() || raw == "{}" {
             return Ok(ServiceInsightResult {
                 executable_path: None,
@@ -242,10 +250,19 @@ if ($svc) {{
 
         Ok(ServiceInsightResult {
             executable_path: parsed.get("PathName").and_then(|v| v.as_str()).map(String::from),
-            description: parsed.get("Description").and_then(|v| v.as_str()).map(String::from),
-            start_mode: parsed.get("StartMode").and_then(|v| v.as_str()).map(String::from),
+            description: parsed
+                .get("Description")
+                .and_then(|v| v.as_str())
+                .map(String::from),
+            start_mode: parsed
+                .get("StartMode")
+                .and_then(|v| v.as_str())
+                .map(String::from),
             state: parsed.get("State").and_then(|v| v.as_str()).map(String::from),
-            process_id: parsed.get("ProcessId").and_then(|v| v.as_u64()).map(|n| n as u32),
+            process_id: parsed
+                .get("ProcessId")
+                .and_then(|v| v.as_u64())
+                .map(|n| n as u32),
         })
     })
     .await
@@ -272,10 +289,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn blocks_critical_service_start_type_mutation() {
+    async fn blocks_critical_service_start_type_and_stop() {
         let err = set_service_start_type("RpcSs".to_string(), "Disabled".to_string()).await;
         assert!(err.is_err());
         assert!(err.unwrap_err().contains("critical system service"));
+
+        for svc in [
+            "profsvc",
+            "bfe",
+            "mpssvc",
+            "dhcp",
+            "dnscache",
+            "nsi",
+            "schedule",
+            "trustedinstaller",
+            "gpsvc",
+        ] {
+            let stop_res = stop_service(svc.to_string()).await;
+            assert!(stop_res.is_err(), "stop_service must block {}", svc);
+        }
     }
 
     #[tokio::test]

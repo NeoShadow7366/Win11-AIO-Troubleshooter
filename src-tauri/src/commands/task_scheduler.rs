@@ -1,5 +1,6 @@
 use serde::Serialize;
-use crate::utils::powershell::run_powershell;
+
+use crate::utils::powershell::{run_powershell, run_powershell_env};
 
 #[derive(Debug, Serialize, Clone)]
 pub struct ScheduledTaskInfo {
@@ -13,6 +14,11 @@ pub struct ScheduledTaskInfo {
     pub last_run_time: String,
     pub last_result: u32,
     pub command: String,
+}
+
+fn is_protected_windows_task_path(task_path: &str) -> bool {
+    let normalized = task_path.trim().replace('/', "\\").to_ascii_lowercase();
+    normalized == r"\microsoft\windows" || normalized.starts_with(r"\microsoft\windows\")
 }
 
 /// List all scheduled tasks with details.
@@ -79,8 +85,8 @@ pub async fn get_all_scheduled_tasks() -> Result<Vec<ScheduledTaskInfo>, String>
             }
         "#;
 
-        let output = run_powershell(script)
-            .map_err(|e| format!("Failed to get scheduled tasks: {}", e))?;
+        let output =
+            run_powershell(script).map_err(|e| format!("Failed to get scheduled tasks: {}", e))?;
         let trimmed = output.trim();
 
         if trimmed.is_empty() || trimmed == "[]" || trimmed == "null" {
@@ -88,11 +94,9 @@ pub async fn get_all_scheduled_tasks() -> Result<Vec<ScheduledTaskInfo>, String>
         }
 
         let arr: Vec<serde_json::Value> = if trimmed.starts_with('{') {
-            vec![serde_json::from_str(trimmed)
-                .map_err(|e| format!("JSON parse error: {}", e))?]
+            vec![serde_json::from_str(trimmed).map_err(|e| format!("JSON parse error: {}", e))?]
         } else {
-            serde_json::from_str(trimmed)
-                .map_err(|e| format!("JSON parse error: {}", e))?
+            serde_json::from_str(trimmed).map_err(|e| format!("JSON parse error: {}", e))?
         };
 
         let mut tasks = Vec::new();
@@ -119,15 +123,36 @@ pub async fn get_all_scheduled_tasks() -> Result<Vec<ScheduledTaskInfo>, String>
 
 /// Enable or disable a scheduled task.
 #[tauri::command]
-pub async fn toggle_scheduled_task_state(task_name: String, task_path: String, enable: bool) -> Result<(), String> {
-    let cmd = if enable { "Enable-ScheduledTask" } else { "Disable-ScheduledTask" };
-    let script = format!(
-        r#"{} -TaskName '{}' -TaskPath '{}' -ErrorAction Stop | Out-Null"#,
-        cmd, task_name, task_path
-    );
+pub async fn toggle_scheduled_task_state(
+    task_name: String,
+    task_path: String,
+    enable: bool,
+) -> Result<(), String> {
+    if task_name.trim().is_empty() {
+        return Err("Task name cannot be empty.".to_string());
+    }
+    if task_path.trim().is_empty() {
+        return Err("Task path cannot be empty.".to_string());
+    }
+    if !enable && is_protected_windows_task_path(&task_path) {
+        return Err(format!(
+            "Refusing to disable protected Windows system scheduled task '{}{}'.",
+            task_path, task_name
+        ));
+    }
+
+    let script = if enable {
+        r#"Enable-ScheduledTask -TaskName $env:AIO_TASK_NAME -TaskPath $env:AIO_TASK_PATH -ErrorAction Stop | Out-Null"#
+    } else {
+        r#"Disable-ScheduledTask -TaskName $env:AIO_TASK_NAME -TaskPath $env:AIO_TASK_PATH -ErrorAction Stop | Out-Null"#
+    };
 
     tokio::task::spawn_blocking(move || {
-        run_powershell(&script).map(|_| ())
+        run_powershell_env(
+            script,
+            &[("AIO_TASK_NAME", &task_name), ("AIO_TASK_PATH", &task_path)],
+        )
+        .map(|_| ())
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -136,14 +161,45 @@ pub async fn toggle_scheduled_task_state(task_name: String, task_path: String, e
 /// Run a scheduled task immediately.
 #[tauri::command]
 pub async fn run_scheduled_task(task_name: String, task_path: String) -> Result<(), String> {
-    let script = format!(
-        r#"Start-ScheduledTask -TaskName '{}' -TaskPath '{}' -ErrorAction Stop"#,
-        task_name, task_path
-    );
+    if task_name.trim().is_empty() {
+        return Err("Task name cannot be empty.".to_string());
+    }
+    if task_path.trim().is_empty() {
+        return Err("Task path cannot be empty.".to_string());
+    }
 
     tokio::task::spawn_blocking(move || {
-        run_powershell(&script).map(|_| ())
+        run_powershell_env(
+            r#"Start-ScheduledTask -TaskName $env:AIO_TASK_NAME -TaskPath $env:AIO_TASK_PATH -ErrorAction Stop"#,
+            &[("AIO_TASK_NAME", &task_name), ("AIO_TASK_PATH", &task_path)],
+        )
+        .map(|_| ())
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_protected_windows_task_path_detection() {
+        assert!(is_protected_windows_task_path(r"\Microsoft\Windows\Defrag\"));
+        assert!(is_protected_windows_task_path(r"\microsoft\windows\WindowsUpdate\"));
+        assert!(is_protected_windows_task_path(r"/Microsoft/Windows/Time Synchronization/"));
+        assert!(!is_protected_windows_task_path(r"\"));
+        assert!(!is_protected_windows_task_path(r"\GoogleSystem\GoogleUpdater\"));
+    }
+
+    #[tokio::test]
+    async fn test_blocks_disabling_windows_system_task() {
+        let err = toggle_scheduled_task_state(
+            "ScheduledDefrag".to_string(),
+            r"\Microsoft\Windows\Defrag\".to_string(),
+            false,
+        )
+        .await;
+        assert!(err.is_err());
+    }
 }

@@ -24,7 +24,7 @@ pub struct SystemSnapshot {
     pub startup_items: Vec<SnapshotStartupItem>,
     /// List of installed drivers
     pub drivers: Vec<SnapshotDriver>,
-    /// Environment variables (user + system)
+    /// Environment variables (user + system, with sensitive secrets redacted)
     pub env_vars: Vec<SnapshotEnvVar>,
     /// Summary counts for quick comparison
     pub counts: SnapshotCounts,
@@ -192,10 +192,32 @@ struct RawEnvVar {
 
 // ─── Helpers ───
 
+const SENSITIVE_ENV_SUBSTRINGS: &[&str] = &[
+    "TOKEN",
+    "SECRET",
+    "PASSWORD",
+    "API_KEY",
+    "PRIVATE_KEY",
+    "CREDENTIAL",
+    "AUTH",
+];
+
+fn redact_sensitive_env_value(key: &str, value: String) -> String {
+    let upper = key.to_ascii_uppercase();
+    if SENSITIVE_ENV_SUBSTRINGS
+        .iter()
+        .any(|pattern| upper.contains(pattern))
+    {
+        "[REDACTED]".to_string()
+    } else {
+        value
+    }
+}
+
 /// Validate a snapshot ID to prevent path traversal.
 /// Only alphanumeric characters and underscores are allowed.
 fn validate_snapshot_id(id: &str) -> Result<(), String> {
-    if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(format!(
             "Invalid snapshot ID '{}': only alphanumeric and underscores allowed.",
             id
@@ -204,13 +226,33 @@ fn validate_snapshot_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn get_snapshot_dir() -> PathBuf {
-    let appdata = std::env::var("APPDATA").unwrap_or_else(|_| r"C:\Users\Public".to_string());
-    let dir = PathBuf::from(appdata)
-        .join("AIO-Troubleshooter")
-        .join("snapshots");
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+/// Resolve the per-user snapshot storage directory.
+/// Never falls back to world-readable `C:\Users\Public`.
+fn get_snapshot_dir() -> Result<PathBuf, String> {
+    let base = std::env::var("APPDATA")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var("LOCALAPPDATA")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(PathBuf::from)
+        })
+        .or_else(|| {
+            std::env::var("USERPROFILE")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(|p| PathBuf::from(p).join("AppData").join("Roaming"))
+        })
+        .ok_or_else(|| {
+            "Unable to resolve per-user APPDATA directory for storing system snapshots.".to_string()
+        })?;
+
+    let dir = base.join("AIO-Troubleshooter").join("snapshots");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Failed to create snapshot directory: {}", e))?;
+    Ok(dir)
 }
 
 fn generate_id() -> String {
@@ -233,6 +275,7 @@ fn parse_json_array<T: serde::de::DeserializeOwned + Default>(raw: &str) -> Vec<
 #[tauri::command]
 pub async fn take_snapshot(label: String) -> Result<SnapshotSummary, String> {
     tokio::task::spawn_blocking(move || {
+        let dir = get_snapshot_dir()?;
         let timeout = Duration::from_secs(60);
 
         // 1. Installed Programs
@@ -360,37 +403,56 @@ pub async fn take_snapshot(label: String) -> Result<SnapshotSummary, String> {
         let raw_drivers: Vec<RawDriver> = parse_json_array(&raw_drivers);
         let raw_env: Vec<RawEnvVar> = parse_json_array(&raw_env);
 
-        let programs: Vec<SnapshotProgram> = raw_progs.into_iter().map(|r| SnapshotProgram {
-            name: r.name.unwrap_or_default(),
-            version: r.version.unwrap_or_default(),
-            publisher: r.publisher.unwrap_or_default(),
-        }).collect();
+        let programs: Vec<SnapshotProgram> = raw_progs
+            .into_iter()
+            .map(|r| SnapshotProgram {
+                name: r.name.unwrap_or_default(),
+                version: r.version.unwrap_or_default(),
+                publisher: r.publisher.unwrap_or_default(),
+            })
+            .collect();
 
-        let services: Vec<SnapshotService> = raw_svcs.into_iter().map(|r| SnapshotService {
-            name: r.name.unwrap_or_default(),
-            display_name: r.display_name.unwrap_or_default(),
-            status: r.status.unwrap_or_default(),
-            start_type: r.start_type.unwrap_or_default(),
-        }).collect();
+        let services: Vec<SnapshotService> = raw_svcs
+            .into_iter()
+            .map(|r| SnapshotService {
+                name: r.name.unwrap_or_default(),
+                display_name: r.display_name.unwrap_or_default(),
+                status: r.status.unwrap_or_default(),
+                start_type: r.start_type.unwrap_or_default(),
+            })
+            .collect();
 
-        let startup_items: Vec<SnapshotStartupItem> = raw_startup.into_iter().map(|r| SnapshotStartupItem {
-            name: r.name.unwrap_or_default(),
-            command: r.command.unwrap_or_default(),
-            location: r.location.unwrap_or_default(),
-            enabled: r.enabled.unwrap_or(true),
-        }).collect();
+        let startup_items: Vec<SnapshotStartupItem> = raw_startup
+            .into_iter()
+            .map(|r| SnapshotStartupItem {
+                name: r.name.unwrap_or_default(),
+                command: r.command.unwrap_or_default(),
+                location: r.location.unwrap_or_default(),
+                enabled: r.enabled.unwrap_or(true),
+            })
+            .collect();
 
-        let drivers: Vec<SnapshotDriver> = raw_drivers.into_iter().map(|r| SnapshotDriver {
-            name: r.name.unwrap_or_default(),
-            version: r.version.unwrap_or_default(),
-            provider: r.provider.unwrap_or_default(),
-        }).collect();
+        let drivers: Vec<SnapshotDriver> = raw_drivers
+            .into_iter()
+            .map(|r| SnapshotDriver {
+                name: r.name.unwrap_or_default(),
+                version: r.version.unwrap_or_default(),
+                provider: r.provider.unwrap_or_default(),
+            })
+            .collect();
 
-        let env_vars: Vec<SnapshotEnvVar> = raw_env.into_iter().map(|r| SnapshotEnvVar {
-            name: r.name.unwrap_or_default(),
-            value: r.value.unwrap_or_default(),
-            scope: r.scope.unwrap_or_default(),
-        }).collect();
+        let env_vars: Vec<SnapshotEnvVar> = raw_env
+            .into_iter()
+            .map(|r| {
+                let name = r.name.unwrap_or_default();
+                let value = redact_sensitive_env_value(&name, r.value.unwrap_or_default());
+                SnapshotEnvVar {
+                    name,
+                    value,
+                    scope: r.scope.unwrap_or_default(),
+                }
+            })
+            .collect();
 
         let counts = SnapshotCounts {
             programs: programs.len(),
@@ -416,14 +478,17 @@ pub async fn take_snapshot(label: String) -> Result<SnapshotSummary, String> {
         };
 
         // Save to disk
-        let dir = get_snapshot_dir();
         let path = dir.join(format!("{}.json", id));
         let json = serde_json::to_string(&snapshot)
             .map_err(|e| format!("Failed to serialize snapshot: {}", e))?;
-        std::fs::write(&path, json)
-            .map_err(|e| format!("Failed to save snapshot: {}", e))?;
+        std::fs::write(&path, json).map_err(|e| format!("Failed to save snapshot: {}", e))?;
 
-        Ok(SnapshotSummary { id, label, timestamp, counts })
+        Ok(SnapshotSummary {
+            id,
+            label,
+            timestamp,
+            counts,
+        })
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -433,7 +498,7 @@ pub async fn take_snapshot(label: String) -> Result<SnapshotSummary, String> {
 #[tauri::command]
 pub async fn list_snapshots() -> Result<Vec<SnapshotSummary>, String> {
     tokio::task::spawn_blocking(|| {
-        let dir = get_snapshot_dir();
+        let dir = get_snapshot_dir()?;
         if !dir.exists() {
             return Ok(vec![]);
         }
@@ -447,19 +512,15 @@ pub async fn list_snapshots() -> Result<Vec<SnapshotSummary>, String> {
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
             }
-            match std::fs::read_to_string(&path) {
-                Ok(content) => {
-                    // Try to parse just the summary fields to avoid loading full data
-                    if let Ok(snap) = serde_json::from_str::<SystemSnapshot>(&content) {
-                        summaries.push(SnapshotSummary {
-                            id: snap.id,
-                            label: snap.label,
-                            timestamp: snap.timestamp,
-                            counts: snap.counts,
-                        });
-                    }
+            if let Ok(content) = std::fs::read_to_string(&path) {
+                if let Ok(snap) = serde_json::from_str::<SystemSnapshot>(&content) {
+                    summaries.push(SnapshotSummary {
+                        id: snap.id,
+                        label: snap.label,
+                        timestamp: snap.timestamp,
+                        counts: snap.counts,
+                    });
                 }
-                Err(_) => continue,
             }
         }
 
@@ -476,7 +537,7 @@ pub async fn list_snapshots() -> Result<Vec<SnapshotSummary>, String> {
 pub async fn delete_snapshot(snapshot_id: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
         validate_snapshot_id(&snapshot_id)?;
-        let dir = get_snapshot_dir();
+        let dir = get_snapshot_dir()?;
         let path = dir.join(format!("{}.json", snapshot_id));
         if path.exists() {
             std::fs::remove_file(&path)
@@ -494,7 +555,7 @@ pub async fn compare_snapshots(before_id: String, after_id: String) -> Result<Sn
     tokio::task::spawn_blocking(move || {
         validate_snapshot_id(&before_id)?;
         validate_snapshot_id(&after_id)?;
-        let dir = get_snapshot_dir();
+        let dir = get_snapshot_dir()?;
 
         let before_path = dir.join(format!("{}.json", before_id));
         let after_path = dir.join(format!("{}.json", after_id));
@@ -526,14 +587,27 @@ pub async fn compare_snapshots(before_id: String, after_id: String) -> Result<Sn
             diff_by_key(&before.drivers, &after.drivers, |d| d.name.clone());
 
         // Diff env vars by scope+name
-        let (env_vars_added, env_vars_removed, env_vars_changed) =
-            diff_by_key(&before.env_vars, &after.env_vars, |e| format!("{}:{}", e.scope, e.name));
+        let (env_vars_added, env_vars_removed, env_vars_changed) = diff_by_key(
+            &before.env_vars,
+            &after.env_vars,
+            |e| format!("{}:{}", e.scope, e.name),
+        );
 
-        let total_changes = programs_added.len() + programs_removed.len() + programs_changed.len()
-            + services_added.len() + services_removed.len() + services_changed.len()
-            + startup_added.len() + startup_removed.len() + startup_changed.len()
-            + drivers_added.len() + drivers_removed.len() + drivers_changed.len()
-            + env_vars_added.len() + env_vars_removed.len() + env_vars_changed.len();
+        let total_changes = programs_added.len()
+            + programs_removed.len()
+            + programs_changed.len()
+            + services_added.len()
+            + services_removed.len()
+            + services_changed.len()
+            + startup_added.len()
+            + startup_removed.len()
+            + startup_changed.len()
+            + drivers_added.len()
+            + drivers_removed.len()
+            + drivers_changed.len()
+            + env_vars_added.len()
+            + env_vars_removed.len()
+            + env_vars_changed.len();
 
         Ok(SnapshotDiff {
             before_id: before.id,
@@ -570,7 +644,8 @@ fn diff_by_key<T: Clone + PartialEq>(
     after: &[T],
     key_fn: impl Fn(&T) -> String,
 ) -> (Vec<T>, Vec<T>, Vec<ChangedItem<T>>) {
-    let before_map: HashMap<String, &T> = before.iter().map(|item| (key_fn(item), item)).collect();
+    let before_map: HashMap<String, &T> =
+        before.iter().map(|item| (key_fn(item), item)).collect();
     let after_map: HashMap<String, &T> = after.iter().map(|item| (key_fn(item), item)).collect();
 
     let added: Vec<T> = after
@@ -603,4 +678,46 @@ fn diff_by_key<T: Clone + PartialEq>(
         .collect();
 
     (added, removed, changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_env_secret_redaction() {
+        for secret_key in [
+            "GITHUB_TOKEN",
+            "aws_secret_access_key",
+            "DB_PASSWORD",
+            "OPENAI_API_KEY",
+            "SSH_PRIVATE_KEY",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "OAUTH_CLIENT_ID",
+        ] {
+            assert_eq!(
+                redact_sensitive_env_value(secret_key, "super-secret-123".to_string()),
+                "[REDACTED]",
+                "key '{}' should be redacted",
+                secret_key
+            );
+        }
+
+        assert_eq!(
+            redact_sensitive_env_value("PATH", r"C:\Windows\System32".to_string()),
+            r"C:\Windows\System32"
+        );
+        assert_eq!(
+            redact_sensitive_env_value("PROCESSOR_ARCHITECTURE", "AMD64".to_string()),
+            "AMD64"
+        );
+    }
+
+    #[test]
+    fn test_snapshot_dir_never_uses_users_public() {
+        if let Ok(dir) = get_snapshot_dir() {
+            let lower = dir.to_string_lossy().to_lowercase();
+            assert!(!lower.contains(r"users\public"));
+        }
+    }
 }

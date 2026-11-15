@@ -1,9 +1,9 @@
-/// process_limit.rs
-///
-/// Synchronous concurrency limiter for PowerShell spawns.
-/// Works inside `tokio::task::spawn_blocking` contexts where async is unavailable.
-///
-/// Wired directly into `run_powershell_with_timeout` — no call-site changes needed.
+// process_limit.rs
+//
+// Synchronous concurrency limiter for PowerShell spawns.
+// Works inside `tokio::task::spawn_blocking` contexts where async is unavailable.
+//
+// Wired directly into `run_powershell_env_with_timeout` — no call-site changes needed.
 
 use std::sync::{Condvar, Mutex};
 
@@ -27,9 +27,9 @@ impl PsLimiter {
     /// Block until a slot is available, then claim it.
     /// Returns a guard that releases the slot on drop.
     fn acquire(&'static self) -> PsPermit {
-        let mut count = self.active.lock().expect("PS limiter lock poisoned");
+        let mut count = self.active.lock().unwrap_or_else(|e| e.into_inner());
         while *count >= MAX_CONCURRENT_PS {
-            count = self.cvar.wait(count).expect("PS limiter condvar wait failed");
+            count = self.cvar.wait(count).unwrap_or_else(|e| e.into_inner());
         }
         *count += 1;
         PsPermit { limiter: self }
@@ -43,7 +43,7 @@ pub struct PsPermit {
 
 impl Drop for PsPermit {
     fn drop(&mut self) {
-        let mut count = self.limiter.active.lock().expect("PS limiter lock poisoned");
+        let mut count = self.limiter.active.lock().unwrap_or_else(|e| e.into_inner());
         *count = count.saturating_sub(1);
         // Wake one waiting thread
         self.limiter.cvar.notify_one();
@@ -57,7 +57,7 @@ static LIMITER: PsLimiter = PsLimiter::new();
 /// The slot is released automatically when the returned `PsPermit` drops.
 ///
 /// # Usage
-/// ```rust
+/// ```rust,ignore
 /// let _permit = acquire_ps_permit();  // blocks if all slots busy
 /// // safe to spawn PS here — permit auto-released at end of scope
 /// ```
@@ -85,4 +85,3 @@ mod tests {
         assert_eq!(active_ps_count(), initial);
     }
 }
-

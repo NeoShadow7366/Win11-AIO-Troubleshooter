@@ -3,7 +3,54 @@ use std::sync::{Arc, Mutex};
 use sysinfo::{Pid, System};
 use tauri::State;
 
-use crate::utils::powershell::run_powershell;
+use crate::utils::powershell::{run_powershell, run_powershell_env};
+
+/// Critical Windows processes whose termination or suspension can trigger a BSOD (`CRITICAL_PROCESS_DIED`),
+/// session hang, or security subsystem crash.
+const CRITICAL_PROCESS_NAMES: &[&str] = &[
+    "csrss.exe",
+    "smss.exe",
+    "wininit.exe",
+    "winlogon.exe",
+    "services.exe",
+    "lsass.exe",
+    "fontdrvhost.exe",
+    "dwm.exe",
+];
+
+fn is_critical_process_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    CRITICAL_PROCESS_NAMES.iter().any(|&crit| {
+        crit.eq_ignore_ascii_case(trimmed)
+            || crit
+                .strip_suffix(".exe")
+                .map(|stem| stem.eq_ignore_ascii_case(trimmed))
+                .unwrap_or(false)
+    })
+}
+
+/// Validate that a PID and optional process name do not refer to PID 0, PID 4,
+/// the running AIO Troubleshooter process itself, or a critical OS process.
+fn validate_protected_process(pid: u32, name: Option<&str>) -> Result<(), String> {
+    if pid == 0 || pid == 4 {
+        return Err(format!(
+            "Refusing operation on protected Windows kernel/system PID {}.",
+            pid
+        ));
+    }
+    if pid == std::process::id() {
+        return Err("Refusing operation on AIO Troubleshooter itself.".to_string());
+    }
+    if let Some(proc_name) = name {
+        if is_critical_process_name(proc_name) {
+            return Err(format!(
+                "Refusing operation on critical Windows process '{}' (PID: {}).",
+                proc_name, pid
+            ));
+        }
+    }
+    Ok(())
+}
 
 #[derive(Debug, Serialize, Clone)]
 pub struct ProcessInfo {
@@ -85,7 +132,11 @@ pub async fn get_processes(
             .collect();
 
         // Sort by memory descending for the frontend
-        processes.sort_by(|a, b| b.memory_mb.partial_cmp(&a.memory_mb).unwrap_or(std::cmp::Ordering::Equal));
+        processes.sort_by(|a, b| {
+            b.memory_mb
+                .partial_cmp(&a.memory_mb)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
 
         Ok(processes)
     })
@@ -102,13 +153,24 @@ pub async fn get_process_details(
     let sys_arc = Arc::clone(&sys_state);
 
     tokio::task::spawn_blocking(move || {
-        // Lock, refresh, extract what we need, then drop the lock before the PowerShell call
-        let (name, cpu_usage, memory_mb, status_str, path, command_line, parent_pid, thread_count, start_time) = {
+        // Lock, refresh ONLY the target PID so global CPU% deltas aren't wiped, then drop lock
+        let (
+            name,
+            cpu_usage,
+            memory_mb,
+            status_str,
+            path,
+            command_line,
+            parent_pid,
+            thread_count,
+            start_time,
+        ) = {
             let mut sys = sys_arc.lock().unwrap_or_else(|e| e.into_inner());
-            sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+            let target_pid = Pid::from_u32(pid);
+            sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[target_pid]), true);
 
             let process = sys
-                .process(Pid::from_u32(pid))
+                .process(target_pid)
                 .ok_or_else(|| format!("Process with PID {} not found", pid))?;
 
             let name = process.name().to_string_lossy().to_string();
@@ -123,11 +185,17 @@ pub async fn get_process_details(
                 _ => "Unknown",
             };
 
-            let cmd_line = process.cmd().iter()
+            let cmd_line = process
+                .cmd()
+                .iter()
                 .map(|s| s.to_string_lossy().to_string())
                 .collect::<Vec<String>>()
                 .join(" ");
-            let command_line = if cmd_line.is_empty() { None } else { Some(cmd_line) };
+            let command_line = if cmd_line.is_empty() {
+                None
+            } else {
+                Some(cmd_line)
+            };
 
             let thread_count = Some(process.tasks().map(|t| t.len() as u32).unwrap_or(0));
 
@@ -159,22 +227,30 @@ pub async fn get_process_details(
 
         // Get description, company, and priority via PowerShell (lock is dropped)
         let (description, company, priority) = if let Some(ref exe_path) = path {
-            let sanitized = exe_path.replace('\'', "''");
             let script = format!(
-                r#"$info = (Get-ItemProperty '{}' -ErrorAction SilentlyContinue)
+                r#"$info = Get-ItemProperty -LiteralPath $env:AIO_EXE_PATH -ErrorAction SilentlyContinue
 $ver = $info.VersionInfo
 $proc = Get-Process -Id {} -ErrorAction SilentlyContinue
 $pri = if ($proc) {{ $proc.PriorityClass }} else {{ '' }}
 [PSCustomObject]@{{ Description=$ver.FileDescription; Company=$ver.CompanyName; Priority=[string]$pri }} | ConvertTo-Json"#,
-                sanitized, pid
+                pid
             );
-            match run_powershell(&script) {
+            match run_powershell_env(&script, &[("AIO_EXE_PATH", exe_path)]) {
                 Ok(raw) if !raw.is_empty() => {
                     let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
-                    let desc = parsed.get("Description").and_then(|v| v.as_str()).map(String::from);
-                    let comp = parsed.get("Company").and_then(|v| v.as_str()).map(String::from);
-                    let pri = parsed.get("Priority").and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty()).map(String::from);
+                    let desc = parsed
+                        .get("Description")
+                        .and_then(|v| v.as_str())
+                        .map(String::from);
+                    let comp = parsed
+                        .get("Company")
+                        .and_then(|v| v.as_str())
+                        .map(String::from);
+                    let pri = parsed
+                        .get("Priority")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .map(String::from);
                     (desc, comp, pri)
                 }
                 _ => (None, None, None),
@@ -208,13 +284,11 @@ $pri = if ($proc) {{ $proc.PriorityClass }} else {{ '' }}
 #[tauri::command]
 pub async fn get_process_icon(exe_path: String) -> Result<Option<String>, String> {
     tokio::task::spawn_blocking(move || {
-        let sanitized = exe_path.replace('\'', "''");
-        let script = format!(
-            r#"
+        let script = r#"
             Add-Type -AssemblyName System.Drawing
-            try {{
-                $icon = [System.Drawing.Icon]::ExtractAssociatedIcon('{}')
-                if ($icon -ne $null) {{
+            try {
+                $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($env:AIO_EXE_PATH)
+                if ($icon -ne $null) {
                     $bmp = $icon.ToBitmap()
                     $ms = New-Object System.IO.MemoryStream
                     $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -223,17 +297,15 @@ pub async fn get_process_icon(exe_path: String) -> Result<Option<String>, String
                     $bmp.Dispose()
                     $icon.Dispose()
                     [Convert]::ToBase64String($bytes)
-                }} else {{
+                } else {
                     ''
-                }}
-            }} catch {{
+                }
+            } catch {
                 ''
-            }}
-            "#,
-            sanitized
-        );
+            }
+        "#;
 
-        match run_powershell(&script) {
+        match run_powershell_env(script, &[("AIO_EXE_PATH", &exe_path)]) {
             Ok(base64) if !base64.is_empty() => Ok(Some(base64)),
             _ => Ok(None),
         }
@@ -248,20 +320,26 @@ pub async fn kill_process(
     pid: u32,
     sys_state: State<'_, Arc<Mutex<System>>>,
 ) -> Result<String, String> {
+    validate_protected_process(pid, None)?;
     let sys_arc = Arc::clone(&sys_state);
 
     tokio::task::spawn_blocking(move || {
         let mut sys = sys_arc.lock().unwrap_or_else(|e| e.into_inner());
-        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        let target_pid = Pid::from_u32(pid);
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[target_pid]), true);
 
         let process = sys
-            .process(Pid::from_u32(pid))
+            .process(target_pid)
             .ok_or_else(|| format!("Process with PID {} not found", pid))?;
 
         let name = process.name().to_string_lossy().to_string();
+        validate_protected_process(pid, Some(&name))?;
 
         if process.kill() {
-            Ok(format!("Successfully killed process '{}' (PID: {})", name, pid))
+            Ok(format!(
+                "Successfully killed process '{}' (PID: {})",
+                name, pid
+            ))
         } else {
             Err(format!(
                 "Failed to kill process '{}' (PID: {}). It may require higher privileges or is a protected system process.",
@@ -313,6 +391,7 @@ pub async fn kill_process_tree(
     pid: u32,
     sys_state: State<'_, Arc<Mutex<System>>>,
 ) -> Result<String, String> {
+    validate_protected_process(pid, None)?;
     let sys_arc = Arc::clone(&sys_state);
 
     tokio::task::spawn_blocking(move || {
@@ -321,11 +400,11 @@ pub async fn kill_process_tree(
 
         let root_pid = Pid::from_u32(pid);
 
-        // Get the root process name for the result message
-        let root_name = sys
+        let root_proc = sys
             .process(root_pid)
-            .map(|p| p.name().to_string_lossy().to_string())
-            .unwrap_or_else(|| format!("PID {}", pid));
+            .ok_or_else(|| format!("Process with PID {} not found", pid))?;
+        let root_name = root_proc.name().to_string_lossy().to_string();
+        validate_protected_process(pid, Some(&root_name))?;
 
         // Collect all descendant PIDs recursively
         fn collect_descendants(sys: &System, parent: Pid, result: &mut Vec<Pid>) {
@@ -348,6 +427,11 @@ pub async fn kill_process_tree(
 
         for target_pid in &to_kill {
             if let Some(process) = sys.process(*target_pid) {
+                let child_name = process.name().to_string_lossy();
+                if validate_protected_process(target_pid.as_u32(), Some(&child_name)).is_err() {
+                    failed += 1;
+                    continue;
+                }
                 if process.kill() {
                     killed += 1;
                 } else {
@@ -359,11 +443,13 @@ pub async fn kill_process_tree(
         if failed == 0 {
             Ok(format!(
                 "Killed process tree '{}' ({} process{})",
-                root_name, killed, if killed != 1 { "es" } else { "" }
+                root_name,
+                killed,
+                if killed != 1 { "es" } else { "" }
             ))
         } else {
             Ok(format!(
-                "Killed {}/{} processes in tree '{}'. {} failed (may require admin).",
+                "Killed {}/{} processes in tree '{}'. {} failed (protected or requires higher privileges).",
                 killed, total, root_name, failed
             ))
         }
@@ -376,9 +462,17 @@ pub async fn kill_process_tree(
 /// Uses PowerShell to invoke the Win32 NtSuspendProcess API via P/Invoke.
 #[tauri::command]
 pub async fn suspend_process(pid: u32) -> Result<String, String> {
+    validate_protected_process(pid, None)?;
+
     tokio::task::spawn_blocking(move || {
         let script = format!(
             r#"
+$proc = Get-Process -Id {pid} -ErrorAction Stop
+$crit = @('csrss','smss','wininit','winlogon','services','lsass','fontdrvhost','dwm')
+if ($crit -contains $proc.ProcessName.ToLowerInvariant()) {{
+    throw "Refusing to suspend critical Windows process '$($proc.ProcessName)' (PID: {pid})."
+}}
+
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -388,18 +482,15 @@ public class ProcessControl {{
 }}
 "@ -ErrorAction SilentlyContinue
 
-$proc = Get-Process -Id {} -ErrorAction Stop
 $handle = $proc.Handle
 $result = [ProcessControl]::NtSuspendProcess($handle)
 if ($result -eq 0) {{ 'OK' }} else {{ "FAILED:$result" }}
 "#,
-            pid
+            pid = pid
         );
 
         match run_powershell(&script) {
-            Ok(output) if output.contains("OK") => {
-                Ok(format!("Suspended process PID {}", pid))
-            }
+            Ok(output) if output.contains("OK") => Ok(format!("Suspended process PID {}", pid)),
             Ok(output) => Err(format!("Failed to suspend: {}", output)),
             Err(e) => Err(format!("Failed to suspend process: {}", e)),
         }
@@ -433,9 +524,7 @@ if ($result -eq 0) {{ 'OK' }} else {{ "FAILED:$result" }}
         );
 
         match run_powershell(&script) {
-            Ok(output) if output.contains("OK") => {
-                Ok(format!("Resumed process PID {}", pid))
-            }
+            Ok(output) if output.contains("OK") => Ok(format!("Resumed process PID {}", pid)),
             Ok(output) => Err(format!("Failed to resume: {}", output)),
             Err(e) => Err(format!("Failed to resume process: {}", e)),
         }
@@ -484,7 +573,8 @@ $cores = [Environment]::ProcessorCount
                 Ok(AffinityInfo {
                     process_mask: parsed.get("ProcessMask").and_then(|v| v.as_u64()).unwrap_or(0),
                     system_mask: parsed.get("SystemMask").and_then(|v| v.as_u64()).unwrap_or(0),
-                    core_count: parsed.get("CoreCount").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+                    core_count: parsed.get("CoreCount").and_then(|v| v.as_u64()).unwrap_or(0)
+                        as u32,
                 })
             }
             Ok(_) => Err("Empty response from affinity query".to_string()),
@@ -500,7 +590,9 @@ $cores = [Environment]::ProcessorCount
 #[tauri::command]
 pub async fn set_process_affinity(pid: u32, mask: u64) -> Result<String, String> {
     if mask == 0 {
-        return Err("Affinity mask cannot be zero — at least one core must be selected".to_string());
+        return Err(
+            "Affinity mask cannot be zero — at least one core must be selected".to_string(),
+        );
     }
 
     tokio::task::spawn_blocking(move || {
@@ -514,7 +606,9 @@ pub async fn set_process_affinity(pid: u32, mask: u64) -> Result<String, String>
                 let core_count = mask.count_ones();
                 Ok(format!(
                     "Set PID {} affinity to {} core{}",
-                    pid, core_count, if core_count != 1 { "s" } else { "" }
+                    pid,
+                    core_count,
+                    if core_count != 1 { "s" } else { "" }
                 ))
             }
             Ok(output) => Err(format!("Unexpected output: {}", output)),
@@ -535,15 +629,12 @@ pub async fn set_efficiency_mode(pid: u32, enabled: bool) -> Result<String, Stri
             r#"$p = Get-Process -Id {} -ErrorAction Stop; $p.PriorityClass = '{}'; 'OK'"#,
             pid, priority
         );
-        // EcoQoS is complex to do properly via PS, so we approximate with priority + throttling
         match run_powershell(&script) {
-            Ok(output) if output.contains("OK") => {
-                Ok(format!(
-                    "Efficiency mode {} for PID {}",
-                    if enabled { "enabled" } else { "disabled" },
-                    pid
-                ))
-            }
+            Ok(output) if output.contains("OK") => Ok(format!(
+                "Efficiency mode {} for PID {}",
+                if enabled { "enabled" } else { "disabled" },
+                pid
+            )),
             Ok(output) => Err(format!("Unexpected output: {}", output)),
             Err(e) => Err(format!("Failed to set efficiency mode: {}", e)),
         }
@@ -578,8 +669,8 @@ pub async fn get_process_dlls(pid: u32) -> Result<Vec<ProcessDll>, String> {
                 }
 
                 // Parse JSON — could be single object or array
-                let parsed: serde_json::Value = serde_json::from_str(trimmed)
-                    .unwrap_or(serde_json::Value::Array(vec![]));
+                let parsed: serde_json::Value =
+                    serde_json::from_str(trimmed).unwrap_or(serde_json::Value::Array(vec![]));
 
                 let items = match parsed {
                     serde_json::Value::Array(arr) => arr,
@@ -611,14 +702,15 @@ pub async fn get_process_dlls(pid: u32) -> Result<Vec<ProcessDll>, String> {
 #[tauri::command]
 pub async fn get_file_hash(path: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        let script = format!(
-            r#"try {{ (Get-FileHash -Path '{}' -Algorithm SHA256 -ErrorAction Stop).Hash }} catch {{ '' }}"#,
-            path.replace("'", "''")
-        );
-        match crate::utils::powershell::run_powershell(&script) {
+        let script = r#"try { (Get-FileHash -LiteralPath $env:AIO_FILE_PATH -Algorithm SHA256 -ErrorAction Stop).Hash } catch { '' }"#;
+        match run_powershell_env(script, &[("AIO_FILE_PATH", &path)]) {
             Ok(output) => {
                 let hash = output.trim().to_string();
-                if hash.len() == 64 { Ok(hash) } else { Err(format!("Invalid hash: {}", hash)) }
+                if hash.len() == 64 {
+                    Ok(hash)
+                } else {
+                    Err(format!("Invalid hash: {}", hash))
+                }
             }
             Err(e) => Err(format!("Hash error: {}", e)),
         }
@@ -649,8 +741,8 @@ pub async fn get_process_connections(pid: u32) -> Result<Vec<ProcessConnection>,
                 if trimmed.is_empty() || trimmed == "null" {
                     return Ok(vec![]);
                 }
-                let parsed: serde_json::Value = serde_json::from_str(trimmed)
-                    .unwrap_or(serde_json::Value::Array(vec![]));
+                let parsed: serde_json::Value =
+                    serde_json::from_str(trimmed).unwrap_or(serde_json::Value::Array(vec![]));
                 let items = match parsed {
                     serde_json::Value::Array(arr) => arr,
                     obj @ serde_json::Value::Object(_) => vec![obj],
@@ -674,4 +766,39 @@ pub async fn get_process_connections(pid: u32) -> Result<Vec<ProcessConnection>,
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_blocks_protected_pids_and_critical_os_processes() {
+        assert!(validate_protected_process(0, None).is_err());
+        assert!(validate_protected_process(4, None).is_err());
+        assert!(validate_protected_process(std::process::id(), None).is_err());
+
+        for proc_name in [
+            "csrss.exe",
+            "CSRSS",
+            "smss.exe",
+            "wininit.exe",
+            "winlogon.exe",
+            "services.exe",
+            "lsass.exe",
+            "fontdrvhost.exe",
+            "dwm.exe",
+        ] {
+            assert!(validate_protected_process(99999, Some(proc_name)).is_err());
+        }
+
+        assert!(validate_protected_process(99999, Some("notepad.exe")).is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_suspend_process_blocks_self_and_pid_4() {
+        assert!(suspend_process(0).await.is_err());
+        assert!(suspend_process(4).await.is_err());
+        assert!(suspend_process(std::process::id()).await.is_err());
+    }
 }
