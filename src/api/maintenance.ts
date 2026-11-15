@@ -1,4 +1,9 @@
-import { invokeTyped, type RequestOptions } from "./client";
+import {
+  invokeTyped,
+  TIMEOUT_EXTENDED_MS,
+  TIMEOUT_UNBOUNDED_MS,
+  type RequestOptions,
+} from "./client";
 import type { Channel } from "@tauri-apps/api/core";
 import type {
   PhysicalDiskLayout,
@@ -21,23 +26,35 @@ export const maintenanceApi = {
   getPhysicalDisks: (opts?: RequestOptions) =>
     invokeTyped<PhysicalDiskLayout[]>("get_physical_disks", undefined, opts),
 
-  getCleanupTargets: (opts?: RequestOptions) =>
-    invokeTyped<CleanupTarget[]>("get_cleanup_targets", undefined, opts),
+  getCleanupTargets: (drive: string, opts?: RequestOptions) =>
+    invokeTyped<CleanupTarget[]>("get_cleanup_targets", { drive }, opts),
 
-  runCleanup: (targetIds: string[], opts?: RequestOptions) =>
-    invokeTyped<{ freed_bytes: number }>("run_cleanup", { target_ids: targetIds }, opts),
+  runCleanup: (drive: string, targets: string[], opts?: RequestOptions) =>
+    invokeTyped<string>(
+      "run_cleanup",
+      { drive, targets },
+      { timeoutMs: TIMEOUT_EXTENDED_MS, ...opts }
+    ),
 
-  getOptimizeStatus: (opts?: RequestOptions) =>
-    invokeTyped<OptimizeStatus[]>("get_optimize_status", undefined, opts),
+  getOptimizeStatus: (drive: string, opts?: RequestOptions) =>
+    invokeTyped<OptimizeStatus[]>("get_optimize_status", { drive }, opts),
 
-  runOptimize: (driveLetter: string, opts?: RequestOptions) =>
-    invokeTyped<void>("run_optimize", { drive_letter: driveLetter }, opts),
+  runOptimize: (drive: string, opts?: RequestOptions) =>
+    invokeTyped<string>(
+      "run_optimize",
+      { drive },
+      { timeoutMs: TIMEOUT_EXTENDED_MS, ...opts }
+    ),
 
-  runErrorCheck: (driveLetter: string, fixErrors: boolean, opts?: RequestOptions) =>
-    invokeTyped<ErrorCheckResult>("run_error_check", { drive_letter: driveLetter, fix_errors: fixErrors }, opts),
+  runErrorCheck: (drive: string, fix = false, opts?: RequestOptions) =>
+    invokeTyped<ErrorCheckResult>(
+      "run_error_check",
+      { drive, fix },
+      { timeoutMs: TIMEOUT_EXTENDED_MS, ...opts }
+    ),
 
-  getBitLockerStatus: (opts?: RequestOptions) =>
-    invokeTyped<BitLockerStatus[]>("get_bitlocker_status", undefined, opts),
+  getBitLockerStatus: (drive = "C", opts?: RequestOptions) =>
+    invokeTyped<BitLockerStatus[]>("get_bitlocker_status", { drive }, opts),
 
   // Drivers
   getDrivers: (opts?: RequestOptions) =>
@@ -58,7 +75,11 @@ export const maintenanceApi = {
     invokeTyped<InstalledProgram[]>("get_installed_programs", undefined, opts),
 
   uninstallProgram: (uninstallString: string, opts?: RequestOptions) =>
-    invokeTyped<void>("uninstall_program", { uninstallString }, opts),
+    invokeTyped<void>(
+      "uninstall_program",
+      { uninstallString },
+      { timeoutMs: TIMEOUT_UNBOUNDED_MS, ...opts }
+    ),
 
   // Firewall
   getFirewallRules: (opts?: RequestOptions) =>
@@ -87,14 +108,18 @@ export const maintenanceApi = {
   getNetworkInterfaces: (opts?: RequestOptions) =>
     invokeTyped<NetworkInterface[]>("get_network_interfaces", undefined, opts),
 
-  restartAdapter: (adapterName: string, opts?: RequestOptions) =>
-    invokeTyped<void>("restart_adapter", { adapter_name: adapterName }, opts),
+  restartAdapter: (interfaceIndex: number, opts?: RequestOptions) =>
+    invokeTyped<string>("restart_adapter", { interfaceIndex }, opts),
 
   renewAdapterDhcp: (adapterName: string, opts?: RequestOptions) =>
-    invokeTyped<void>("renew_adapter_dhcp", { adapter_name: adapterName }, opts),
+    invokeTyped<string>("renew_adapter_dhcp", { adapterName }, opts),
 
   runCliTool: (toolId: string, onOutput: Channel<CliOutput>, opts?: RequestOptions) =>
-    invokeTyped<void>("run_cli_tool", { toolId, onOutput }, opts),
+    invokeTyped<void>(
+      "run_cli_tool",
+      { toolId, onOutput },
+      { timeoutMs: TIMEOUT_UNBOUNDED_MS, ...opts }
+    ),
 
   cancelCliTool: (opts?: RequestOptions) =>
     invokeTyped<string>("cancel_cli_tool", undefined, opts),

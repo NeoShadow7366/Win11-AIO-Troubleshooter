@@ -535,6 +535,7 @@ export default function RegistryBrowser() {
     }
   });
   const [showBackups, setShowBackups] = useState(false);
+  const [confirmClearBackups, setConfirmClearBackups] = useState(false);
   const backupsRef = useRef<HTMLDivElement>(null);
 
   // Path bar
@@ -545,6 +546,7 @@ export default function RegistryBrowser() {
   const [tweaksExpanded, setTweaksExpanded] = useState(false);
   const [tweakStatuses, setTweakStatuses] = useState<Record<string, "applied" | "not_applied" | "unknown">>({});
   const [tweaksLoading, setTweaksLoading] = useState(false);
+  const [busyTweakId, setBusyTweakId] = useState<string | null>(null);
 
   const { isAdmin, promptAdmin } = useAdmin();
   const { showToast } = useToast();
@@ -892,33 +894,40 @@ export default function RegistryBrowser() {
 
   // ─── Common Tweaks Status ───
 
-  const checkTweakStatuses = useCallback(async () => {
-    setTweaksLoading(true);
-    const statuses: Record<string, "applied" | "not_applied" | "unknown"> = {};
+  const checkTweakStatuses = useCallback(async (silent = false) => {
+    if (!silent) {
+      setTweaksLoading(true);
+    }
+    try {
+      const statuses: Record<string, "applied" | "not_applied" | "unknown"> = {};
 
-    for (const tweak of COMMON_TWEAKS) {
-      try {
-        const vals = await api.config.getRegistryValues(tweak.path);
-        const target = vals.find((v) => v.name === tweak.valueName);
-        if (!target) {
-          statuses[tweak.id] = "not_applied";
-        } else {
-          // Check if the value matches "applied" state
-          if (tweak.regType === "DWord" || tweak.regType === "QWord") {
-            const match = target.data.match(/\((\d+)\)/);
-            const currentVal = match ? match[1] : target.data;
-            statuses[tweak.id] = currentVal === tweak.enabledValue ? "applied" : "not_applied";
+      for (const tweak of COMMON_TWEAKS) {
+        try {
+          const vals = await api.config.getRegistryValues(tweak.path);
+          const target = vals.find((v) => v.name === tweak.valueName);
+          if (!target) {
+            statuses[tweak.id] = "not_applied";
           } else {
-            statuses[tweak.id] = target.data === tweak.enabledValue ? "applied" : "not_applied";
+            // Check if the value matches "applied" state
+            if (tweak.regType === "DWord" || tweak.regType === "QWord") {
+              const match = target.data.match(/\((\d+)\)/);
+              const currentVal = match ? match[1] : target.data;
+              statuses[tweak.id] = currentVal === tweak.enabledValue ? "applied" : "not_applied";
+            } else {
+              statuses[tweak.id] = target.data === tweak.enabledValue ? "applied" : "not_applied";
+            }
           }
+        } catch {
+          statuses[tweak.id] = "unknown";
         }
-      } catch {
-        statuses[tweak.id] = "unknown";
+      }
+
+      setTweakStatuses(statuses);
+    } finally {
+      if (!silent) {
+        setTweaksLoading(false);
       }
     }
-
-    setTweakStatuses(statuses);
-    setTweaksLoading(false);
   }, []);
 
   useEffect(() => {
@@ -939,6 +948,7 @@ export default function RegistryBrowser() {
         return;
       }
 
+      setBusyTweakId(tweak.id);
       try {
         await recordBackupSnapshot(tweak.path, tweak.valueName, `Applied tweak: ${tweak.label}`, tweak.regType);
         const result = await api.config.setRegistryValue(
@@ -948,14 +958,16 @@ export default function RegistryBrowser() {
           tweak.regType
         );
         showToastRef.current(`${tweak.label}: Applied! ${result}`, "success");
-        // Refresh status
-        checkTweakStatuses();
+        // Refresh status silently so tweak rows remain mounted and keep focus
+        await checkTweakStatuses(true);
         // If we're looking at the relevant key, refresh values
         if (selectedPath === tweak.path) {
-          handleSelect(tweak.path);
+          await handleSelect(tweak.path);
         }
       } catch (err) {
         showToastRef.current(`Failed to apply ${tweak.label}: ${err instanceof Error ? err.message : String(err)}`, "error");
+      } finally {
+        setBusyTweakId(null);
       }
     },
     [editMode, isAdmin, promptAdmin, checkTweakStatuses, selectedPath, handleSelect, recordBackupSnapshot]
@@ -973,6 +985,7 @@ export default function RegistryBrowser() {
         return;
       }
 
+      setBusyTweakId(tweak.id);
       try {
         await recordBackupSnapshot(tweak.path, tweak.valueName, `Reverted tweak: ${tweak.label}`, tweak.regType);
         if (tweak.disabledValue !== null) {
@@ -986,12 +999,14 @@ export default function RegistryBrowser() {
           await api.config.deleteRegistryValue(tweak.path, tweak.valueName);
         }
         showToastRef.current(`${tweak.label}: Reverted to Windows default`, "success");
-        checkTweakStatuses();
+        await checkTweakStatuses(true);
         if (selectedPath === tweak.path) {
-          handleSelect(tweak.path);
+          await handleSelect(tweak.path);
         }
       } catch (err) {
         showToastRef.current(`Failed to revert ${tweak.label}: ${err instanceof Error ? err.message : String(err)}`, "error");
+      } finally {
+        setBusyTweakId(null);
       }
     },
     [editMode, isAdmin, promptAdmin, checkTweakStatuses, selectedPath, handleSelect, recordBackupSnapshot]
@@ -1019,8 +1034,8 @@ export default function RegistryBrowser() {
           await api.config.deleteRegistryValue(entry.path, entry.valueName);
         }
         showToastRef.current(`Restored "${entry.valueName}" in ${entry.path}`, "success");
-        if (tweaksExpanded) checkTweakStatuses();
-        if (selectedPath === entry.path) handleSelect(entry.path);
+        if (tweaksExpanded) await checkTweakStatuses(true);
+        if (selectedPath === entry.path) await handleSelect(entry.path);
       } catch (err) {
         showToastRef.current(
           `Failed to restore backup: ${err instanceof Error ? err.message : String(err)}`,
@@ -1190,10 +1205,7 @@ export default function RegistryBrowser() {
                 {backups.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setBackups([]);
-                      localStorage.removeItem(REGISTRY_BACKUPS_KEY);
-                    }}
+                    onClick={() => setConfirmClearBackups(true)}
                     className="text-[10px] text-text-tertiary hover:text-danger transition-colors"
                   >
                     Clear history
@@ -1548,6 +1560,7 @@ export default function RegistryBrowser() {
                 ) : (
                   COMMON_TWEAKS.map((tweak) => {
                     const status = tweakStatuses[tweak.id] || "unknown";
+                    const isBusy = busyTweakId === tweak.id;
                     return (
                       <div
                         key={tweak.id}
@@ -1586,10 +1599,10 @@ export default function RegistryBrowser() {
                           <button
                             type="button"
                             onClick={() => revertTweak(tweak)}
-                            disabled={!editMode}
+                            disabled={!editMode || isBusy}
                             className={`flex items-center gap-1.5 h-7 px-3 rounded-lg text-[11px] font-medium
-                                        transition-all duration-200 border
-                                        ${editMode
+                                        transition-all duration-200 border disabled:opacity-50 disabled:cursor-not-allowed
+                                        ${editMode && !isBusy
                                           ? "border-warning/30 bg-warning/10 text-warning hover:bg-warning/20"
                                           : "border-border bg-surface text-text-tertiary/50 cursor-not-allowed"
                                         }`}
@@ -1602,10 +1615,10 @@ export default function RegistryBrowser() {
                           <button
                             type="button"
                             onClick={() => applyTweak(tweak)}
-                            disabled={!editMode}
+                            disabled={!editMode || isBusy}
                             className={`flex items-center gap-1.5 h-7 px-3 rounded-lg text-[11px] font-medium
-                                        transition-all duration-200 border
-                                        ${editMode
+                                        transition-all duration-200 border disabled:opacity-50 disabled:cursor-not-allowed
+                                        ${editMode && !isBusy
                                           ? "border-accent/20 bg-accent/10 text-accent hover:bg-accent/20"
                                           : "border-border bg-surface text-text-tertiary/50 cursor-not-allowed"
                                         }`}
@@ -1641,6 +1654,25 @@ export default function RegistryBrowser() {
         variant="danger"
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* Clear Backup History Confirmation */}
+      <ConfirmDialog
+        open={confirmClearBackups}
+        title="Clear Registry Backup History"
+        message={`Are you sure you want to clear all ${backups.length} saved registry backup snapshot${backups.length === 1 ? "" : "s"}? This removes your one-click rollback history.`}
+        confirmLabel="Clear History"
+        variant="danger"
+        onConfirm={() => {
+          setBackups([]);
+          try {
+            localStorage.removeItem(REGISTRY_BACKUPS_KEY);
+          } catch {
+            // Ignore storage errors
+          }
+          setConfirmClearBackups(false);
+        }}
+        onCancel={() => setConfirmClearBackups(false)}
       />
     </div>
   );

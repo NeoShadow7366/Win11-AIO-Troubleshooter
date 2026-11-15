@@ -1,4 +1,9 @@
-import { invokeTyped, type RequestOptions } from "./client";
+import {
+  invokeTyped,
+  TIMEOUT_EXTENDED_MS,
+  TIMEOUT_UNBOUNDED_MS,
+  type RequestOptions,
+} from "./client";
 import type {
   DiskSpaceEntry,
   LargeFileEntry,
@@ -46,16 +51,28 @@ export const disksApi = {
     invokeTyped<CleanupTarget[]>("get_cleanup_targets", { drive }, opts),
 
   runCleanup: (drive: string, targets: string[], opts?: RequestOptions) =>
-    invokeTyped<string>("run_cleanup", { drive, targets }, opts),
+    invokeTyped<string>(
+      "run_cleanup",
+      { drive, targets },
+      { timeoutMs: TIMEOUT_EXTENDED_MS, ...opts }
+    ),
 
   getOptimizeStatus: (drive: string, opts?: RequestOptions) =>
     invokeTyped<OptimizeStatus[]>("get_optimize_status", { drive }, opts),
 
   runOptimize: (drive: string, opts?: RequestOptions) =>
-    invokeTyped<string>("run_optimize", { drive }, opts),
+    invokeTyped<string>(
+      "run_optimize",
+      { drive },
+      { timeoutMs: TIMEOUT_EXTENDED_MS, ...opts }
+    ),
 
   runErrorCheck: (drive: string, fix: boolean, opts?: RequestOptions) =>
-    invokeTyped<ErrorCheckResult>("run_error_check", { drive, fix }, opts),
+    invokeTyped<ErrorCheckResult>(
+      "run_error_check",
+      { drive, fix },
+      { timeoutMs: TIMEOUT_EXTENDED_MS, ...opts }
+    ),
 
   mountDiskImage: (path: string, opts?: RequestOptions) =>
     invokeTyped<string>("mount_disk_image", { path }, opts),
@@ -67,7 +84,11 @@ export const disksApi = {
     invokeTyped<string>("change_drive_letter", { diskNumber, partitionNumber, newLetter }, opts),
 
   formatVolume: (driveLetter: string, fileSystem: string, label: string, quick: boolean, opts?: RequestOptions) =>
-    invokeTyped<string>("format_volume", { driveLetter, fileSystem, label, quick }, opts),
+    invokeTyped<string>(
+      "format_volume",
+      { driveLetter, fileSystem, label, quick },
+      { timeoutMs: TIMEOUT_UNBOUNDED_MS, ...opts }
+    ),
 
   getBitLockerStatus: (drive: string, opts?: RequestOptions) =>
     invokeTyped<BitLockerStatus[]>("get_bitlocker_status", { drive }, opts),

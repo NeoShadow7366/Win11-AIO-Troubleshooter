@@ -1,5 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import { PageActiveContext, useIsPageActive } from "./Layout";
+import PageErrorBoundary from "./PageErrorBoundary";
 import { useNavigationIntent } from "../hooks/useNavigationIntent";
 
 export interface PivotTabItem {
@@ -225,9 +226,11 @@ export function FluentPivotHub({
               className={isSelected ? "flex flex-col flex-1 min-h-0 animate-fade-in" : "hidden"}
             >
               <PageActiveContext.Provider value={isHubActive && isSelected}>
-                <Suspense fallback={<HubSubViewFallback />}>
-                  {tab.render()}
-                </Suspense>
+                <PageErrorBoundary resetKey={`${hubId}:${tab.id}:${activeTab}`}>
+                  <Suspense fallback={<HubSubViewFallback />}>
+                    {tab.render()}
+                  </Suspense>
+                </PageErrorBoundary>
               </PageActiveContext.Provider>
             </div>
           );

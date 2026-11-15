@@ -154,8 +154,9 @@ describe("RegistryBrowser component", () => {
       );
     });
 
-    // Status flips to Applied and Revert button appears
+    // Status flips to Applied and Revert button appears without unmounting tweakRow
     const revertBtn = await within(tweakRow).findByRole("button", { name: /Revert/i });
+    expect(tweakRow.isConnected).toBe(true);
     fireEvent.click(revertBtn);
 
     await waitFor(() => {
@@ -166,6 +167,7 @@ describe("RegistryBrowser component", () => {
         "DWord"
       );
     });
+    expect(tweakRow.isConnected).toBe(true);
 
     // Open Backups drawer and verify snapshots were recorded and 1-click Restore works
     const backupsBtn = screen.getByRole("button", { name: "Registry backup history" });
@@ -177,6 +179,15 @@ describe("RegistryBrowser component", () => {
 
     await waitFor(() => {
       expect(api.config.setRegistryValue).toHaveBeenCalledTimes(3);
+    });
+
+    // Clear history prompts confirmation before wiping saved backups
+    fireEvent.click(screen.getByRole("button", { name: /Clear history/i }));
+    const confirmDialog = await screen.findByRole("dialog", { name: /Clear Registry Backup History/i });
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: /Clear History/i }));
+
+    await waitFor(() => {
+      expect(localStorage.getItem("aio-registry-backups")).toBeNull();
     });
   });
 });

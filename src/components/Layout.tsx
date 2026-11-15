@@ -11,6 +11,7 @@ import Sidebar from "./Sidebar";
 import Dashboard from "./Dashboard";
 import ExportButton from "./ExportButton";
 import CommandPalette from "./CommandPalette";
+import PageErrorBoundary from "./PageErrorBoundary";
 import {
   NavigationIntentContext,
   useNavigationIntentController,
@@ -130,7 +131,9 @@ function getInitialTheme(): Theme {
   return "dark";
 }
 
-function AdminPrompt({ onClose }: { onClose: () => void }) {
+const UAC_HANDOFF_KEY = "aio-uac-handoff";
+
+function AdminPrompt({ activePage, onClose }: { activePage: string; onClose: () => void }) {
   const [relaunching, setRelaunching] = useState(false);
   const [launched, setLaunched] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,9 +161,22 @@ function AdminPrompt({ onClose }: { onClose: () => void }) {
     setRelaunching(true);
     setError(null);
     try {
+      try {
+        localStorage.setItem(
+          UAC_HANDOFF_KEY,
+          JSON.stringify({ activePage, timestamp: Date.now() })
+        );
+      } catch {
+        // Ignore localStorage errors
+      }
       await api.system.relaunchAsAdmin();
       setLaunched(true);
     } catch (err: unknown) {
+      try {
+        localStorage.removeItem(UAC_HANDOFF_KEY);
+      } catch {
+        // Ignore localStorage errors
+      }
       console.error("Relaunch error:", err);
       const msg = typeof err === "string" ? err : (err instanceof Error ? err.message : String(err)) || "Failed to relaunch";
       if (msg.includes("canceled") || msg.includes("cancelled")) {
@@ -430,9 +446,11 @@ function KeepAlivePages({ activePage }: { activePage: string }) {
             className={isActive ? "flex flex-col flex-1 min-h-0 animate-fade-in" : "hidden"}
           >
             <PageActiveContext.Provider value={isActive}>
-              <Suspense fallback={<PageFallback />}>
-                <Component />
-              </Suspense>
+              <PageErrorBoundary resetKey={`${pageId}:${activePage}`}>
+                <Suspense fallback={<PageFallback />}>
+                  <Component />
+                </Suspense>
+              </PageErrorBoundary>
             </PageActiveContext.Provider>
           </div>
         );
@@ -891,6 +909,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
         {/* Admin Prompt Modal */}
         {showAdminPrompt && (
           <AdminPrompt
+            activePage={activePage}
             onClose={() => setShowAdminPrompt(false)}
           />
         )}

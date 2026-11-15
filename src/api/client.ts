@@ -15,7 +15,11 @@ export interface RequestOptions {
   timeoutMs?: number;
 }
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+export const TIMEOUT_FAST_MS = 10_000;
+export const TIMEOUT_DEFAULT_MS = 30_000;
+export const TIMEOUT_HEAVY_MS = 120_000;
+export const TIMEOUT_EXTENDED_MS = 300_000;
+export const TIMEOUT_UNBOUNDED_MS = 0;
 
 /**
  * Execute a Tauri command with type safety, timeout protection,
@@ -26,7 +30,7 @@ export async function invokeTyped<T>(
   args?: Record<string, any>,
   options: RequestOptions = {}
 ): Promise<T> {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? TIMEOUT_DEFAULT_MS;
 
   const invokePromise = invoke<T>(cmd, args);
 
