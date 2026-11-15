@@ -1,4 +1,4 @@
-import { invokeTyped, type RequestOptions } from "./client";
+import { invokeTyped, TIMEOUT_HEAVY_MS, type RequestOptions } from "./client";
 import type {
   HostsEntry,
   HostsFileData,
@@ -17,7 +17,11 @@ export const configApi = {
     invokeTyped<string>("save_hosts_file", { entries }, opts),
 
   importHostsBlocklist: (url: string, opts?: RequestOptions) =>
-    invokeTyped<HostsEntry[]>("import_hosts_blocklist", { url }, opts),
+    invokeTyped<HostsEntry[]>(
+      "import_hosts_blocklist",
+      { url },
+      { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
+    ),
 
   // Environment Variables
   getEnvVars: (opts?: RequestOptions) =>
@@ -66,6 +70,6 @@ export const configApi = {
     invokeTyped<RegistrySearchResult[]>(
       "search_registry",
       { root, query, maxResults },
-      opts
+      { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
     ),
 };

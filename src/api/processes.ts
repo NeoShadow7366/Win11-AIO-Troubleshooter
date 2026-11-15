@@ -17,7 +17,7 @@ export const processesApi = {
     invokeTyped<ProcessDetails>("get_process_details", { pid }, opts),
 
   getProcessIcon: (exePath: string, opts?: RequestOptions) =>
-    invokeTyped<string | null>("get_process_icon", { exe_path: exePath }, opts),
+    invokeTyped<string | null>("get_process_icon", { exePath }, opts),
 
   killProcess: (pid: number, opts?: RequestOptions) =>
     invokeTyped<void>("kill_process", { pid }, opts),

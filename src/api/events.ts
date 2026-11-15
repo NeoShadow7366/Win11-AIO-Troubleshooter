@@ -7,7 +7,7 @@ import type {
   DumpAnalysis,
   ReliabilityRecord,
   StabilityIndexEntry,
-  CrashTimelineEvent,
+  CrashTimelineResult,
   LogChannelInfo,
   LogProperties,
   EventDetailResult,
@@ -67,8 +67,17 @@ export const eventsApi = {
     opts?: RequestOptions
   ) => invokeTyped<CrashLogResult>("export_all_crash_logs", params, opts),
 
-  getEventFullMessage: (logName: string, recordId: number, opts?: RequestOptions) =>
-    invokeTyped<string>("get_event_full_message", { log_name: logName, record_id: recordId }, opts),
+  getEventFullMessage: (
+    logSource: string,
+    timeCreated: string,
+    eventId: number,
+    opts?: RequestOptions
+  ) =>
+    invokeTyped<string>(
+      "get_event_full_message",
+      { logSource, timeCreated, eventId },
+      opts
+    ),
 
   getEventDetail: (
     params: { logSource: string; timeCreated: string; eventId: number },
@@ -128,8 +137,8 @@ export const eventsApi = {
   ) => invokeTyped<string>("attach_task_to_event", params, opts),
 
   // Reliability
-  getReliabilityRecords: (days: number, opts?: RequestOptions) =>
-    invokeTyped<{ status: string; records: ReliabilityRecord[] }>("get_reliability_records", { days }, opts),
+  getReliabilityRecords: (_days?: number, opts?: RequestOptions) =>
+    invokeTyped<ReliabilityRecord[]>("get_reliability_records", undefined, opts),
 
   getStabilityIndex: (opts?: RequestOptions) =>
     invokeTyped<StabilityIndexEntry[]>("get_stability_index", undefined, opts),
@@ -142,7 +151,7 @@ export const eventsApi = {
     invokeTyped<BsodRecord[]>("get_bsod_history", undefined, opts),
 
   analyzeDump: (dumpFile: string, opts?: RequestOptions) =>
-    invokeTyped<DumpAnalysis>("analyze_dump", { dump_file: dumpFile }, opts),
+    invokeTyped<DumpAnalysis>("analyze_dump", { dumpFile }, opts),
 
   openDumpFile: (path: string, opts?: RequestOptions) =>
     invokeTyped<void>("open_dump_file", { path }, opts),
@@ -151,6 +160,6 @@ export const eventsApi = {
     invokeTyped<void>("open_dump_folder", { path }, opts),
 
   // Crash Timeline
-  getCrashTimeline: (days?: number, opts?: RequestOptions) =>
-    invokeTyped<CrashTimelineEvent[]>("get_crash_timeline", { days: days ?? 30 }, opts),
+  getCrashTimeline: (days = 30, opts?: RequestOptions) =>
+    invokeTyped<CrashTimelineResult>("get_crash_timeline", { days }, opts),
 };

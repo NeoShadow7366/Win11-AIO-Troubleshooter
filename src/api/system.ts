@@ -1,4 +1,9 @@
-import { invokeTyped, type RequestOptions } from "./client";
+import {
+  invokeTyped,
+  TIMEOUT_HEAVY_MS,
+  TIMEOUT_UNBOUNDED_MS,
+  type RequestOptions,
+} from "./client";
 import { Channel } from "@tauri-apps/api/core";
 import type {
   SystemStats,
@@ -24,7 +29,10 @@ export const systemApi = {
     invokeTyped<number | null>("get_last_bios_time", undefined, opts),
 
   getHealthScore: (opts?: RequestOptions) =>
-    invokeTyped<SystemHealthScore>("get_health_score", undefined, opts),
+    invokeTyped<SystemHealthScore>("get_health_score", undefined, {
+      timeoutMs: TIMEOUT_HEAVY_MS,
+      ...opts,
+    }),
 
   isAdmin: (opts?: RequestOptions) =>
     invokeTyped<boolean>("is_admin", undefined, opts),
@@ -69,7 +77,11 @@ export const systemApi = {
 
   createRestorePoint: (opts?: RequestOptions) => {
     const ch = new Channel<CliOutput>();
-    return invokeTyped<void>("run_cli_tool", { toolId: "restore_point", onOutput: ch }, opts);
+    return invokeTyped<void>(
+      "run_cli_tool",
+      { toolId: "restore_point", onOutput: ch },
+      { timeoutMs: TIMEOUT_UNBOUNDED_MS, ...opts }
+    );
   },
 
   restoreToPoint: (sequenceNumber: number, opts?: RequestOptions) =>
@@ -96,17 +108,20 @@ export const systemApi = {
     invokeTyped<string>(
       "add_favorite",
       {
-        item_type: item.itemType,
+        itemType: item.itemType,
         name: item.name,
-        display_name: item.displayName ?? null,
+        displayName: item.displayName ?? null,
         path: item.path ?? null,
       },
       opts
     ),
 
   removeFavorite: (itemType: string, name: string, opts?: RequestOptions) =>
-    invokeTyped<string>("remove_favorite", { item_type: itemType, name }, opts),
+    invokeTyped<string>("remove_favorite", { itemType, name }, opts),
 
   generateSystemReport: (opts?: RequestOptions) =>
-    invokeTyped<string>("generate_system_report", undefined, opts),
+    invokeTyped<string>("generate_system_report", undefined, {
+      timeoutMs: TIMEOUT_HEAVY_MS,
+      ...opts,
+    }),
 };

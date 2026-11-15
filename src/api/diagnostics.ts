@@ -1,4 +1,4 @@
-import { invokeTyped, type RequestOptions } from "./client";
+import { invokeTyped, TIMEOUT_HEAVY_MS, type RequestOptions } from "./client";
 import type {
   AppHistoryEntry,
   CrashInvestigation,
@@ -13,9 +13,12 @@ export const diagnosticsApi = {
     invokeTyped<AppHistoryEntry[]>("get_app_history", undefined, opts),
 
   runCrashInvestigation: (opts?: RequestOptions) =>
-    invokeTyped<CrashInvestigation>("run_crash_investigation", undefined, opts),
+    invokeTyped<CrashInvestigation>("run_crash_investigation", undefined, {
+      timeoutMs: TIMEOUT_HEAVY_MS,
+      ...opts,
+    }),
 
-  getCrashTimeline: (days?: number, opts?: RequestOptions) =>
+  getCrashTimeline: (days = 30, opts?: RequestOptions) =>
     invokeTyped<CrashTimelineResult>("get_crash_timeline", { days }, opts),
 
   getReliabilityRecords: (opts?: RequestOptions) =>
@@ -28,6 +31,6 @@ export const diagnosticsApi = {
     invokeTyped<SecurityDashboardData>(
       refresh ? "refresh_security_dashboard" : "get_security_dashboard",
       undefined,
-      opts
+      { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
     ),
 };
