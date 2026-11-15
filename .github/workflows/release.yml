@@ -21,6 +21,8 @@ concurrency:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build-and-release:
@@ -47,6 +49,47 @@ jobs:
         with:
           workspaces: "./src-tauri -> target"
 
+      - name: Verify Tag-to-Manifest Version Synchronization
+        shell: pwsh
+        env:
+          GH_REF_NAME: ${{ github.ref_name }}
+          GH_REF_TYPE: ${{ github.ref_type }}
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+
+          $pkgVersion = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
+          $tauriVersion = (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+
+          $cargoRaw = Get-Content "src-tauri/Cargo.toml" -Raw
+          if ($cargoRaw -match '(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"') {
+            $cargoVersion = $matches[1]
+          } else {
+            throw "Failed to parse [package] version from src-tauri/Cargo.toml"
+          }
+
+          if ($env:GH_REF_TYPE -eq "tag" -or $env:GH_REF_NAME -match '^v\d+\.\d+\.\d+') {
+            $cleanVersion = $env:GH_REF_NAME.TrimStart('v')
+          } else {
+            $cleanVersion = $pkgVersion
+          }
+
+          Write-Host "Expected Release Version  : $cleanVersion"
+          Write-Host "package.json              : $pkgVersion"
+          Write-Host "src-tauri/Cargo.toml      : $cargoVersion"
+          Write-Host "src-tauri/tauri.conf.json : $tauriVersion"
+
+          $drift = @()
+          if ($pkgVersion -ne $cleanVersion)   { $drift += "package.json ($pkgVersion != $cleanVersion)" }
+          if ($cargoVersion -ne $cleanVersion) { $drift += "src-tauri/Cargo.toml ($cargoVersion != $cleanVersion)" }
+          if ($tauriVersion -ne $cleanVersion) { $drift += "src-tauri/tauri.conf.json ($tauriVersion != $cleanVersion)" }
+
+          if ($drift.Count -gt 0) {
+            throw ("Version drift detected! Expected all manifests to match '$cleanVersion': " + ($drift -join "; "))
+          }
+
+          Write-Host "Version synchronization check passed: all manifests match v$cleanVersion."
+
       - name: Install Node dependencies
         run: npm ci
 
@@ -59,62 +102,100 @@ jobs:
       - name: Backend Rust Check
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
+      - name: Backend Rust Unit & Doc Tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --no-fail-fast
+
       - name: Build Tauri Release Artifacts
         run: npm run tauri build
 
       - name: Package Distribution Artifacts
         shell: pwsh
+        env:
+          GH_REF_NAME: ${{ github.ref_name }}
+          GH_REF_TYPE: ${{ github.ref_type }}
         run: |
-          $tag = "${{ github.ref_name }}"
-          if (-not $tag -or $tag -eq "") {
-            $tag = "v" + (Get-Content package.json -Raw | ConvertFrom-Json).version
-          }
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
 
-          $cleanVersion = $tag.TrimStart('v')
-          $outDir = "release-artifacts"
+          if ($env:GH_REF_TYPE -eq "tag" -or $env:GH_REF_NAME -match '^v\d+\.\d+\.\d+') {
+            $cleanVersion = $env:GH_REF_NAME.TrimStart('v')
+          } else {
+            $cleanVersion = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
+          }
+          $tag = "v$cleanVersion"
+
+          $outDir = "release-assets"
+          if (Test-Path $outDir) {
+            Remove-Item -Path $outDir -Recurse -Force
+          }
           New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
-          # 1. NSIS Installer
-          $nsisFiles = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis/*$cleanVersion*.exe" -ErrorAction SilentlyContinue
-          foreach ($f in $nsisFiles) {
-            $dest = "$outDir/AIO-Troubleshooter-$tag-Setup.exe"
-            Copy-Item -Path $f.FullName -Destination $dest -Force
-            Write-Host "Collected: $dest"
+          # 1. NSIS Installer (required & non-empty)
+          $nsisDir = "src-tauri/target/release/bundle/nsis"
+          if (-not (Test-Path $nsisDir)) {
+            throw "Fatal: NSIS bundle directory '$nsisDir' does not exist."
           }
+          $nsisFiles = @(Get-ChildItem -Path $nsisDir -Filter "*$cleanVersion*.exe" -File)
+          if ($nsisFiles.Count -eq 0) {
+            throw "Fatal: NSIS installer (.exe) for version $cleanVersion was not found in '$nsisDir'."
+          }
+          $nsisDest = "$outDir/AIO-Troubleshooter-$tag-Setup.exe"
+          Copy-Item -Path $nsisFiles[0].FullName -Destination $nsisDest -Force
+          $nsisLength = (Get-Item $nsisDest).Length
+          if ($nsisLength -le 0) {
+            throw "Fatal: Collected NSIS installer '$nsisDest' is empty (0 bytes)."
+          }
+          Write-Host "Collected NSIS installer: $nsisDest ($nsisLength bytes)"
 
-          # 2. MSI Installer (if generated)
-          $msiFiles = Get-ChildItem -Path "src-tauri/target/release/bundle/msi/*$cleanVersion*.msi" -ErrorAction SilentlyContinue
-          foreach ($f in $msiFiles) {
-            $dest = "$outDir/AIO-Troubleshooter-$tag-x64.msi"
-            Copy-Item -Path $f.FullName -Destination $dest -Force
-            Write-Host "Collected: $dest"
+          # 2. MSI Installer (required & non-empty)
+          $msiDir = "src-tauri/target/release/bundle/msi"
+          if (-not (Test-Path $msiDir)) {
+            throw "Fatal: MSI bundle directory '$msiDir' does not exist."
           }
+          $msiFiles = @(Get-ChildItem -Path $msiDir -Filter "*$cleanVersion*.msi" -File)
+          if ($msiFiles.Count -eq 0) {
+            throw "Fatal: MSI installer (.msi) for version $cleanVersion was not found in '$msiDir'."
+          }
+          $msiDest = "$outDir/AIO-Troubleshooter-$tag-x64.msi"
+          Copy-Item -Path $msiFiles[0].FullName -Destination $msiDest -Force
+          $msiLength = (Get-Item $msiDest).Length
+          if ($msiLength -le 0) {
+            throw "Fatal: Collected MSI installer '$msiDest' is empty (0 bytes)."
+          }
+          Write-Host "Collected MSI installer: $msiDest ($msiLength bytes)"
 
           # 3. Portable ZIP
           $releaseExe = "src-tauri/target/release/aio-troubleshooter.exe"
-          if (Test-Path $releaseExe) {
-            $tempDir = "temp-portable"
-            New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
-            Copy-Item -Path $releaseExe -Destination "$tempDir/aio-troubleshooter.exe"
-            if (Test-Path "src-tauri/resources") {
-              Copy-Item -Path "src-tauri/resources" -Destination "$tempDir/resources" -Recurse
-            }
-            @"
-          Win11 AIO Troubleshooter $tag (Portable Edition)
-          ===============================================
-          Run 'aio-troubleshooter.exe' directly without installation.
-          Keep 'resources/' in the same directory for hardware diagnostics.
-          "@ | Set-Content -Path "$tempDir/README.txt"
-
-            $zipName = "$outDir/AIO-Troubleshooter-$tag-Portable.zip"
-            Compress-Archive -Path "$tempDir/*" -DestinationPath $zipName -Force
-            Remove-Item -Path $tempDir -Recurse -Force
-            Write-Host "Created: $zipName"
+          if (-not (Test-Path $releaseExe) -or (Get-Item $releaseExe).Length -le 0) {
+            throw "Fatal: Release executable '$releaseExe' is missing or empty."
           }
+          $tempDir = "temp-portable"
+          if (Test-Path $tempDir) {
+            Remove-Item -Path $tempDir -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+          Copy-Item -Path $releaseExe -Destination "$tempDir/aio-troubleshooter.exe"
+          if (Test-Path "src-tauri/resources") {
+            Copy-Item -Path "src-tauri/resources" -Destination "$tempDir/resources" -Recurse
+          }
+          @(
+            "Win11 AIO Troubleshooter $tag (Portable Edition)",
+            "===============================================",
+            "Run 'aio-troubleshooter.exe' directly without installation.",
+            "Keep 'resources/' in the same directory for hardware diagnostics."
+          ) | Set-Content -Path "$tempDir/README.txt" -Encoding utf8
+
+          $zipName = "$outDir/AIO-Troubleshooter-$tag-Portable.zip"
+          Compress-Archive -Path "$tempDir/*" -DestinationPath $zipName -Force
+          Remove-Item -Path $tempDir -Recurse -Force
+          if (-not (Test-Path $zipName) -or (Get-Item $zipName).Length -le 0) {
+            throw "Fatal: Portable ZIP '$zipName' is missing or empty."
+          }
+          Write-Host "Created Portable ZIP: $zipName ($((Get-Item $zipName).Length) bytes)"
 
           # 4. SHA-256 Checksums
           $checksumFile = "$outDir/SHA256SUMS.txt"
-          $items = Get-ChildItem -Path $outDir -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" }
+          $items = @(Get-ChildItem -Path $outDir -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" })
           $lines = @()
           foreach ($item in $items) {
             $hash = (Get-FileHash -Path $item.FullName -Algorithm SHA256).Hash.ToLower()
@@ -124,15 +205,29 @@ jobs:
           Write-Host "Generated SHA256SUMS.txt:"
           Get-Content $checksumFile
 
+      - name: Attest Build Provenance
+        uses: actions/attest-build-provenance@v2
+        continue-on-error: true
+        with:
+          subject-path: "release-assets/*"
+
       - name: Extract Release Notes from CHANGELOG.md
         shell: pwsh
+        env:
+          GH_REF_NAME: ${{ github.ref_name }}
+          GH_REF_TYPE: ${{ github.ref_type }}
         run: |
-          $tag = "${{ github.ref_name }}"
-          $cleanVersion = $tag.TrimStart('v')
+          if ($env:GH_REF_TYPE -eq "tag" -or $env:GH_REF_NAME -match '^v\d+\.\d+\.\d+') {
+            $cleanVersion = $env:GH_REF_NAME.TrimStart('v')
+          } else {
+            $cleanVersion = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
+          }
+          $tag = "v$cleanVersion"
           $changelog = Get-Content CHANGELOG.md -Raw -ErrorAction SilentlyContinue
 
           $notes = ""
-          if ($changelog -match "(?s)## \[$cleanVersion\].*?(?=\n## \[|\Z)") {
+          $escapedVersion = [regex]::Escape($cleanVersion)
+          if ($changelog -and ($changelog -match "(?s)## \[$escapedVersion\].*?(?=\r?\n## \[|\Z)")) {
             $notes = $matches[0].Trim()
           } else {
             $notes = "## Release $tag`n`nAutomated release build for Win11-AIO-Troubleshooter."
@@ -149,6 +244,6 @@ jobs:
           body_path: RELEASE_NOTES.md
           draft: ${{ github.event.inputs.draft || false }}
           prerelease: ${{ github.event.inputs.prerelease || false }}
-          files: release-artifacts/*
+          files: release-assets/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

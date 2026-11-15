@@ -1,11 +1,11 @@
-<#
+﻿<#
 .SYNOPSIS
     Automated local release and distribution pipeline for Win11-AIO-Troubleshooter.
 
 .DESCRIPTION
     Validates pre-flight conditions, synchronizes versions across package.json,
     src-tauri/Cargo.toml, and src-tauri/tauri.conf.json, executes quality verification
-    gates (tests, typecheck, cargo check), compiles native release binaries, packages
+    gates (tests, typecheck, cargo check, cargo test), compiles native release binaries, packages
     installers and portable zip archives, generates SHA-256 checksums, and optionally
     creates git commits and tags.
 
@@ -173,22 +173,29 @@ if ($NewVersion -ne $CurrentVersion) {
         [System.IO.File]::WriteAllText($tauriConfPath, $tauriContent, $utf8NoBom)
         Write-Success "Updated src-tauri/tauri.conf.json"
 
-        # 4. src/utils/updateChecker.ts
+        # 4. src/utils/updateChecker.ts (tolerant: only replace if CURRENT_VERSION or FALLBACK_VERSION exists)
         $updateCheckerPath = Join-Path $ProjectRoot "src\utils\updateChecker.ts"
         if (Test-Path $updateCheckerPath) {
             $ucContent = Get-Content $updateCheckerPath -Raw
-            $ucContent = $ucContent -replace 'const CURRENT_VERSION = "[^"]+";', ('const CURRENT_VERSION = "' + $NewVersion + '";')
-            [System.IO.File]::WriteAllText($updateCheckerPath, $ucContent, $utf8NoBom)
-            Write-Success "Updated src/utils/updateChecker.ts"
+            $ucPattern = '(\bconst\s+(?:CURRENT_VERSION|FALLBACK_VERSION)\s*=\s*)"[^"]+"'
+            if ($ucContent -match $ucPattern) {
+                $ucContent = $ucContent -replace $ucPattern, ('${1}"' + $NewVersion + '"')
+                [System.IO.File]::WriteAllText($updateCheckerPath, $ucContent, $utf8NoBom)
+                Write-Success "Updated version constant in src/utils/updateChecker.ts"
+            } else {
+                Write-Host "Skipped src/utils/updateChecker.ts (dynamic getVersion() in use; no hardcoded version constant found)."
+            }
         }
 
-        # 5. src/components/Sidebar.tsx fallback version
+        # 5. src/components/Sidebar.tsx fallback version (tolerant)
         $sidebarPath = Join-Path $ProjectRoot "src\components\Sidebar.tsx"
         if (Test-Path $sidebarPath) {
             $sbContent = Get-Content $sidebarPath -Raw
-            $sbContent = $sbContent -replace 'setAppVersion\("[^"]+"\)', ('setAppVersion("' + $NewVersion + '")')
-            [System.IO.File]::WriteAllText($sidebarPath, $sbContent, $utf8NoBom)
-            Write-Success "Updated src/components/Sidebar.tsx"
+            if ($sbContent -match 'setAppVersion\("[^"]+"\)') {
+                $sbContent = $sbContent -replace 'setAppVersion\("[^"]+"\)', ('setAppVersion("' + $NewVersion + '")')
+                [System.IO.File]::WriteAllText($sidebarPath, $sbContent, $utf8NoBom)
+                Write-Success "Updated src/components/Sidebar.tsx"
+            }
         }
     }
 }
@@ -197,7 +204,7 @@ if ($NewVersion -ne $CurrentVersion) {
 if (-not $SkipTests) {
     Write-Step "Executing Pre-flight Verification Gates"
 
-    Write-Host "1/3: Running Frontend Build & Typecheck (tsc && vite build)..."
+    Write-Host "1/4: Running Frontend Build & Typecheck (tsc && vite build)..."
     if (-not $DryRun) {
         node ".\node_modules\typescript\bin\tsc" --noEmit
         if ($LASTEXITCODE -ne 0) {
@@ -212,7 +219,7 @@ if (-not $SkipTests) {
     }
     Write-Success "Frontend build passed."
 
-    Write-Host "2/3: Running Full Automated Test Suite (Vitest)..."
+    Write-Host "2/4: Running Full Automated Test Suite (Vitest)..."
     if (-not $DryRun) {
         node ".\node_modules\vitest\vitest.mjs" run --pool=vmThreads --maxWorkers=1
         if ($LASTEXITCODE -ne 0) {
@@ -222,7 +229,7 @@ if (-not $SkipTests) {
     }
     Write-Success "Test suite passed (100% test files green)."
 
-    Write-Host "3/3: Running Rust Backend Check (cargo check)..."
+    Write-Host "3/4: Running Rust Backend Check (cargo check)..."
     if (-not $DryRun) {
         cargo check --manifest-path src-tauri/Cargo.toml
         if ($LASTEXITCODE -ne 0) {
@@ -231,6 +238,16 @@ if (-not $SkipTests) {
         }
     }
     Write-Success "Rust backend check passed."
+
+    Write-Host "4/4: Running Rust Backend Unit & Doc Tests (cargo test)..."
+    if (-not $DryRun) {
+        cargo test --manifest-path src-tauri/Cargo.toml
+        if ($LASTEXITCODE -ne 0) {
+            Write-Err "Rust backend unit/doc tests failed. Aborting release."
+            exit $LASTEXITCODE
+        }
+    }
+    Write-Success "Rust backend tests passed."
 } else {
     Write-Warn "Skipping test verification gates (-SkipTests specified)."
 }
