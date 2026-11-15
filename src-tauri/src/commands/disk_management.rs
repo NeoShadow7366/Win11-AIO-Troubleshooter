@@ -1,7 +1,46 @@
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use crate::utils::powershell::run_powershell;
+use crate::utils::powershell::{
+    run_powershell, run_powershell_env, run_powershell_env_with_timeout,
+};
+
+/// Parse and validate a Windows drive letter (`"C"`, `"C:"`, `"C:\\"`, `"d:/"` -> `'C'` / `'D'`).
+/// Rejects empty strings, digits, punctuation, multi-letter words, and relative/UNC paths.
+fn parse_drive_letter(s: &str) -> Result<char, String> {
+    let trimmed = s.trim().trim_end_matches(['\\', '/']);
+    let letter_str = trimmed.strip_suffix(':').unwrap_or(trimmed);
+    let mut chars = letter_str.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii_alphabetic() => Ok(c.to_ascii_uppercase()),
+        _ => Err(format!(
+            "Invalid drive letter '{}': expected an ASCII drive letter A-Z.",
+            s
+        )),
+    }
+}
+
+/// Resolve the OS `%SystemDrive%` drive letter (defaults to `'C'` if unset or malformed).
+fn system_drive_letter_from_env(val: Option<&str>) -> char {
+    val.and_then(|v| parse_drive_letter(v).ok()).unwrap_or('C')
+}
+
+fn get_system_drive_letter() -> char {
+    let env_val = std::env::var("SystemDrive").ok();
+    system_drive_letter_from_env(env_val.as_deref())
+}
+
+fn ensure_not_system_drive(letter: char, system_letter: char) -> Result<(), String> {
+    if letter.eq_ignore_ascii_case(&system_letter) {
+        Err(format!(
+            "Refusing destructive operation on system drive '{}:' (%SystemDrive%).",
+            letter.to_ascii_uppercase()
+        ))
+    } else {
+        Ok(())
+    }
+}
 
 // ─── Structs ───────────────────────────────────────────────────────────────────
 
@@ -177,7 +216,7 @@ fn count_dir_files(path: &PathBuf, current_depth: u32, max_depth: u32) -> u64 {
 }
 
 /// Get total used bytes on a drive using sysinfo Disks API.
-fn fs2_total_used(path: &PathBuf) -> Result<u64, String> {
+fn fs2_total_used(path: &Path) -> Result<u64, String> {
     use sysinfo::Disks;
 
     let disks = Disks::new_with_refreshed_list();
@@ -312,7 +351,7 @@ pub async fn rescan_disks() -> Result<String, String> {
 /// Get disk cleanup targets with estimated recoverable space.
 #[tauri::command]
 pub async fn get_cleanup_targets(drive: String) -> Result<Vec<CleanupTarget>, String> {
-    let letter = drive.chars().next().unwrap_or('C');
+    let letter = parse_drive_letter(&drive)?;
 
     let ps_script = format!(
         r#"
@@ -400,7 +439,7 @@ $targets | ConvertTo-Json -Depth 2
 /// Run disk cleanup for the specified target IDs.
 #[tauri::command]
 pub async fn run_cleanup(drive: String, targets: Vec<String>) -> Result<String, String> {
-    let letter = drive.chars().next().unwrap_or('C');
+    let letter = parse_drive_letter(&drive)?;
 
     let mut script_parts: Vec<String> = Vec::new();
     script_parts.push("$cleaned = @()".to_string());
@@ -505,7 +544,7 @@ Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' } | For
 /// Run drive optimization (defrag for HDD, TRIM for SSD).
 #[tauri::command]
 pub async fn run_optimize(drive: String) -> Result<String, String> {
-    let letter = drive.chars().next().unwrap_or('C');
+    let letter = parse_drive_letter(&drive)?;
 
     let ps_script = format!(
         "Optimize-Volume -DriveLetter '{}' -Verbose 4>&1 | Out-String",
@@ -520,7 +559,7 @@ pub async fn run_optimize(drive: String) -> Result<String, String> {
 /// Run error check (scan or spot-fix) on a volume.
 #[tauri::command]
 pub async fn run_error_check(drive: String, fix: bool) -> Result<ErrorCheckResult, String> {
-    let letter = drive.chars().next().unwrap_or('C');
+    let letter = parse_drive_letter(&drive)?;
 
     let ps_script = format!(
         r#"
@@ -550,48 +589,58 @@ $result = if ({fix}) {{ Repair-Volume -DriveLetter '{letter}' -SpotFix }} else {
 pub async fn mount_disk_image(path: String) -> Result<String, String> {
     // Validate path: must be a local absolute path with a safe extension
     let p = Path::new(&path);
-    let ext = p.extension()
+    let ext = p
+        .extension()
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())
         .unwrap_or_default();
     if !matches!(ext.as_str(), "iso" | "vhd" | "vhdx") {
-        return Err(format!("Invalid image extension '{}'. Only .iso, .vhd, .vhdx are allowed.", ext));
+        return Err(format!(
+            "Invalid image extension '{}'. Only .iso, .vhd, .vhdx are allowed.",
+            ext
+        ));
     }
     if !p.is_absolute() || path.starts_with(r"\\") {
         return Err("Image path must be an absolute local path (no UNC paths).".to_string());
     }
-    let ps_script = format!(
-        "Mount-DiskImage -ImagePath '{}' -PassThru | Get-Volume | Select-Object -ExpandProperty DriveLetter",
-        path.replace('\'', "''")
-    );
 
-    tokio::task::spawn_blocking(move || run_powershell(&ps_script))
-        .await
-        .map_err(|e| format!("Task join error: {}", e))?
+    tokio::task::spawn_blocking(move || {
+        run_powershell_env(
+            "Mount-DiskImage -ImagePath $env:AIO_IMG_PATH -PassThru | Get-Volume | Select-Object -ExpandProperty DriveLetter",
+            &[("AIO_IMG_PATH", &path)],
+        )
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 /// Dismount an ISO or VHD/VHDX disk image.
 #[tauri::command]
 pub async fn dismount_disk_image(path: String) -> Result<String, String> {
     let p = Path::new(&path);
-    let ext = p.extension()
+    let ext = p
+        .extension()
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())
         .unwrap_or_default();
     if !matches!(ext.as_str(), "iso" | "vhd" | "vhdx") {
-        return Err(format!("Invalid image extension '{}'. Only .iso, .vhd, .vhdx are allowed.", ext));
+        return Err(format!(
+            "Invalid image extension '{}'. Only .iso, .vhd, .vhdx are allowed.",
+            ext
+        ));
     }
     if !p.is_absolute() || path.starts_with(r"\\") {
         return Err("Image path must be an absolute local path (no UNC paths).".to_string());
     }
-    let ps_script = format!(
-        "Dismount-DiskImage -ImagePath '{}'; 'OK'",
-        path.replace('\'', "''")
-    );
 
-    tokio::task::spawn_blocking(move || run_powershell(&ps_script))
-        .await
-        .map_err(|e| format!("Task join error: {}", e))?
+    tokio::task::spawn_blocking(move || {
+        run_powershell_env(
+            "Dismount-DiskImage -ImagePath $env:AIO_IMG_PATH; 'OK'",
+            &[("AIO_IMG_PATH", &path)],
+        )
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 /// Change the drive letter of a partition.
@@ -601,15 +650,24 @@ pub async fn change_drive_letter(
     partition_number: u32,
     new_letter: String,
 ) -> Result<String, String> {
-    let letter = new_letter.chars().next().unwrap_or('Z');
-    if !letter.is_ascii_alphabetic() {
-        return Err(format!("'{}' is not a valid drive letter (A-Z).", letter));
-    }
-    let letter = letter.to_ascii_uppercase();
+    let letter = parse_drive_letter(&new_letter)?;
+    let sys_letter = get_system_drive_letter();
+    ensure_not_system_drive(letter, sys_letter)?;
 
     let ps_script = format!(
-        "Set-Partition -DiskNumber {} -PartitionNumber {} -NewDriveLetter '{}'; 'OK'",
-        disk_number, partition_number, letter
+        r#"
+$ErrorActionPreference = 'Stop'
+$part = Get-Partition -DiskNumber {disk} -PartitionNumber {part} -ErrorAction Stop
+if ($part.IsBoot -or $part.IsSystem -or ([string]$part.DriveLetter).ToUpper() -eq '{sys}') {{
+    throw "Refusing to change drive letter of a boot, system, or OS partition."
+}}
+Set-Partition -DiskNumber {disk} -PartitionNumber {part} -NewDriveLetter '{letter}' -ErrorAction Stop
+'OK'
+"#,
+        disk = disk_number,
+        part = partition_number,
+        sys = sys_letter,
+        letter = letter
     );
 
     tokio::task::spawn_blocking(move || run_powershell(&ps_script))
@@ -634,27 +692,38 @@ pub async fn format_volume(
         ));
     }
 
-    let letter = drive_letter.chars().next().unwrap_or('C');
-    if !letter.is_ascii_alphabetic() {
-        return Err(format!("'{}' is not a valid drive letter.", letter));
-    }
-    let letter = letter.to_ascii_uppercase();
+    let letter = parse_drive_letter(&drive_letter)?;
+    ensure_not_system_drive(letter, get_system_drive_letter())?;
+
     let full_flag = if quick { "" } else { " -Full" };
+    let mode_label = if quick { "quick" } else { "full" };
+    let timeout = if quick {
+        Duration::from_secs(60)
+    } else {
+        Duration::from_secs(3600)
+    };
 
     let ps_script = format!(
-        "Format-Volume -DriveLetter '{}' -FileSystem {} -NewFileSystemLabel '{}' -Confirm:$false{}; 'Formatted {}: as {} ({})'",
-        letter,
-        file_system, // safe: validated against allowlist above
-        label.replace('\'', "''"),
-        full_flag,
-        letter,
-        file_system,
-        if quick { "quick" } else { "full" }
+        r#"
+$ErrorActionPreference = 'Stop'
+$part = Get-Partition -DriveLetter '{letter}' -ErrorAction Stop
+if ($part.IsBoot -or $part.IsSystem) {{
+    throw "Refusing to format a boot or system partition ({letter}:)."
+}}
+Format-Volume -DriveLetter '{letter}' -FileSystem {fs} -NewFileSystemLabel $env:AIO_LABEL -Confirm:$false{full} -ErrorAction Stop | Out-Null
+'Formatted {letter}: as {fs} ({mode})'
+"#,
+        letter = letter,
+        fs = file_system, // safe: validated against ALLOWED_FS above
+        full = full_flag,
+        mode = mode_label
     );
 
-    tokio::task::spawn_blocking(move || run_powershell(&ps_script))
-        .await
-        .map_err(|e| format!("Task join error: {}", e))?
+    tokio::task::spawn_blocking(move || {
+        run_powershell_env_with_timeout(&ps_script, &[("AIO_LABEL", &label)], timeout)
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 /// Get BitLocker encryption status for all volumes.
@@ -788,7 +857,7 @@ Set-ItemProperty -Path $base -Name '01' -Value {} -Type DWord
 /// Get disk quota entries for a drive.
 #[tauri::command]
 pub async fn get_disk_quotas(drive: String) -> Result<Vec<DiskQuotaEntry>, String> {
-    let letter = drive.chars().next().unwrap_or('C');
+    let letter = parse_drive_letter(&drive)?;
 
     let ps_script = format!(
         r#"
@@ -852,7 +921,7 @@ try {{
 /// Get shadow copies (Volume Shadow Copy Service snapshots).
 #[tauri::command]
 pub async fn get_shadow_copies(drive: String) -> Result<Vec<ShadowCopy>, String> {
-    let letter = drive.chars().next().unwrap_or('C');
+    let letter = parse_drive_letter(&drive)?;
 
     let ps_script = format!(
         r#"
@@ -1022,9 +1091,51 @@ pub async fn get_full_storage_breakdown(
             });
         }
 
-        results.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        results.sort_by_key(|b| std::cmp::Reverse(b.size_bytes));
         Ok(results)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_drive_letter_accepts_valid_and_rejects_invalid() {
+        assert_eq!(parse_drive_letter("c").unwrap(), 'C');
+        assert_eq!(parse_drive_letter("D:").unwrap(), 'D');
+        assert_eq!(parse_drive_letter("e:\\").unwrap(), 'E');
+        assert_eq!(parse_drive_letter(" F:/ ").unwrap(), 'F');
+
+        assert!(parse_drive_letter("").is_err());
+        assert!(parse_drive_letter("   ").is_err());
+        assert!(parse_drive_letter("1:").is_err());
+        assert!(parse_drive_letter("CD").is_err());
+        assert!(parse_drive_letter(r"C:\Windows").is_err());
+        assert!(parse_drive_letter("'; Format-Volume").is_err());
+    }
+
+    #[test]
+    fn test_system_drive_rejection() {
+        assert_eq!(system_drive_letter_from_env(Some("C:")), 'C');
+        assert_eq!(system_drive_letter_from_env(Some("d:")), 'D');
+        assert_eq!(system_drive_letter_from_env(None), 'C');
+
+        assert!(ensure_not_system_drive('C', 'C').is_err());
+        assert!(ensure_not_system_drive('c', 'C').is_err());
+        assert!(ensure_not_system_drive('E', 'C').is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_format_volume_blocks_system_drive_and_empty_drive() {
+        let sys_drive = format!("{}:", get_system_drive_letter());
+        let res = format_volume(sys_drive, "NTFS".to_string(), "Test".to_string(), true).await;
+        assert!(res.is_err());
+
+        let empty_res =
+            format_volume("".to_string(), "NTFS".to_string(), "Test".to_string(), true).await;
+        assert!(empty_res.is_err());
+    }
 }

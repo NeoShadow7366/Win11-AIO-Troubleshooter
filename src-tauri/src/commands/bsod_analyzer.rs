@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::os::windows::process::CommandExt;
 use std::path::Path;
+use std::process::Command;
 
-use crate::utils::powershell::run_powershell;
+use crate::utils::powershell::{run_powershell, run_powershell_env, system32_exe};
 
 #[derive(Debug, Serialize, Clone)]
 pub struct MinidumpInfo {
@@ -65,7 +67,12 @@ pub async fn get_minidumps() -> Result<Vec<MinidumpInfo>, String> {
 
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("dmp") {
+            if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("dmp"))
+                .unwrap_or(false)
+            {
                 let metadata = entry.metadata().ok();
                 let filename = path
                     .file_name()
@@ -83,10 +90,7 @@ pub async fn get_minidumps() -> Result<Vec<MinidumpInfo>, String> {
                     })
                     .unwrap_or_else(|| "Unknown".to_string());
 
-                let size_kb = metadata
-                    .as_ref()
-                    .map(|m| m.len() / 1024)
-                    .unwrap_or(0);
+                let size_kb = metadata.as_ref().map(|m| m.len() / 1024).unwrap_or(0);
 
                 dumps.push(MinidumpInfo {
                     filename,
@@ -110,31 +114,31 @@ pub async fn get_minidumps() -> Result<Vec<MinidumpInfo>, String> {
 #[tauri::command]
 pub async fn analyze_dump(dump_file: String) -> Result<DumpAnalysis, String> {
     tokio::task::spawn_blocking(move || {
-        let sanitized = dump_file.replace('\'', "''");
-
-        // Try to extract information from the dump file using PowerShell
-        let script = format!(
-            r#"
-            $dumpPath = '{path}'
-            $file = Get-Item $dumpPath -ErrorAction SilentlyContinue
-            $result = @{{
+        let script = r#"
+            $dumpPath = $env:AIO_DUMP_PATH
+            $file = Get-Item -LiteralPath $dumpPath -ErrorAction SilentlyContinue
+            if (-not $file) {
+                @{} | ConvertTo-Json
+                exit
+            }
+            $result = @{
                 FileName = $file.Name
                 DateCreated = $file.CreationTime.ToString('yyyy-MM-dd HH:mm:ss')
                 SizeKB = [math]::Round($file.Length / 1024, 1)
-            }}
+            }
 
             # Try to get BSOD events around the dump creation time
             $dumpTime = $file.CreationTime
             $startTime = $dumpTime.AddMinutes(-5)
             $endTime = $dumpTime.AddMinutes(5)
 
-            try {{
-                $events = Get-WinEvent -FilterHashtable @{{
+            try {
+                $events = Get-WinEvent -FilterHashtable @{
                     LogName='System'
                     ProviderName='Microsoft-Windows-WER-SystemErrorReporting'
                     StartTime=$startTime
                     EndTime=$endTime
-                }} -MaxEvents 1 -ErrorAction Stop
+                } -MaxEvents 1 -ErrorAction Stop
 
                 $evt = $events[0]
                 $msg = $evt.Message
@@ -142,72 +146,78 @@ pub async fn analyze_dump(dump_file: String) -> Result<DumpAnalysis, String> {
                 $bugcheck = ''
                 $params = @()
                 $allHex = [regex]::Matches($msg, '0x[0-9A-Fa-f]+')
-                if ($allHex.Count -gt 0) {{
+                if ($allHex.Count -gt 0) {
                     $bugcheck = $allHex[0].Value
-                    if ($allHex.Count -gt 1) {{
-                        $params = $allHex | Select-Object -Skip 1 | ForEach-Object {{ $_.Value }}
-                    }}
-                }}
+                    if ($allHex.Count -gt 1) {
+                        $params = $allHex | Select-Object -Skip 1 | ForEach-Object { $_.Value }
+                    }
+                }
 
                 $result['BugCheckCode'] = $bugcheck
                 $result['Parameters'] = @($params)
                 $result['Description'] = $msg
                 $result['EventTime'] = $evt.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss')
-            }} catch {{}}
+            } catch {}
 
             # Try to get BugCheck events
-            try {{
-                $bcEvents = Get-WinEvent -FilterHashtable @{{
+            try {
+                $bcEvents = Get-WinEvent -FilterHashtable @{
                     LogName='System'
                     ProviderName='Microsoft-Windows-Kernel-Power','EventLog'
                     StartTime=$startTime
                     EndTime=$endTime
-                }} -MaxEvents 3 -ErrorAction Stop
+                } -MaxEvents 3 -ErrorAction Stop
 
-                foreach ($e in $bcEvents) {{
-                    if ($e.Message -match 'process') {{
-                        if ($e.Message -match 'process\s+(\S+)') {{
+                foreach ($e in $bcEvents) {
+                    if ($e.Message -match 'process') {
+                        if ($e.Message -match 'process\s+(\S+)') {
                             $result['ProcessAtCrash'] = $Matches[1]
-                        }}
-                    }}
-                }}
-            }} catch {{}}
+                        }
+                    }
+                }
+            } catch {}
 
             $result | ConvertTo-Json -Depth 4
-            "#,
-            path = sanitized,
-        );
+        "#;
 
-        let raw_output = run_powershell(&script).unwrap_or_else(|e| {
-            format!("Analysis failed: {}", e)
-        });
+        let raw_output = run_powershell_env(script, &[("AIO_DUMP_PATH", &dump_file)])
+            .unwrap_or_else(|e| format!("Analysis failed: {}", e));
 
         // Parse the structured output
         let parsed: serde_json::Value = serde_json::from_str(&raw_output)
             .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
 
-        let bug_check_code = parsed.get("BugCheckCode")
+        let bug_check_code = parsed
+            .get("BugCheckCode")
             .and_then(|v| v.as_str())
             .unwrap_or("Unknown")
             .to_string();
 
-        let description = parsed.get("Description")
+        let description = parsed
+            .get("Description")
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
 
-        let timestamp = parsed.get("EventTime")
+        let timestamp = parsed
+            .get("EventTime")
             .or_else(|| parsed.get("DateCreated"))
             .and_then(|v| v.as_str())
             .unwrap_or("Unknown")
             .to_string();
 
-        let parameters: Vec<String> = parsed.get("Parameters")
+        let parameters: Vec<String> = parsed
+            .get("Parameters")
             .and_then(|v| v.as_array())
-            .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect()
+            })
             .unwrap_or_default();
 
-        let process_at_crash = parsed.get("ProcessAtCrash")
+        let process_at_crash = parsed
+            .get("ProcessAtCrash")
             .and_then(|v| v.as_str())
             .map(String::from);
 
@@ -221,7 +231,7 @@ pub async fn analyze_dump(dump_file: String) -> Result<DumpAnalysis, String> {
 
         Ok(DumpAnalysis {
             bug_check_code,
-            bug_check_description: description.clone(),
+            bug_check_description: description,
             timestamp,
             parameters,
             faulting_module,
@@ -229,7 +239,7 @@ pub async fn analyze_dump(dump_file: String) -> Result<DumpAnalysis, String> {
             system_uptime: None,
             dump_type: Some("Minidump".to_string()),
             os_version: None,
-            raw_output: raw_output.clone(),
+            raw_output,
         })
     })
     .await
@@ -286,9 +296,7 @@ pub async fn get_bsod_history() -> Result<Vec<BsodRecord>, String> {
 
         // Handle single-object vs array from PowerShell
         let raw_records: Vec<RawBsodRecord> = serde_json::from_str(&raw)
-            .or_else(|_| {
-                serde_json::from_str::<RawBsodRecord>(&raw).map(|single| vec![single])
-            })
+            .or_else(|_| serde_json::from_str::<RawBsodRecord>(&raw).map(|single| vec![single]))
             .map_err(|e| format!("Failed to parse BSOD event JSON: {}", e))?;
 
         let records: Vec<BsodRecord> = raw_records
@@ -307,26 +315,55 @@ pub async fn get_bsod_history() -> Result<Vec<BsodRecord>, String> {
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
-/// Open a dump file with the default application.
-#[tauri::command]
-pub async fn open_dump_file(path: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || {
-        let sanitized = path.replace('\'', "''");
-        run_powershell(&format!("Start-Process '{}'", sanitized))?;
-        Ok(())
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
+/// Validate that `path` is an existing `.dmp` file on disk and reveal it safely in Explorer.
+fn reveal_verified_dump_in_explorer(path: &str) -> Result<(), String> {
+    if path.contains('"') || path.contains('\r') || path.contains('\n') || path.contains('\0') {
+        return Err("Invalid characters in dump path".to_string());
+    }
+    let p = Path::new(path);
+    let is_dmp = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("dmp"))
+        .unwrap_or(false);
+    if !is_dmp {
+        return Err("Invalid dump file path: must end with .dmp".to_string());
+    }
+    if !p.is_file() {
+        return Err(format!("Dump file does not exist: {}", path));
+    }
+
+    Command::new(system32_exe("explorer.exe"))
+        .raw_arg(format!("/select,\"{}\"", path))
+        .spawn()
+        .map_err(|e| format!("Failed to launch Explorer: {}", e))?;
+
+    Ok(())
 }
 
-/// Open the folder containing a dump file in Explorer.
+/// Reveal a verified `.dmp` file in Windows Explorer (never executes arbitrary files via `Start-Process`).
+#[tauri::command]
+pub async fn open_dump_file(path: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || reveal_verified_dump_in_explorer(&path))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Open the folder containing a verified `.dmp` file in Windows Explorer with the file selected.
 #[tauri::command]
 pub async fn open_dump_folder(path: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || {
-        let sanitized = path.replace('\'', "''");
-        run_powershell(&format!("explorer.exe /select,'{}'", sanitized))?;
-        Ok(())
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
+    tokio::task::spawn_blocking(move || reveal_verified_dump_in_explorer(&path))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_rejects_non_dmp_or_nonexistent_paths() {
+        assert!(reveal_verified_dump_in_explorer(r"C:\Windows\System32\cmd.exe").is_err());
+        assert!(reveal_verified_dump_in_explorer(r"C:\nonexistent\fake.DMP").is_err());
+    }
 }

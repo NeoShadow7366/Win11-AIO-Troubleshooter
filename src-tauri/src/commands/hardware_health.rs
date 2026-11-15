@@ -1,14 +1,20 @@
-use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use crate::utils::powershell::{run_powershell, run_powershell_json};
+use serde::{Deserialize, Serialize};
+
 use crate::utils::cache::TtlCache;
+use crate::utils::powershell::{run_powershell, run_powershell_env, run_powershell_json};
 
 static HW_CACHE: OnceLock<TtlCache<HardwareHealth>> = OnceLock::new();
 fn get_hw_cache() -> &'static TtlCache<HardwareHealth> {
     HW_CACHE.get_or_init(|| TtlCache::new(Duration::from_secs(5)))
 }
+
+/// Tracks whether LibreHardwareMonitor was spawned by this application session,
+/// ensuring we only terminate it on exit if we started it ourselves.
+static LHM_STARTED_BY_APP: AtomicBool = AtomicBool::new(false);
 
 // ─── Public Structs ───
 
@@ -199,13 +205,17 @@ $result | ConvertTo-Json -Depth 4 -Compress
     let data: PsCombinedHealth = serde_json::from_str(output.trim()).unwrap_or_default();
 
     // Parse disks
-    let disk_health: Vec<DiskHealthInfo> = data.disks.unwrap_or_default()
+    let disk_health: Vec<DiskHealthInfo> = data
+        .disks
+        .unwrap_or_default()
         .into_iter()
         .map(|d| DiskHealthInfo {
             name: d.friendly_name.unwrap_or_else(|| "Unknown Disk".to_string()),
             media_type: d.media_type.unwrap_or_else(|| "Unknown".to_string()),
             health_status: d.health_status.unwrap_or_else(|| "Unknown".to_string()),
-            operational_status: d.operational_status.unwrap_or_else(|| "Unknown".to_string()),
+            operational_status: d
+                .operational_status
+                .unwrap_or_else(|| "Unknown".to_string()),
             size_bytes: d.size.unwrap_or(0),
             temperature_c: d.temperature,
             power_on_hours: d.power_on_hours,
@@ -216,10 +226,16 @@ $result | ConvertTo-Json -Depth 4 -Compress
         .collect();
 
     // Parse RAM
-    let ram_modules: Vec<RamModule> = data.ram.unwrap_or_default()
+    let ram_modules: Vec<RamModule> = data
+        .ram
+        .unwrap_or_default()
         .into_iter()
         .map(|m| RamModule {
-            manufacturer: m.manufacturer.unwrap_or_else(|| "Unknown".to_string()).trim().to_string(),
+            manufacturer: m
+                .manufacturer
+                .unwrap_or_else(|| "Unknown".to_string())
+                .trim()
+                .to_string(),
             speed_mhz: m.speed.unwrap_or(0),
             capacity_bytes: m.capacity.unwrap_or(0),
         })
@@ -290,26 +306,30 @@ fn get_cpu_temps() -> Vec<CpuTempInfo> {
         }
     }
 
-    // Method 3: Try Open/Libre Hardware Monitor WMI (if installed)
-    if let Ok(zones) = run_powershell_json::<Vec<PsThermalZone>>(
-        r#"@(Get-CimInstance -Namespace root/OpenHardwareMonitor -ClassName Sensor -ErrorAction Stop | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -like '*CPU*' } | Select-Object @{N='Name';E={$_.Name}}, @{N='Temperature';E={$_.Value}} | Select-Object -First 8) | ConvertTo-Json -Depth 3"#,
-    ) {
-        let temps: Vec<CpuTempInfo> = zones
-            .into_iter()
-            .filter_map(|z| {
-                let celsius = z.temperature?;
-                if !(0.0..=150.0).contains(&celsius) {
-                    return None;
-                }
-                Some(CpuTempInfo {
-                    zone: z.name.unwrap_or_else(|| "CPU".to_string()),
-                    temperature_c: (celsius * 10.0).round() / 10.0,
+    // Method 3: Query root/LibreHardwareMonitor FIRST, falling back to root/OpenHardwareMonitor
+    for namespace in ["root/LibreHardwareMonitor", "root/OpenHardwareMonitor"] {
+        let query = format!(
+            "@(Get-CimInstance -Namespace {} -ClassName Sensor -ErrorAction Stop | Where-Object {{ $_.SensorType -eq 'Temperature' -and $_.Name -like '*CPU*' }} | Select-Object @{{N='Name';E={{$_.Name}}}}, @{{N='Temperature';E={{$_.Value}}}} | Select-Object -First 8) | ConvertTo-Json -Depth 3",
+            namespace
+        );
+        if let Ok(zones) = run_powershell_json::<Vec<PsThermalZone>>(&query) {
+            let temps: Vec<CpuTempInfo> = zones
+                .into_iter()
+                .filter_map(|z| {
+                    let celsius = z.temperature?;
+                    if !(0.0..=150.0).contains(&celsius) {
+                        return None;
+                    }
+                    Some(CpuTempInfo {
+                        zone: z.name.unwrap_or_else(|| "CPU".to_string()),
+                        temperature_c: (celsius * 10.0).round() / 10.0,
+                    })
                 })
-            })
-            .collect();
+                .collect();
 
-        if !temps.is_empty() {
-            return temps;
+            if !temps.is_empty() {
+                return temps;
+            }
         }
     }
 
@@ -329,7 +349,9 @@ fn get_cpu_temps() -> Vec<CpuTempInfo> {
                     return None;
                 }
                 Some(CpuTempInfo {
-                    zone: z.name.unwrap_or_else(|| "Temperature Probe".to_string()),
+                    zone: z
+                        .name
+                        .unwrap_or_else(|| "Temperature Probe".to_string()),
                     temperature_c: (celsius * 10.0).round() / 10.0,
                 })
             })
@@ -416,9 +438,19 @@ if ($gpu) {
         let trimmed = output.trim();
         if !trimmed.is_empty() {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
-                let name = val.get("Name").and_then(|v| v.as_str()).unwrap_or("Unknown GPU").to_string();
-                let temp = val.get("Temperature").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let util = val.get("Utilization").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let name = val
+                    .get("Name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Unknown GPU")
+                    .to_string();
+                let temp = val
+                    .get("Temperature")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0);
+                let util = val
+                    .get("Utilization")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0);
                 let fan = val.get("FanSpeed").and_then(|v| v.as_f64());
                 return Some(GpuHealthInfo {
                     name,
@@ -436,27 +468,63 @@ if ($gpu) {
 #[tauri::command]
 pub async fn start_lhm(app: tauri::AppHandle) -> Result<(), String> {
     use tauri::Manager;
-    let resource_path = app.path().resolve("resources/LibreHardwareMonitor/LibreHardwareMonitor.exe", tauri::path::BaseDirectory::Resource)
+    let resource_path = app
+        .path()
+        .resolve(
+            "resources/LibreHardwareMonitor/LibreHardwareMonitor.exe",
+            tauri::path::BaseDirectory::Resource,
+        )
         .map_err(|e| format!("Failed to resolve resource path: {}", e))?;
-    
+
     if !resource_path.exists() {
         return Err("LibreHardwareMonitor.exe not found in resources.".into());
     }
 
     let exe_path = resource_path.to_string_lossy().to_string();
 
-    // Use PowerShell's Start-Process so that ShellExecute is used, triggering a UAC prompt if needed
-    crate::utils::powershell::run_powershell(
-        &format!("Start-Process -FilePath '{}' -WindowStyle Minimized -PassThru", exe_path)
-    ).map_err(|e| format!("Failed to start LHM: {}", e))?;
+    tokio::task::spawn_blocking(move || {
+        let status = run_powershell_env(
+            r#"
+$existing = Get-Process -Name LibreHardwareMonitor -ErrorAction SilentlyContinue
+if ($existing) {
+    'ALREADY_RUNNING'
+} else {
+    Start-Process -FilePath $env:AIO_LHM_EXE -WindowStyle Minimized -PassThru -ErrorAction Stop | Out-Null
+    'STARTED'
+}
+"#,
+            &[("AIO_LHM_EXE", &exe_path)],
+        )
+        .map_err(|e| format!("Failed to start LHM: {}", e))?;
 
-    Ok(())
+        if status.trim() == "STARTED" {
+            LHM_STARTED_BY_APP.store(true, Ordering::SeqCst);
+        }
+        get_hw_cache().invalidate();
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
 pub async fn stop_lhm() -> Result<(), String> {
-    crate::utils::powershell::run_powershell(
-        "Stop-Process -Name LibreHardwareMonitor -Force -ErrorAction SilentlyContinue"
-    ).map_err(|e| format!("Failed to stop LHM: {}", e))?;
-    Ok(())
+    tokio::task::spawn_blocking(|| {
+        run_powershell("Stop-Process -Name LibreHardwareMonitor -Force -ErrorAction SilentlyContinue")
+            .map_err(|e| format!("Failed to stop LHM: {}", e))?;
+        LHM_STARTED_BY_APP.store(false, Ordering::SeqCst);
+        get_hw_cache().invalidate();
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Terminate LibreHardwareMonitor on application exit ONLY if this application started it.
+pub fn cleanup_lhm_on_exit() {
+    if LHM_STARTED_BY_APP.swap(false, Ordering::SeqCst) {
+        let _ = run_powershell(
+            "Stop-Process -Name LibreHardwareMonitor -Force -ErrorAction SilentlyContinue",
+        );
+    }
 }

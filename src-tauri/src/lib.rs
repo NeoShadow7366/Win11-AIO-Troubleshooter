@@ -43,10 +43,11 @@ pub fn run() {
                 .targets([
                     tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout),
                     tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir { file_name: None }),
+                    #[cfg(debug_assertions)]
                     tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Webview),
                 ])
                 .max_file_size(10 * 1024 * 1024) // 10 MB rolling limit
-                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepAll)
+                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepOne)
                 .level(log::LevelFilter::Info)
                 .build(),
         )
@@ -63,8 +64,13 @@ pub fn run() {
                 .item(&quit_item)
                 .build()?;
 
+            let tray_icon = app
+                .default_window_icon()
+                .ok_or("Missing default window icon")?
+                .clone();
+
             let _tray = TrayIconBuilder::with_id("main")
-                .icon(app.default_window_icon().unwrap().clone())
+                .icon(tray_icon)
                 .tooltip("AIO Troubleshooter — Loading...")
                 .menu(&menu)
                 .on_menu_event(|app, event| {
@@ -77,6 +83,7 @@ pub fn run() {
                             }
                         }
                         "quit" => {
+                            commands::hardware_health::cleanup_lhm_on_exit();
                             app.exit(0);
                         }
                         _ => {}
@@ -122,13 +129,17 @@ pub fn run() {
             });
 
             // ─── Close-to-tray ───
-            let window = app.get_webview_window("main").unwrap();
+            let window = app
+                .get_webview_window("main")
+                .ok_or("Main window not found")?;
             let win_clone = window.clone();
             window.on_window_event(move |event| {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     if CLOSE_TO_TRAY.load(Ordering::Relaxed) {
                         api.prevent_close();
                         let _ = win_clone.hide();
+                    } else {
+                        commands::hardware_health::cleanup_lhm_on_exit();
                     }
                 }
             });
@@ -205,7 +216,6 @@ pub fn run() {
             commands::admin::relaunch_as_admin,
             commands::admin::open_path_in_explorer,
             commands::admin::open_downloads_folder,
-            open_log_directory,
             commands::admin::open_services_msc,
             commands::admin::launch_os_tool,
             // App history

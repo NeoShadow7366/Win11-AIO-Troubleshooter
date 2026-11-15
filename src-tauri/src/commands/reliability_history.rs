@@ -69,20 +69,44 @@ fn record_type_label(v: i64) -> &'static str {
 }
 
 /// Parse a WMI datetime string (YYYYMMDDHHMMSS.ffffff+TZO) into an ISO-8601 string.
-/// Falls back to the raw string if parsing fails.
+/// Falls back to the raw string if parsing fails or indices are not valid ASCII digits.
 fn parse_wmi_date(raw: &str) -> String {
     // Format: 20240101120000.000000+000
-    if raw.len() >= 14 {
-        let year  = &raw[0..4];
-        let month = &raw[4..6];
-        let day   = &raw[6..8];
-        let hour  = &raw[8..10];
-        let min   = &raw[10..12];
-        let sec   = &raw[12..14];
-        format!("{}-{}-{}T{}:{}:{}Z", year, month, day, hour, min, sec)
-    } else {
-        raw.to_string()
+    let (Some(year), Some(month), Some(day), Some(hour), Some(min), Some(sec)) = (
+        raw.get(0..4),
+        raw.get(4..6),
+        raw.get(6..8),
+        raw.get(8..10),
+        raw.get(10..12),
+        raw.get(12..14),
+    ) else {
+        return raw.to_string();
+    };
+    if ![year, month, day, hour, min, sec]
+        .iter()
+        .all(|part| part.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return raw.to_string();
     }
+    format!("{}-{}-{}T{}:{}:{}Z", year, month, day, hour, min, sec)
+}
+
+/// Extract YYYY-MM-DD safely from a WMI datetime prefix without panicking on non-ASCII bytes.
+fn parse_wmi_ymd(date_raw: &str) -> Option<String> {
+    let (Some(year), Some(month), Some(day)) = (
+        date_raw.get(0..4),
+        date_raw.get(4..6),
+        date_raw.get(6..8),
+    ) else {
+        return None;
+    };
+    if ![year, month, day]
+        .iter()
+        .all(|part| part.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    Some(format!("{}-{}-{}", year, month, day))
 }
 
 // ─── Commands ─────────────────────────────────────────────────────────────────
@@ -174,15 +198,12 @@ $out | ConvertTo-Json -Depth 2 -Compress
             .into_iter()
             .filter_map(|r| {
                 let date_raw = r.start_measurement_date.unwrap_or_default();
-                if date_raw.len() < 8 { return None; }
+                let date = parse_wmi_ymd(&date_raw)?;
 
                 let index = match r.system_stability_index {
                     Some(serde_json::Value::Number(n)) => n.as_f64().unwrap_or(0.0),
                     _ => return None,
                 };
-
-                // Extract just YYYY-MM-DD for the date label
-                let date = format!("{}-{}-{}", &date_raw[0..4], &date_raw[4..6], &date_raw[6..8]);
 
                 Some(StabilityIndexEntry {
                     date,
@@ -195,4 +216,37 @@ $out | ConvertTo-Json -Depth 2 -Compress
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_wmi_date, parse_wmi_ymd};
+
+    #[test]
+    fn parses_valid_wmi_dates() {
+        assert_eq!(
+            parse_wmi_date("20240115093045.000000+000"),
+            "2024-01-15T09:30:45Z"
+        );
+        assert_eq!(
+            parse_wmi_ymd("20240115093045.000000+000"),
+            Some("2024-01-15".to_string())
+        );
+    }
+
+    #[test]
+    fn handles_short_and_multibyte_utf8_safely() {
+        assert_eq!(parse_wmi_date("short"), "short");
+        assert_eq!(parse_wmi_ymd("short"), None);
+
+        // Multi-byte UTF-8 where byte index 4 is mid-codepoint ('🔥' spans bytes 1..5)
+        let mid_char = "a🔥20240115093045";
+        assert_eq!(parse_wmi_date(mid_char), mid_char);
+        assert_eq!(parse_wmi_ymd(mid_char), None);
+
+        // Multi-byte UTF-8 non-digits aligned on even byte boundaries
+        let non_ascii = "äöüß🔥20240115093045";
+        assert_eq!(parse_wmi_date(non_ascii), non_ascii);
+        assert_eq!(parse_wmi_ymd(non_ascii), None);
+    }
 }

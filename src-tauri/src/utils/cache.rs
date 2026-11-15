@@ -18,7 +18,7 @@ impl<T: Clone> CacheEntry<T> {
 /// A thread-safe TTL cache for a single value.
 ///
 /// # Example
-/// ```
+/// ```ignore
 /// let cache: TtlCache<String> = TtlCache::new(Duration::from_secs(30));
 /// cache.set("hello".to_string());
 /// assert!(cache.get().is_some());
@@ -114,11 +114,14 @@ impl<T: Clone> KeyedTtlCache<T> {
 
     pub fn set(&self, key: impl Into<String>, value: T) {
         if let Ok(mut guard) = self.inner.lock() {
-            guard.insert(key.into(), CacheEntry {
-                value,
-                cached_at: Instant::now(),
-                ttl: self.ttl,
-            });
+            guard.insert(
+                key.into(),
+                CacheEntry {
+                    value,
+                    cached_at: Instant::now(),
+                    ttl: self.ttl,
+                },
+            );
         }
     }
 
@@ -132,5 +135,55 @@ impl<T: Clone> KeyedTtlCache<T> {
         if let Ok(mut guard) = self.inner.lock() {
             guard.clear();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ttl_cache_set_get_invalidate_and_share() {
+        let cache = TtlCache::new(Duration::from_secs(10));
+        assert_eq!(cache.get(), None);
+
+        cache.set("cached_value".to_string());
+        assert_eq!(cache.get(), Some("cached_value".to_string()));
+
+        let shared = cache.clone();
+        assert_eq!(shared.get(), Some("cached_value".to_string()));
+
+        shared.invalidate();
+        assert_eq!(cache.get(), None);
+    }
+
+    #[test]
+    fn test_ttl_cache_expiration() {
+        let cache = TtlCache::new(Duration::from_millis(15));
+        cache.set(123u32);
+        std::thread::sleep(Duration::from_millis(35));
+        assert_eq!(cache.get(), None);
+    }
+
+    #[test]
+    fn test_keyed_ttl_cache_operations_and_eviction() {
+        let cache = KeyedTtlCache::new(Duration::from_secs(10));
+        cache.set("k1", 10);
+        cache.set("k2", 20);
+        assert_eq!(cache.get("k1"), Some(10));
+        assert_eq!(cache.get("k2"), Some(20));
+        assert_eq!(cache.get("missing"), None);
+
+        cache.invalidate("k1");
+        assert_eq!(cache.get("k1"), None);
+        assert_eq!(cache.get("k2"), Some(20));
+
+        cache.invalidate_all();
+        assert_eq!(cache.get("k2"), None);
+
+        let short_cache = KeyedTtlCache::new(Duration::from_millis(15));
+        short_cache.set("ephemeral", "v");
+        std::thread::sleep(Duration::from_millis(35));
+        assert_eq!(short_cache.get("ephemeral"), None);
     }
 }

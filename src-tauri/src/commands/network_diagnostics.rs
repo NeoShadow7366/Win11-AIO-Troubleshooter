@@ -1,9 +1,11 @@
+use std::os::windows::process::CommandExt;
+
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
 use super::cli_tools::CliOutput;
-use crate::utils::powershell::{run_powershell, run_powershell_json};
+use crate::utils::powershell::{run_powershell, run_powershell_json, system32_exe};
 
 // ─── Public Structs ───
 
@@ -86,6 +88,26 @@ pub struct NetworkInterface {
     pub dhcp_enabled: Option<bool>,
     #[serde(alias = "InterfaceIndex", default)]
     pub interface_index: Option<u32>,
+}
+
+/// Validate a target hostname or IP for `ping.exe` / `tracert.exe`.
+/// Rejects empty strings, CLI switch injection (`-` or `/` prefix), whitespace, control characters,
+/// and shell metacharacters.
+fn validate_cli_host(host: &str) -> Result<(), String> {
+    if host.is_empty() || host.len() > 255 {
+        return Err("Invalid host: must be 1–255 characters.".to_string());
+    }
+    if host.starts_with('-') || host.starts_with('/') {
+        return Err("Invalid host: must not start with '-' or '/'.".to_string());
+    }
+    if host.chars().any(|c| {
+        c.is_whitespace()
+            || c.is_control()
+            || matches!(c, '&' | '|' | ';' | '`' | '"' | '\'' | '$' | '<' | '>')
+    }) {
+        return Err("Invalid host: contains disallowed characters.".to_string());
+    }
+    Ok(())
 }
 
 // ─── Commands ───
@@ -171,17 +193,46 @@ pub async fn restart_adapter(interface_index: u32) -> Result<String, String> {
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
-/// Renew DHCP lease for a specific adapter by name.
+/// Renew DHCP lease for a specific adapter by name using `System32\ipconfig.exe` directly.
 #[tauri::command]
 pub async fn renew_adapter_dhcp(adapter_name: String) -> Result<String, String> {
+    let trimmed = adapter_name.trim().to_string();
+    if trimmed.is_empty()
+        || trimmed.starts_with('/')
+        || trimmed.starts_with('-')
+        || trimmed.chars().any(|c| c.is_control())
+    {
+        return Err("Invalid network adapter name.".to_string());
+    }
+
     tokio::task::spawn_blocking(move || {
-        // H3: Escape double-quotes in adapter_name to prevent injection
-        let safe_name = adapter_name.replace('"', "\\\"");
-        let script = format!(
-            r#"ipconfig /release "{0}" | Out-Null; ipconfig /renew "{0}" | Out-Null; 'OK'"#,
-            safe_name
-        );
-        run_powershell(&script).map_err(|e| format!("Failed to renew DHCP: {}", e))
+        let ipconfig = system32_exe("ipconfig.exe");
+
+        // Release current DHCP lease (may return non-zero if adapter has no active lease yet)
+        let _ = std::process::Command::new(&ipconfig)
+            .args(["/release", &trimmed])
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .output()
+            .map_err(|e| format!("Failed to execute ipconfig /release: {}", e))?;
+
+        let renew_out = std::process::Command::new(&ipconfig)
+            .args(["/renew", &trimmed])
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .output()
+            .map_err(|e| format!("Failed to execute ipconfig /renew: {}", e))?;
+
+        if !renew_out.status.success() {
+            let stderr = String::from_utf8_lossy(&renew_out.stderr);
+            let stdout = String::from_utf8_lossy(&renew_out.stdout);
+            let detail = if !stderr.trim().is_empty() {
+                stderr.trim()
+            } else {
+                stdout.trim()
+            };
+            return Err(format!("Failed to renew DHCP: {}", detail));
+        }
+
+        Ok("OK".to_string())
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -231,23 +282,21 @@ pub async fn get_adapter_statistics(interface_index: u32) -> Result<AdapterStati
                }} | ConvertTo-Json -Depth 2"#,
             interface_index
         );
-        let stats: AdapterStatistics = run_powershell_json(&script)
-            .unwrap_or(AdapterStatistics {
-                bytes_sent: 0,
-                bytes_received: 0,
-                unicast_packets_sent: 0,
-                unicast_packets_received: 0,
-                outbound_discarded: 0,
-                inbound_discarded: 0,
-                outbound_errors: 0,
-                inbound_errors: 0,
-            });
+        let stats: AdapterStatistics = run_powershell_json(&script).unwrap_or(AdapterStatistics {
+            bytes_sent: 0,
+            bytes_received: 0,
+            unicast_packets_sent: 0,
+            unicast_packets_received: 0,
+            outbound_discarded: 0,
+            inbound_discarded: 0,
+            outbound_errors: 0,
+            inbound_errors: 0,
+        });
         Ok(stats)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
-
 
 /// Get active TCP connections with process names.
 #[tauri::command]
@@ -279,14 +328,11 @@ pub async fn ping_host(
     count: u32,
     on_output: tauri::ipc::Channel<CliOutput>,
 ) -> Result<(), String> {
-    // Validate host to prevent command injection
-    if host.contains('&') || host.contains('|') || host.contains(';') || host.contains('`') {
-        return Err("Invalid host".to_string());
-    }
+    validate_cli_host(&host)?;
 
-    let count = count.min(100); // Cap at 100 pings
+    let count = count.clamp(1, 100);
 
-    let mut child = Command::new("ping")
+    let mut child = Command::new(system32_exe("ping.exe"))
         .args(["-n", &count.to_string(), &host])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -316,7 +362,10 @@ pub async fn ping_host(
         }
     });
 
-    let status = child.wait().await.map_err(|e| format!("Wait error: {}", e))?;
+    let status = child
+        .wait()
+        .await
+        .map_err(|e| format!("Wait error: {}", e))?;
     let _ = stdout_handle.await;
     let _ = stderr_handle.await;
 
@@ -335,12 +384,9 @@ pub async fn traceroute_host(
     host: String,
     on_output: tauri::ipc::Channel<CliOutput>,
 ) -> Result<(), String> {
-    // Validate host
-    if host.contains('&') || host.contains('|') || host.contains(';') || host.contains('`') {
-        return Err("Invalid host".to_string());
-    }
+    validate_cli_host(&host)?;
 
-    let mut child = Command::new("tracert")
+    let mut child = Command::new(system32_exe("tracert.exe"))
         .args(["-d", "-w", "3000", &host])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -370,7 +416,10 @@ pub async fn traceroute_host(
         }
     });
 
-    let status = child.wait().await.map_err(|e| format!("Wait error: {}", e))?;
+    let status = child
+        .wait()
+        .await
+        .map_err(|e| format!("Wait error: {}", e))?;
     let _ = stdout_handle.await;
     let _ = stderr_handle.await;
 
@@ -386,9 +435,16 @@ pub async fn traceroute_host(
 /// DNS lookup for a domain.
 #[tauri::command]
 pub async fn dns_lookup(domain: String) -> Result<DnsLookupResult, String> {
-    // H2: Allowlist validation — only alphanumeric, dots, hyphens, and underscores
-    if !domain.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_') {
-        return Err("Invalid domain name: only alphanumeric, dots, hyphens, and underscores are allowed.".to_string());
+    // Allowlist validation — only alphanumeric, dots, hyphens, and underscores
+    if domain.is_empty()
+        || !domain
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
+    {
+        return Err(
+            "Invalid domain name: only alphanumeric, dots, hyphens, and underscores are allowed."
+                .to_string(),
+        );
     }
 
     let query = domain.clone();
@@ -405,10 +461,7 @@ pub async fn dns_lookup(domain: String) -> Result<DnsLookupResult, String> {
 
         let records: Vec<DnsRecord> = run_powershell_json(&script).unwrap_or_default();
 
-        Ok(DnsLookupResult {
-            records,
-            query,
-        })
+        Ok(DnsLookupResult { records, query })
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -418,10 +471,7 @@ pub async fn dns_lookup(domain: String) -> Result<DnsLookupResult, String> {
 #[tauri::command]
 pub async fn get_wifi_info() -> Result<WifiInfo, String> {
     tokio::task::spawn_blocking(|| {
-        let raw = run_powershell(
-            r#"netsh wlan show interfaces 2>$null"#,
-        )
-        .unwrap_or_default();
+        let raw = run_powershell(r#"netsh wlan show interfaces 2>$null"#).unwrap_or_default();
 
         if raw.is_empty() || raw.contains("is not running") {
             return Ok(WifiInfo {
@@ -439,22 +489,19 @@ pub async fn get_wifi_info() -> Result<WifiInfo, String> {
             });
         }
 
-        let connected = raw.contains("State") && raw.contains("connected")
-            && !raw.contains("disconnected");
+        let connected =
+            raw.contains("State") && raw.contains("connected") && !raw.contains("disconnected");
 
         let ssid = extract_field(&raw, "SSID");
         let signal = extract_field(&raw, "Signal")
             .and_then(|s| s.trim_end_matches('%').parse::<u32>().ok());
-        let channel = extract_field(&raw, "Channel")
-            .and_then(|s| s.parse::<u32>().ok());
+        let channel = extract_field(&raw, "Channel").and_then(|s| s.parse::<u32>().ok());
         let band = extract_field(&raw, "Band");
         let auth = extract_field(&raw, "Authentication");
         let bssid = extract_field(&raw, "BSSID");
         let radio = extract_field(&raw, "Radio type");
-        let rx = extract_field(&raw, "Receive rate")
-            .and_then(|s| s.parse::<f64>().ok());
-        let tx = extract_field(&raw, "Transmit rate")
-            .and_then(|s| s.parse::<f64>().ok());
+        let rx = extract_field(&raw, "Receive rate").and_then(|s| s.parse::<f64>().ok());
+        let tx = extract_field(&raw, "Transmit rate").and_then(|s| s.parse::<f64>().ok());
 
         Ok(WifiInfo {
             connected,
@@ -512,7 +559,7 @@ pub struct AdapterThroughput {
     pub sent_bytes: u64,
 }
 
-/// Get per-process network connection counts and I/O bytes.
+/// Get per-process network connection counts (per-socket byte counters require ETW; never report RAM WorkingSet64 as bytes_sent).
 #[tauri::command]
 pub async fn get_process_bandwidth() -> Result<Vec<ProcessBandwidth>, String> {
     tokio::task::spawn_blocking(|| {
@@ -529,7 +576,7 @@ foreach ($grp in $conns) {
         $results += [PSCustomObject]@{
             pid = [int]$grp.Name
             name = $proc.ProcessName
-            bytes_sent = if($proc.WorkingSet64) { $proc.WorkingSet64 } else { 0 }
+            bytes_sent = 0
             bytes_received = 0
             connections = $grp.Count
         }
@@ -543,9 +590,7 @@ if ($results.Count -gt 0) { $results | ConvertTo-Json -Depth 3 } else { '[]' }
             return Ok(vec![]);
         }
         serde_json::from_str::<Vec<ProcessBandwidth>>(trimmed)
-            .or_else(|_| {
-                serde_json::from_str::<ProcessBandwidth>(trimmed).map(|v| vec![v])
-            })
+            .or_else(|_| serde_json::from_str::<ProcessBandwidth>(trimmed).map(|v| vec![v]))
             .map_err(|e| format!("Failed to parse process bandwidth: {}", e))
     })
     .await
@@ -574,11 +619,28 @@ if ($stats) { $stats | ConvertTo-Json -Depth 3 } else { '[]' }
             return Ok(vec![]);
         }
         serde_json::from_str::<Vec<AdapterThroughput>>(trimmed)
-            .or_else(|_| {
-                serde_json::from_str::<AdapterThroughput>(trimmed).map(|v| vec![v])
-            })
+            .or_else(|_| serde_json::from_str::<AdapterThroughput>(trimmed).map(|v| vec![v]))
             .map_err(|e| format!("Failed to parse adapter throughput: {}", e))
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_validate_cli_host_blocks_switches_and_whitespace() {
+        assert!(validate_cli_host("8.8.8.8").is_ok());
+        assert!(validate_cli_host("2001:4860:4860::8888").is_ok());
+        assert!(validate_cli_host("cloudflare.com").is_ok());
+
+        assert!(validate_cli_host("").is_err());
+        assert!(validate_cli_host("-t").is_err());
+        assert!(validate_cli_host("/t").is_err());
+        assert!(validate_cli_host("8.8.8.8 -t").is_err());
+        assert!(validate_cli_host("8.8.8.8\nwhoami").is_err());
+        assert!(validate_cli_host("8.8.8.8;whoami").is_err());
+    }
 }

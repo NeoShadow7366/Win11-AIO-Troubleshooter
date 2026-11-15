@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Serialize, Clone)]
 pub struct DiskSpaceEntry {
@@ -67,7 +67,7 @@ pub async fn scan_directory_sizes(path: String, depth: u32) -> Result<Vec<DiskSp
         }
 
         // Sort by size descending
-        entries.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        entries.sort_by_key(|b| std::cmp::Reverse(b.size_bytes));
 
         Ok(entries)
     })
@@ -126,7 +126,7 @@ pub async fn get_disk_overview(drive: String) -> Result<Vec<DiskSpaceEntry>, Str
             }
         }
 
-        entries.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        entries.sort_by_key(|b| std::cmp::Reverse(b.size_bytes));
         Ok(entries)
     })
     .await
@@ -207,12 +207,12 @@ fn scan_children(path: &PathBuf, depth: u32) -> Vec<DiskSpaceEntry> {
         }
     }
 
-    entries.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    entries.sort_by_key(|b| std::cmp::Reverse(b.size_bytes));
     entries
 }
 
 /// Get total used bytes on a drive using sysinfo Disks API.
-fn fs2_total_used(path: &PathBuf) -> Result<u64, String> {
+fn fs2_total_used(path: &Path) -> Result<u64, String> {
     use sysinfo::Disks;
 
     let disks = Disks::new_with_refreshed_list();
@@ -263,7 +263,7 @@ pub async fn get_largest_files(drive: String, count: Option<u32>) -> Result<Vec<
         let mut files: Vec<LargeFileEntry> = Vec::new();
         collect_large_files(&PathBuf::from(&drive_root), &skip_dirs, &mut files, 0, 8);
 
-        files.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        files.sort_by_key(|b| std::cmp::Reverse(b.size_bytes));
         files.truncate(limit);
 
         Ok(files)
@@ -379,7 +379,7 @@ pub async fn get_file_type_breakdown(drive: String) -> Result<Vec<FileTypeCatego
             })
             .collect();
 
-        results.sort_by(|a, b| b.total_size_bytes.cmp(&a.total_size_bytes));
+        results.sort_by_key(|b| std::cmp::Reverse(b.total_size_bytes));
         Ok(results)
     })
     .await
@@ -457,9 +457,19 @@ pub struct DiskHealthInfo {
 /// Get SMART-like disk health data via Get-StorageReliabilityCounter.
 #[tauri::command]
 pub async fn get_disk_health(drive_letter: String) -> Result<DiskHealthInfo, String> {
-    use std::process::Command;
+    let trimmed = drive_letter.trim().trim_end_matches(['\\', '/']);
+    let letter_str = trimmed.strip_suffix(':').unwrap_or(trimmed);
+    let mut chars = letter_str.chars();
+    let letter = match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii_alphabetic() => c.to_ascii_uppercase(),
+        _ => {
+            return Err(format!(
+                "Invalid drive letter '{}': expected an ASCII drive letter A-Z.",
+                drive_letter
+            ));
+        }
+    };
 
-    let letter = drive_letter.chars().next().unwrap_or('C');
     let ps_script = format!(
         r#"
         $disk = Get-PhysicalDisk | Where-Object {{ $_.DeviceID -eq (Get-Partition -DriveLetter '{}' | Select-Object -ExpandProperty DiskNumber) }}
@@ -480,21 +490,12 @@ pub async fn get_disk_health(drive_letter: String) -> Result<DiskHealthInfo, Str
         letter
     );
 
-    let output = tokio::task::spawn_blocking(move || {
-        Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
-            .output()
-            .map_err(|e| format!("Failed to run PowerShell: {}", e))
+    let stdout = tokio::task::spawn_blocking(move || {
+        crate::utils::powershell::run_powershell(&ps_script)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))??;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("PowerShell error: {}", stderr));
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
     let json: serde_json::Value = serde_json::from_str(stdout.trim())
         .map_err(|e| format!("Failed to parse health data: {}. Output: {}", e, stdout))?;
 
