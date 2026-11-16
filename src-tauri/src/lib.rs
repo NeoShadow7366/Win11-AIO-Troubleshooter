@@ -304,6 +304,10 @@ pub fn run() {
             commands::crash_investigation::get_wer_reports,
             commands::crash_investigation::get_recent_driver_changes,
             commands::crash_investigation::run_crash_investigation,
+            commands::crash_investigation::repair_crash_dump_config,
+            // ─── Issue Analysis & Error Intelligence (v2.6) ───
+            commands::error_intelligence::lookup_error_code,
+            commands::error_intelligence::run_issue_analysis,
             // ─── System Snapshots ───
             commands::system_snapshot::take_snapshot,
             commands::system_snapshot::list_snapshots,
