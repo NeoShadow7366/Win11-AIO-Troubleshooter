@@ -1,7 +1,9 @@
+import { useContext } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
-import Layout, { usePageVisible } from "./Layout";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import Layout, { ActiveSubTabContext, usePageVisible } from "./Layout";
+import { STORAGE_KEY, DEFAULT_SETTINGS } from "../hooks/useSettings";
 import { api } from "../api";
 
 const mockShowToast = vi.fn();
@@ -35,6 +37,22 @@ vi.mock("./PowerPlanManager", () => ({
   default: () => {
     const visible = usePageVisible("powerplans");
     return <div data-testid="powerplans-probe" data-visible={String(visible)} />;
+  },
+}));
+
+vi.mock("./hubs/ProcessesHub", () => ({
+  default: () => {
+    const { setActiveSubTab } = useContext(ActiveSubTabContext);
+    return (
+      <div data-testid="processes-hub-probe">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab("appinsights", "processes")}
+        >
+          Switch to App Insights
+        </button>
+      </div>
+    );
   },
 }));
 
@@ -74,6 +92,11 @@ describe("Layout component", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    sessionStorage.clear();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
   });
 
   it("renders TitleBar, Sidebar, and non-admin banner when not elevated", async () => {
@@ -173,5 +196,84 @@ describe("Layout component", () => {
 
     fireEvent.keyDown(window, { key: "t", ctrlKey: true, shiftKey: true });
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  });
+
+  it("pauses page polling visibility when document.visibilityState becomes hidden and resumes when visible", async () => {
+    render(<Layout activePage="restorepoints" onNavigate={vi.fn()} />);
+
+    const restoreProbe = await screen.findByTestId("restorepoints-probe");
+    expect(restoreProbe).toHaveAttribute("data-visible", "true");
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    fireEvent(document, new Event("visibilitychange"));
+    expect(restoreProbe).toHaveAttribute("data-visible", "false");
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    fireEvent(document, new Event("visibilitychange"));
+    expect(restoreProbe).toHaveAttribute("data-visible", "true");
+  });
+
+  it("guards global Ctrl+1..9, Ctrl+,, and Ctrl+/ shortcuts while an aria-modal dialog is open", () => {
+    const onNavigate = vi.fn();
+    render(<Layout activePage="dashboard" onNavigate={onNavigate} />);
+
+    const modal = document.createElement("div");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    document.body.appendChild(modal);
+
+    try {
+      fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "4", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "/", ctrlKey: true });
+
+      expect(onNavigate).not.toHaveBeenCalled();
+      expect(screen.queryByText(/How to use Dashboard/i)).not.toBeInTheDocument();
+    } finally {
+      document.body.removeChild(modal);
+    }
+
+    // Once modal is closed, Ctrl+4 navigates to perfmon (matching Sidebar Ctrl+4)
+    fireEvent.keyDown(window, { key: "4", ctrlKey: true });
+    expect(onNavigate).toHaveBeenCalledWith("perfmon");
+  });
+
+  it("updates header title and help popover dynamically from ActiveSubTabContext and resets on standalone pages", async () => {
+    const { rerender } = render(<Layout activePage="processes" onNavigate={vi.fn()} />);
+
+    const switchBtn = await screen.findByRole("button", { name: "Switch to App Insights" });
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Processes & Apps");
+
+    fireEvent.click(switchBtn);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Processes & Apps — App Insights"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "How to use this page" }));
+    expect(screen.getByText("How to use App Insights")).toBeInTheDocument();
+
+    rerender(<Layout activePage="dashboard" onNavigate={vi.fn()} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Dashboard");
+  });
+
+  it("automatically triggers relaunchAsAdmin once per session when alwaysLaunchAsAdmin is enabled and not elevated", async () => {
+    vi.mocked(api.system.isAdmin).mockResolvedValue(false);
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_SETTINGS, alwaysLaunchAsAdmin: true })
+    );
+
+    render(<Layout activePage="dashboard" onNavigate={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(api.system.relaunchAsAdmin).toHaveBeenCalledTimes(1);
+    });
+    expect(sessionStorage.getItem("aio-auto-admin-attempted")).toBe("1");
   });
 });

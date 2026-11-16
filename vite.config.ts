@@ -9,13 +9,6 @@ export default defineConfig(async () => ({
   clearScreen: false,
   build: {
     target: "esnext",
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          "lucide": ["lucide-react"],
-        },
-      },
-    },
   },
   server: {
     port: 1420,

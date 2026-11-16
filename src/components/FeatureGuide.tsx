@@ -253,7 +253,7 @@ const FEATURES: FeatureDef[] = [
     description:
       "Smart Alerts provides continuous background monitoring of critical system metrics with fully configurable alert thresholds. Monitor CPU usage, RAM consumption, disk space levels, Windows Event Log errors, and BSOD minidump files automatically. Each alert category can be individually enabled or disabled with custom threshold percentages. The auto-polling engine runs on configurable intervals, delivering desktop notifications the moment a metric crosses its threshold so you can catch problems before they escalate.",
     howToUse: [
-      "Navigate to Smart Alerts from the sidebar to view the monitoring dashboard.",
+      "Navigate to Overview > Smart Alerts in the sidebar to view the monitoring dashboard.",
       "Each metric card (CPU, RAM, Disk, Event Errors, Minidumps) shows current status and threshold.",
       "Click the toggle on any card to enable or disable monitoring for that metric.",
       "Adjust threshold sliders to set when alerts should fire (e.g., CPU > 90%).",
@@ -276,7 +276,7 @@ const FEATURES: FeatureDef[] = [
     description:
       "The Performance Monitor provides live-updating graphs for core system metrics including CPU utilization, memory usage, disk read/write I/O, and network send/receive throughput. Each metric is rendered as a scrolling time-series chart with color-coded lines and fill areas. Hover over any point on the graph to see exact values and timestamps. The monitor runs at a configurable refresh rate and retains a rolling history window for trend analysis.",
     howToUse: [
-      "Open Performance Monitor from the sidebar — graphs begin updating immediately.",
+      "Open Performance & Hardware > Live Performance from the sidebar — graphs begin updating immediately.",
       "CPU and Memory charts show percentage utilization over time.",
       "Disk I/O charts display read (blue) and write (orange) throughput in MB/s.",
       "Network charts show send and receive throughput in real-time.",
@@ -298,7 +298,7 @@ const FEATURES: FeatureDef[] = [
     description:
       "The Security Dashboard provides a centralized overview of your system's security posture. View Windows Defender real-time protection status, antivirus definition update dates, Windows Firewall state across all profiles (Domain, Private, Public), and a vulnerability assessment summary. Security health indicators use color-coded badges to quickly highlight areas needing attention.",
     howToUse: [
-      "Navigate to Security Dashboard from the sidebar — status loads automatically.",
+      "Open Security & Firewall > Security Posture from the sidebar — status loads automatically.",
       "The Defender section shows real-time protection status, definition version, and last scan time.",
       "Firewall status shows whether each profile (Domain, Private, Public) is enabled.",
       "Security health cards use green (good), amber (warning), and red (critical) indicators.",
@@ -320,7 +320,7 @@ const FEATURES: FeatureDef[] = [
     description:
       "The Users page displays all currently logged-in user sessions including their session type (Console, RDP), logon time, and individual resource usage (CPU, memory, process count). You can sign out other users directly from this page.",
     howToUse: [
-      "The page loads all active sessions automatically and refreshes every 5 seconds.",
+      "Open Processes & Apps > User Sessions from the sidebar — active sessions load automatically and refresh every 5 seconds.",
       "Each session card shows user name, session ID, type, and logon time.",
       "CPU and memory usage are shown per-user session.",
       "Click 'Sign Out' to disconnect a user session (requires admin).",
@@ -419,7 +419,7 @@ const FEATURES: FeatureDef[] = [
     description:
       "The Crash Timeline presents a unified, chronological view of all crash-related events on your system. It aggregates minidump files, BSOD event log entries, unexpected shutdowns, Windows Error Reporting (WER) application crashes, reliability monitor failures, critical system events, and driver installation changes into a single filterable timeline. Each event includes detailed metadata, timestamps, and severity classification. The correlation engine highlights clusters of related events that may share a common root cause.",
     howToUse: [
-      "Navigate to Crash Timeline from the sidebar — events load and sort chronologically.",
+      "Open Stability & Crash Center > Crash Timeline from the sidebar — events load and sort chronologically.",
       "Use the event type filter checkboxes to show/hide specific event categories.",
       "Click any event in the timeline to expand its detail panel with full metadata.",
       "Correlated events are highlighted with a linking indicator — click to see related events.",
@@ -443,7 +443,7 @@ const FEATURES: FeatureDef[] = [
     description:
       "Reliability History tracks your system's stability over time using Windows' built-in Reliability Monitor data. The stability index chart (1–10 scale) shows daily ratings with a trend line. Below the chart, an event timeline lists all recorded events categorized as application failures, Windows failures, miscellaneous failures, warnings, and informational events. Click any event for detailed records including faulting module, exception code, and failure description. Configurable time ranges let you focus on recent or historical periods.",
     howToUse: [
-      "Navigate to Reliability History from the sidebar — the stability chart loads automatically.",
+      "Open Stability & Crash Center > Reliability Monitor from the sidebar — the stability chart loads automatically.",
       "The chart displays a daily stability index from 1 (unstable) to 10 (stable).",
       "Click any day on the chart to filter the event list to that specific date.",
       "Use the time range selector (7 days, 30 days, 90 days, All) to adjust the view window.",
@@ -465,7 +465,7 @@ const FEATURES: FeatureDef[] = [
     description:
       "App History aggregates resource usage across all running processes, grouped by application name. Summary stat cards show total apps, CPU usage, memory, and disk I/O. The sortable table displays each app's instance count, CPU percentage, current and peak memory, and disk read/write bytes. Auto-refreshes every 10 seconds.",
     howToUse: [
-      "Navigate to Insights > App History in the sidebar.",
+      "Navigate to Processes & Apps > Resource History in the sidebar.",
       "Summary cards at the top show aggregate stats for all running apps.",
       "Click any column header to sort (Name, Instances, CPU%, Memory, Disk R/W).",
       "Use the search bar to filter by application name.",
@@ -602,19 +602,20 @@ const FEATURES: FeatureDef[] = [
     label: "Settings",
     category: "Tools",
     icon: <Bell className="w-5 h-5" />,
-    summary: "Configure app behavior, system tray, notification alerts, and network defaults.",
+    summary: "Configure app behavior, system tray, automatic admin elevation, Smart Alerts, and network defaults.",
     description:
-      "Settings lets you customize the application. Configure dashboard and hardware refresh intervals, toggle process auto-refresh, switch between dark and light themes, set up system tray behavior (minimize to tray on close instead of quitting), enable notification alerts with configurable CPU and RAM thresholds, and set network defaults for ping count and traceroute hops.",
+      "Settings lets you customize the application. Configure dashboard and hardware refresh intervals, toggle process auto-refresh, switch between dark and light themes, set up system tray behavior (minimize to tray on close instead of quitting), enable 'Always Launch as Administrator' for automatic UAC elevation, open Overview > Smart Alerts for notification rules, and set network defaults for ping count and traceroute hops.",
     howToUse: [
       "Appearance: Switch between Dark and Light themes.",
       "Performance: Adjust dashboard and hardware refresh intervals, toggle process auto-refresh.",
       "System Tray: Enable 'Minimize to Tray on Close' to keep the app running in the background.",
-      "Notification Alerts: Enable desktop notifications and set CPU/RAM threshold percentages (70-95%).",
+      "Privileges & Administration: Enable 'Always Launch as Administrator' to automatically prompt for UAC elevation on startup.",
+      "Notification Alerts: Click 'Configure Smart Alerts' (or navigate to Overview > Smart Alerts) to customize CPU, RAM, disk, event log, and BSOD alert thresholds.",
       "Network Defaults: Set default ping count and traceroute max hops.",
       "Click 'Reset Defaults' to restore all settings to their original values.",
     ],
     tips: [
-      "Notification alerts check every 10 seconds with a 1-minute cooldown between alerts.",
+      "Minimizing or closing to the system tray automatically pauses live view polling to conserve CPU.",
       "The system tray icon always shows live CPU and RAM stats in its tooltip.",
       "All settings are saved automatically and persist across sessions.",
     ],
@@ -626,10 +627,11 @@ const FEATURES: FeatureDef[] = [
     icon: <ShieldCheck className="w-5 h-5" />,
     summary: "Understand admin privileges and how to relaunch with elevation.",
     description:
-      "Many troubleshooting features require administrator privileges to function properly. The app detects whether it's running as admin and displays a banner when it's not. You can relaunch the app with admin elevation at any time via UAC. Admin-gated features show a shield badge (🛡) on their buttons — clicking them when not elevated triggers a prompt to relaunch.",
+      "Many troubleshooting features require administrator privileges to function properly. The app detects whether it's running as admin and displays a banner when it's not. You can relaunch the app with admin elevation at any time via UAC, or opt into automatic UAC elevation on launch in Settings. Admin-gated features show a shield badge (🛡) on their buttons — clicking them when not elevated triggers a prompt to relaunch.",
     howToUse: [
       "Check the badge in the page header — it shows 'Admin' (green) or 'Not Admin' (amber).",
       "If you see the amber warning banner at the top, click 'Relaunch as Admin' to elevate.",
+      "Enable 'Always Launch as Administrator' under Settings > Privileges & Administration to elevate automatically at launch.",
       "When attempting an admin-only action, you'll be prompted automatically.",
       "The app relaunches through UAC — you'll see a Windows permission dialog.",
     ],
@@ -649,7 +651,7 @@ const FEATURES: FeatureDef[] = [
     description:
       "The Environment Variables manager provides a comprehensive interface for viewing and editing both system-level and user-level environment variables. Variables are displayed in a searchable, sortable table with separate tabs for User and System scope. Edit existing values inline, add new variables with validation, or remove variables you no longer need. Path-type variables (like PATH) are displayed with each entry on its own line for easy reading and editing.",
     howToUse: [
-      "Navigate to Environment Variables from the sidebar — variables load automatically.",
+      "Open Registry & Environment > Environment Variables from the sidebar — variables load automatically.",
       "Use the User/System tabs to switch between user-scoped and system-scoped variables.",
       "Search by variable name or value using the search bar.",
       "Click any variable row to select it and view its full value in the detail panel.",
@@ -696,7 +698,7 @@ const FEATURES: FeatureDef[] = [
     description:
       "The Power Plans manager lets you view, switch, and configure Windows power plans. See all available plans with their current active state and type (Balanced, High Performance, Power Saver, Ultimate Performance, or custom). Switch between plans instantly. View detailed plan settings including display timeout, sleep timeout, and processor power management parameters. Create custom plans or restore default power schemes.",
     howToUse: [
-      "Navigate to Power Plans from the sidebar — all available plans load automatically.",
+      "Open Performance & Hardware > Power Plans from the sidebar — all available plans load automatically.",
       "The currently active plan is highlighted with a green indicator.",
       "Click 'Activate' on any plan to switch to it immediately.",
       "Expand a plan card to view its detailed settings (display, sleep, processor states).",
@@ -740,7 +742,7 @@ const FEATURES: FeatureDef[] = [
     description:
       "OS Tools provides a searchable, categorized directory of Windows 11's native administrative and diagnostic consoles (such as Computer Management, Resource Monitor, Performance Monitor, Local Group Policy, Disk Management, and System Configuration). Filter by category or search by name, inspect the command and admin requirements for each console, and launch any utility directly in its native Windows window.",
     howToUse: [
-      "Navigate to OS Tools from the sidebar to browse the catalog of built-in Windows consoles.",
+      "Open Repair & OS Tools > Windows Snap-ins from the sidebar to browse the catalog of built-in Windows consoles.",
       "Filter by category (System Info, Repair, Network, Security, Events, Administration) or search by keyword.",
       "Click any tool card to expand its full description and exact executable/MSC command.",
       "Click 'Launch' on a card to open the native Windows utility in its own window.",
@@ -761,7 +763,7 @@ const FEATURES: FeatureDef[] = [
     description:
       "Snapshots lets you capture point-in-time snapshots of your system's configuration and compare them to detect changes. Each snapshot records the state of installed services, startup items, device drivers, and installed programs. Compare any two snapshots side-by-side to see what was added, removed, or modified between them. Useful for tracking changes after software installs, Windows Updates, or troubleshooting sessions.",
     howToUse: [
-      "Navigate to Snapshots from the sidebar to view existing snapshots.",
+      "Open Recovery & Snapshots > System Snapshots from the sidebar to view existing snapshots.",
       "Click 'Take Snapshot' to capture the current system state — it records services, startup items, drivers, and programs.",
       "Give each snapshot a descriptive name (e.g., 'Before driver update').",
       "Select two snapshots and click 'Compare' to see a side-by-side diff.",

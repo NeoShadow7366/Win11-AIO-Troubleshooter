@@ -12,6 +12,7 @@ import {
   Bell,
   MonitorCog,
   ArrowRight,
+  ShieldCheck,
 } from "lucide-react";
 import { useTheme, useNavigate } from "./Layout";
 import { useToast } from "./ToastProvider";
@@ -47,9 +48,9 @@ export default function SettingsPage() {
 
   // Read version dynamically from Tauri config
   useEffect(() => {
-    import("@tauri-apps/api/app").then(({ getVersion }) => {
-      getVersion().then(setAppVersion).catch(() => setAppVersion("2.4.0"));
-    });
+    import("@tauri-apps/api/app")
+      .then(({ getVersion }) => getVersion().then(setAppVersion))
+      .catch(() => setAppVersion("2.5.0"));
   }, []);
 
   // Sync close-to-tray with Rust backend
@@ -166,6 +167,20 @@ export default function SettingsPage() {
             checked={settings.closeToTray}
             onChange={(v) => update("closeToTray", v)}
             ariaLabel="Minimize to Tray on Close"
+          />
+        </SettingsRow>
+      </SettingsSection>
+
+      {/* Privileges & Administration */}
+      <SettingsSection title="Privileges & Administration" icon={<ShieldCheck className="w-4 h-4" />}>
+        <SettingsRow
+          label="Always Launch as Administrator"
+          description="Automatically prompt for Windows UAC elevation when launching without administrator rights"
+        >
+          <FluentSwitch
+            checked={settings.alwaysLaunchAsAdmin}
+            onChange={(v) => update("alwaysLaunchAsAdmin", v)}
+            ariaLabel="Always Launch as Administrator"
           />
         </SettingsRow>
       </SettingsSection>

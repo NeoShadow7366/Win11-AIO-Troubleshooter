@@ -1,5 +1,5 @@
-import React, { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
-import { PageActiveContext, useIsPageActive } from "./Layout";
+import React, { Suspense, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { ActiveSubTabContext, PageActiveContext, useIsPageActive } from "./Layout";
 import PageErrorBoundary from "./PageErrorBoundary";
 import { useNavigationIntent } from "../hooks/useNavigationIntent";
 
@@ -166,6 +166,7 @@ export function FluentPivotHub({
 }: FluentPivotHubProps) {
   const baseId = useId();
   const isHubActive = useIsPageActive();
+  const { setActiveSubTab } = useContext(ActiveSubTabContext);
   const { intent } = useNavigationIntent();
   const lastNonceRef = useRef<number>(0);
 
@@ -202,6 +203,12 @@ export function FluentPivotHub({
       selectTab(intent.tab);
     }
   }, [intent, hubId, tabs, selectTab]);
+
+  useEffect(() => {
+    if (isHubActive && activeTab) {
+      setActiveSubTab(activeTab, hubId);
+    }
+  }, [isHubActive, activeTab, hubId, setActiveSubTab]);
 
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full">
