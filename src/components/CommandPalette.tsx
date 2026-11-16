@@ -405,6 +405,24 @@ const ALL_ACTIONS: PaletteItem[] = [
     icon: <ShieldCheck className="w-4 h-4" />,
     keywords: ["privacy", "redact", "pii", "anonymous", "report", "export"],
   },
+  {
+    id: "action-scan-pc",
+    type: "action",
+    label: "Scan & Diagnose PC Issues",
+    description: "Run automated multi-subsystem health & root-cause analysis on Dashboard",
+    section: "Quick Actions",
+    icon: <Sparkles className="w-4 h-4" />,
+    keywords: ["scan", "diagnose", "analyze", "cockpit", "issues", "health check", "troubleshoot"],
+  },
+  {
+    id: "action-decode-error",
+    type: "action",
+    label: "Decode Error Code",
+    description: "Look up any BSOD stop code, HRESULT, Event ID, or Device Manager code",
+    section: "Quick Actions",
+    icon: <Search className="w-4 h-4" />,
+    keywords: ["decode", "error code", "lookup", "hresult", "bsod", "0x", "event 10016", "code 43"],
+  },
 ];
 
 const ALL_PALETTE_ITEMS: PaletteItem[] = [...ALL_ACTIONS, ...ALL_PAGES];
@@ -536,6 +554,18 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
       } else {
         onNavigate(dest);
       }
+      onClose();
+      return;
+    }
+
+    if (item.id === "action-scan-pc") {
+      onNavigate("dashboard", { toolId: "scan-pc" });
+      onClose();
+      return;
+    }
+
+    if (item.id === "action-decode-error") {
+      onNavigate("dashboard", { toolId: "decode-error" });
       onClose();
       return;
     }
