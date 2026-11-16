@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo, useRef, useId, create
 import { api } from "../api";
 import { open } from "@tauri-apps/plugin-shell";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ShieldAlert, ShieldCheck, X, Info, ArrowUpCircle, Search } from "lucide-react";
+import { ShieldAlert, ShieldCheck, X, Info, ArrowUpCircle, Search, ArrowRight, ClipboardList } from "lucide-react";
 import { useToast } from "./ToastProvider";
 import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import { checkForUpdates, type UpdateInfo } from "../utils/updateChecker";
@@ -12,6 +12,7 @@ import Dashboard from "./Dashboard";
 import ExportButton from "./ExportButton";
 import CommandPalette from "./CommandPalette";
 import PageErrorBoundary from "./PageErrorBoundary";
+import { PlaybookProvider, PlaybookDrawer, usePlaybook } from "./PlaybookDrawer";
 import {
   NavigationIntentContext,
   useNavigationIntentController,
@@ -277,6 +278,11 @@ function AdminPrompt({ activePage, onClose }: { activePage: string; onClose: () 
 interface LayoutProps {
   activePage: string;
   onNavigate: (page: string) => void;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  previousPage?: string | null;
+  onGoBack?: () => void;
+  onGoForward?: () => void;
 }
 
 const PAGE_TITLES: Record<string, string> = {
@@ -465,7 +471,49 @@ const SHORTCUT_PAGES = [
   "quicktools", "startup", "eventviewer", "appinsights",
 ];
 
-export default function Layout({ activePage, onNavigate }: LayoutProps) {
+function PlaybookHeaderPill() {
+  const { playbook, isOpen, toggleDrawer } = usePlaybook();
+  if (!playbook) return null;
+  const completedCount = playbook.steps.filter((s) => s.completed).length;
+  const totalCount = playbook.steps.length;
+
+  return (
+    <button
+      type="button"
+      aria-pressed={isOpen}
+      onClick={toggleDrawer}
+      title={`Toggle Investigation Playbook: ${playbook.title}`}
+      aria-label="Toggle Investigation Playbook"
+      className={`flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[11.5px] font-medium border transition-all duration-150 shrink-0 ${
+        isOpen
+          ? "bg-accent text-on-accent border-accent"
+          : "bg-accent/10 text-accent border-accent/25 hover:bg-accent/15"
+      }`}
+    >
+      <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+      <span>Playbook</span>
+      {totalCount > 0 && (
+        <span
+          className={`text-[10.5px] font-mono px-1 rounded-full ${
+            isOpen ? "bg-black/20 text-on-accent" : "bg-accent/15 text-accent"
+          }`}
+        >
+          {completedCount}/{totalCount}
+        </span>
+      )}
+    </button>
+  );
+}
+
+export default function Layout({
+  activePage,
+  onNavigate,
+  canGoBack = false,
+  canGoForward = false,
+  previousPage,
+  onGoBack,
+  onGoForward,
+}: LayoutProps) {
   const [isAdmin, setIsAdmin] = useState(false); // Default to non-admin until confirmed
   const [adminChecked, setAdminChecked] = useState(false);
   const [showAdminPrompt, setShowAdminPrompt] = useState(false);
@@ -711,6 +759,25 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
+      const isModalTrapActive =
+        commandPaletteOpen ||
+        showAdminPrompt ||
+        Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
+
+      // Alt+ArrowLeft / Alt+ArrowRight → navigation history Back / Forward
+      if (!isModalTrapActive && e.altKey && !e.ctrlKey && !e.shiftKey) {
+        if (e.key === "ArrowLeft" && canGoBack && onGoBack) {
+          e.preventDefault();
+          onGoBack();
+          return;
+        }
+        if (e.key === "ArrowRight" && canGoForward && onGoForward) {
+          e.preventDefault();
+          onGoForward();
+          return;
+        }
+      }
+
       // Ctrl+, → Settings
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ",") {
         e.preventDefault();
@@ -744,7 +811,40 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleNavigate, showPageInfo, showAdminPrompt, commandPaletteOpen, toggleTheme]);
+  }, [
+    handleNavigate,
+    showPageInfo,
+    showAdminPrompt,
+    commandPaletteOpen,
+    toggleTheme,
+    canGoBack,
+    canGoForward,
+    onGoBack,
+    onGoForward,
+  ]);
+
+  // Mouse Back (button 3) & Forward (button 4) navigation
+  useEffect(() => {
+    const handleMouseUp = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      if (
+        commandPaletteOpen ||
+        showAdminPrompt ||
+        document.querySelector('[role="dialog"][aria-modal="true"]')
+      ) {
+        return;
+      }
+      if (e.button === 3 && canGoBack && onGoBack) {
+        e.preventDefault();
+        onGoBack();
+      } else if (e.button === 4 && canGoForward && onGoForward) {
+        e.preventDefault();
+        onGoForward();
+      }
+    };
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => window.removeEventListener("mouseup", handleMouseUp);
+  }, [canGoBack, canGoForward, onGoBack, onGoForward, commandPaletteOpen, showAdminPrompt]);
 
   const adminValue = useMemo(() => ({ isAdmin, promptAdmin }), [isAdmin, promptAdmin]);
   const themeValue = useMemo(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
@@ -755,6 +855,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
     <NavigationIntentContext.Provider value={navIntentController}>
     <NavigateContext.Provider value={handleNavigate}>
       <AdminContext.Provider value={adminValue}>
+      <PlaybookProvider onNavigate={handleNavigate} isAdmin={isAdmin} promptAdmin={promptAdmin}>
       <div className="flex flex-col h-screen w-screen bg-bg-base overflow-hidden">
         {/* Title Bar */}
         <TitleBar />
@@ -793,8 +894,39 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
           <main className="flex-1 flex flex-col min-w-0 min-h-0">
             {/* Page Header */}
             <header className="flex items-center justify-between px-6 h-12 shrink-0 border-b border-border">
-              <div className="flex items-center gap-2">
-                <h1 className="text-[16px] font-semibold text-text-primary tracking-[-0.01em]">
+              <div className="flex items-center gap-2 min-w-0">
+                {canGoBack && previousPage && (
+                  <div className="flex items-center gap-1 mr-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onGoBack?.()}
+                      title={`Back to ${PAGE_TITLES[previousPage] || previousPage} (Alt+Left)`}
+                      className="flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11.5px] font-medium
+                                 bg-surface border border-border text-text-secondary
+                                 hover:bg-surface-hover hover:text-text-primary hover:border-accent/35
+                                 transition-all duration-150"
+                    >
+                      <span className="truncate max-w-[180px]">
+                        ← Back to {PAGE_TITLES[previousPage] || previousPage}
+                      </span>
+                    </button>
+                    {canGoForward && onGoForward && (
+                      <button
+                        type="button"
+                        onClick={onGoForward}
+                        title="Forward (Alt+Right)"
+                        aria-label="Go forward"
+                        className="flex items-center justify-center w-7 h-7 rounded-lg
+                                   bg-surface border border-border text-text-secondary
+                                   hover:bg-surface-hover hover:text-text-primary hover:border-accent/35
+                                   transition-all duration-150"
+                      >
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+                <h1 className="text-[16px] font-semibold text-text-primary tracking-[-0.01em] truncate">
                   {PAGE_TITLES[activePage] || "Dashboard"}
                 </h1>
                 {PAGE_DESCRIPTIONS[activePage] && (
@@ -844,6 +976,9 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
                 )}
               </div>
               <div className="flex items-center gap-2.5">
+                {/* Active Playbook Toggle Pill */}
+                <PlaybookHeaderPill />
+
                 {/* Windows 11 Command Palette Search Pill */}
                 <button
                   type="button"
@@ -904,6 +1039,9 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
               <KeepAlivePages activePage={activePage} />
             </div>
           </main>
+
+          {/* Investigation Playbook Right-Side Drawer */}
+          <PlaybookDrawer />
         </div>
 
         {/* Admin Prompt Modal */}
@@ -935,6 +1073,7 @@ export default function Layout({ activePage, onNavigate }: LayoutProps) {
           </div>
         )}
       </div>
+      </PlaybookProvider>
       </AdminContext.Provider>
     </NavigateContext.Provider>
     </NavigationIntentContext.Provider>
