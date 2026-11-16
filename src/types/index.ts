@@ -195,6 +195,7 @@ export interface BsodRecord {
 
 export interface DumpAnalysis {
   bug_check_code: string;
+  bug_check_name?: string | null;
   bug_check_description: string;
   timestamp: string;
   parameters: string[];
@@ -203,6 +204,9 @@ export interface DumpAnalysis {
   system_uptime: string | null;
   dump_type: string | null;
   os_version: string | null;
+  stack_modules?: string[];
+  unloaded_modules?: string[];
+  insight?: ErrorInsight | null;
   raw_output: string;
 }
 
@@ -881,9 +885,35 @@ export interface CpuTempInfo {
 
 export interface GpuHealthInfo {
   name: string;
-  temperature_c: number;
-  utilization_pct: number;
+  temperature_c: number | null;
+  utilization_pct: number | null;
   fan_speed_pct: number | null;
+}
+
+export interface BatteryHealthInfo {
+  present: boolean;
+  status: string;
+  charge_percent: number;
+  design_capacity_mwh: number | null;
+  full_charge_capacity_mwh: number | null;
+  wear_percent: number | null;
+  cycle_count: number | null;
+  power_rate_mw: number | null;
+}
+
+export interface WheaErrorEntry {
+  timestamp: string;
+  event_id: number;
+  error_source: string;
+  component: string;
+  message: string;
+}
+
+export interface WheaErrorSummary {
+  total_count: number;
+  fatal_count: number;
+  corrected_count: number;
+  recent_entries: WheaErrorEntry[];
 }
 
 export interface HardwareDiskHealth {
@@ -916,6 +946,71 @@ export interface HardwareHealth {
   gpu_info: GpuHealthInfo | null;
   disk_health: HardwareDiskHealth[];
   ram_info: RamHealthInfo;
+  battery?: BatteryHealthInfo | null;
+  whea_errors?: WheaErrorSummary | null;
+}
+
+// ─── Issue Analysis & Error Intelligence (v2.6) ───
+
+export type ErrorClassification = "critical" | "error" | "warning" | "benign_noise" | "info";
+
+export type SolutionAction =
+  | { kind: "run_cli_tool"; tool_id: string }
+  | { kind: "fix_dump_config" }
+  | { kind: "start_service"; service_name: string }
+  | { kind: "set_power_balanced" }
+  | { kind: "navigate"; page: string; tab?: string; query?: string; severity?: string };
+
+export interface RecommendedSolution {
+  id: string;
+  title: string;
+  description: string;
+  risk_level: "safe" | "moderate" | "advanced";
+  requires_admin: boolean;
+  estimated_time: string;
+  creates_backup: boolean;
+  action: SolutionAction;
+}
+
+export interface ErrorInsight {
+  code: string;
+  name: string;
+  category: string;
+  classification: ErrorClassification;
+  confidence: "High" | "Medium" | "Low";
+  plain_explanation: string;
+  likely_causes: string[];
+  is_safe_to_ignore: boolean;
+  solutions: RecommendedSolution[];
+}
+
+export interface DiagnosedIssue {
+  id: string;
+  severity: "critical" | "warning" | "info";
+  confidence: "High" | "Medium" | "Low";
+  category: string;
+  title: string;
+  plain_explanation: string;
+  evidence: string[];
+  matched_error_code: string | null;
+  solutions: RecommendedSolution[];
+}
+
+export interface DiagnosticProbeSummary {
+  probe_id: string;
+  label: string;
+  status: "pass" | "warning" | "critical" | "skipped";
+  summary: string;
+}
+
+export interface IssueAnalysisReport {
+  scope: string;
+  scanned_at: string;
+  health_verdict: "healthy" | "attention_needed" | "critical_issues";
+  headline: string;
+  probes: DiagnosticProbeSummary[];
+  issues: DiagnosedIssue[];
+  benign_noise_filtered: number;
 }
 
 // ─── Security Dashboard ───

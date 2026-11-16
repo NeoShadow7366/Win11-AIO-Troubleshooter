@@ -6,6 +6,8 @@ import type {
   ReliabilityRecord,
   StabilityIndexEntry,
   SecurityDashboardData,
+  ErrorInsight,
+  IssueAnalysisReport,
 } from "../types";
 
 export const diagnosticsApi = {
@@ -33,4 +35,17 @@ export const diagnosticsApi = {
       undefined,
       { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
     ),
+
+  runIssueAnalysis: (scope = "full", opts?: RequestOptions) =>
+    invokeTyped<IssueAnalysisReport>(
+      "run_issue_analysis",
+      { scope },
+      { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
+    ),
+
+  lookupErrorCode: (query: string, opts?: RequestOptions) =>
+    invokeTyped<ErrorInsight | null>("lookup_error_code", { query }, opts),
+
+  repairCrashDumpConfig: (opts?: RequestOptions) =>
+    invokeTyped<string>("repair_crash_dump_config", undefined, opts),
 };

@@ -247,25 +247,27 @@ export default function HardwareHealth() {
                   <span className="text-[11px] text-text-tertiary">Graphics Processor</span>
                 </div>
               </div>
-              <div className={`text-xl font-bold tabular-nums ${tempStatus(data.gpu_info.temperature_c)}`}>
-                {data.gpu_info.temperature_c.toFixed(0)}°C
+              <div className={`text-xl font-bold tabular-nums ${data.gpu_info.temperature_c !== null ? tempStatus(data.gpu_info.temperature_c) : "text-text-tertiary"}`}>
+                {data.gpu_info.temperature_c !== null ? `${data.gpu_info.temperature_c.toFixed(0)}°C` : "Sensor N/A"}
               </div>
             </div>
             <div className="grid grid-cols-3 gap-3">
               {/* Temperature */}
               <div className="bg-surface rounded-lg p-3 border border-border">
                 <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">Temperature</span>
-                <span className={`text-[14px] font-bold ${tempStatus(data.gpu_info.temperature_c)}`}>
-                  {data.gpu_info.temperature_c}°C
+                <span className={`text-[14px] font-bold ${data.gpu_info.temperature_c !== null ? tempStatus(data.gpu_info.temperature_c) : "text-text-tertiary"}`}>
+                  {data.gpu_info.temperature_c !== null ? `${data.gpu_info.temperature_c}°C` : "Sensor N/A"}
                 </span>
               </div>
               {/* Utilization */}
               <div className="bg-surface rounded-lg p-3 border border-border">
                 <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">Load</span>
-                <span className="text-[14px] font-bold text-accent">{data.gpu_info.utilization_pct}%</span>
+                <span className="text-[14px] font-bold text-accent">
+                  {data.gpu_info.utilization_pct !== null ? `${data.gpu_info.utilization_pct}%` : "N/A"}
+                </span>
                 <div className="w-full h-1 rounded-full bg-surface-hover overflow-hidden mt-1.5">
                   <div className="h-full rounded-full bg-accent transition-all duration-700"
-                       style={{ width: `${data.gpu_info.utilization_pct}%` }} />
+                       style={{ width: `${data.gpu_info.utilization_pct ?? 0}%` }} />
                 </div>
               </div>
               {/* Fan Speed */}
