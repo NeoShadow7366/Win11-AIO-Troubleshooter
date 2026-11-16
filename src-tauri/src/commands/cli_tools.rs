@@ -5,6 +5,56 @@ use tokio::process::Command;
 
 static RUNNING_CLI_PID: AtomicU32 = AtomicU32::new(0);
 
+const DISK_CLEANUP_SCRIPT: &str = r#"
+Write-Host '=== AIO Deterministic Disk Cleanup ==='
+Write-Host ''
+
+function Invoke-SafeCleanupTarget {
+    param(
+        [string]$Label,
+        [string]$TargetDir,
+        [string]$FileFilter = ''
+    )
+    if ([string]::IsNullOrWhiteSpace($TargetDir) -or -not (Test-Path -LiteralPath $TargetDir)) {
+        Write-Host ("[SKIP] {0}: 0.00 MB freed (path not found)" -f $Label)
+        return [long]0
+    }
+
+    if ($FileFilter) {
+        $before = [long]((Get-ChildItem -LiteralPath $TargetDir -Filter $FileFilter -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum)
+        Get-ChildItem -LiteralPath $TargetDir -Filter $FileFilter -File -Force -ErrorAction SilentlyContinue |
+            ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+        $after = [long]((Get-ChildItem -LiteralPath $TargetDir -Filter $FileFilter -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum)
+    } else {
+        $before = [long]((Get-ChildItem -LiteralPath $TargetDir -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum)
+        Get-ChildItem -LiteralPath $TargetDir -Force -ErrorAction SilentlyContinue |
+            Where-Object { -not ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) } |
+            ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+        $after = [long]((Get-ChildItem -LiteralPath $TargetDir -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum)
+    }
+
+    $freedBytes = [Math]::Max([long]0, ($before - $after))
+    $freedMB = [Math]::Round($freedBytes / 1MB, 2)
+    Write-Host ("[OK]   {0}: freed {1:N2} MB" -f $Label, $freedMB)
+    return $freedBytes
+}
+
+$totalBytes = [long]0
+$totalBytes += Invoke-SafeCleanupTarget -Label 'User Temp (%TEMP%)' -TargetDir $env:TEMP
+$winTemp = if ($env:SystemRoot) { Join-Path $env:SystemRoot 'Temp' } else { 'C:\Windows\Temp' }
+$totalBytes += Invoke-SafeCleanupTarget -Label 'Windows Temp (C:\Windows\Temp)' -TargetDir $winTemp
+$explorerCache = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Explorer'
+$totalBytes += Invoke-SafeCleanupTarget -Label 'Explorer Thumbnail Cache (thumbcache_*.db)' -TargetDir $explorerCache -FileFilter 'thumbcache_*.db'
+$werArchive = Join-Path $env:ProgramData 'Microsoft\Windows\WER\ReportArchive'
+$totalBytes += Invoke-SafeCleanupTarget -Label 'WER ReportArchive' -TargetDir $werArchive
+$werQueue = Join-Path $env:ProgramData 'Microsoft\Windows\WER\ReportQueue'
+$totalBytes += Invoke-SafeCleanupTarget -Label 'WER ReportQueue' -TargetDir $werQueue
+
+$totalMB = [Math]::Round($totalBytes / 1MB, 2)
+Write-Host ''
+Write-Host ("Total space reclaimed: {0:N2} MB" -f $totalMB)
+"#;
+
 /// Typed streaming output sent to the frontend via Tauri Channel.
 #[derive(Clone, Serialize)]
 #[serde(tag = "type")]
@@ -54,7 +104,10 @@ fn get_tool_command(tool_id: &str) -> Option<(&str, Vec<&str>)> {
         "display_dns" => Some(("cmd", vec!["/C", "ipconfig", "/displaydns"])),
 
         // ─── Performance ───
-        "disk_cleanup" => Some(("cmd", vec!["/C", "cleanmgr", "/sagerun:1"])),
+        "disk_cleanup" => Some((
+            "powershell",
+            vec!["-NoProfile", "-NonInteractive", "-Command", DISK_CLEANUP_SCRIPT],
+        )),
         "empty_recycle" => Some((
             "powershell",
             vec!["-NoProfile", "-Command",
@@ -218,5 +271,22 @@ pub async fn cancel_cli_tool() -> Result<String, String> {
         Ok(format!("Stopped running tool (PID {}).", pid))
     } else {
         Ok(format!("Cancellation requested for PID {}.", pid))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_disk_cleanup_uses_deterministic_ps_script() {
+        let (prog, args) = get_tool_command("disk_cleanup").expect("disk_cleanup registered");
+        assert_eq!(prog, "powershell");
+        let joined = args.join(" ");
+        assert!(!joined.contains("cleanmgr"));
+        assert!(joined.contains("thumbcache_*.db"));
+        assert!(joined.contains("ReportArchive"));
+        assert!(joined.contains("ReportQueue"));
+        assert!(joined.contains("Total space reclaimed"));
     }
 }

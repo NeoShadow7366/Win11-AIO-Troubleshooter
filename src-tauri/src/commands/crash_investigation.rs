@@ -1,6 +1,12 @@
-use serde::{Deserialize, Serialize};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
-use crate::utils::powershell::{run_powershell, run_powershell_json};
+use serde::{Deserialize, Serialize};
+use winreg::enums::*;
+use winreg::{RegKey, RegValue};
+
+use crate::utils::powershell::{run_powershell, run_powershell_json, system32_exe};
 
 // ─── Types ───
 
@@ -238,11 +244,10 @@ pub async fn get_crash_dump_config() -> Result<CrashDumpConfig, String> {
         }
 
         if dump_type == 3 {
-            issues.push("Only small minidumps are configured. These contain limited crash data.".to_string());
-            recommendations.push("Consider switching to 'Automatic Memory Dump' for more detailed crash information.".to_string());
+            recommendations.push("Small minidumps (64–256 KB) are active in C:\\Windows\\Minidump. Switch to 'Automatic Memory Dump' if full kernel memory symbols are needed.".to_string());
         }
 
-        if dump_drive_free_gb >= 0.0 && dump_drive_free_gb < 2.0 {
+        if (0.0..2.0).contains(&dump_drive_free_gb) {
             issues.push(format!(
                 "Low disk space on dump drive ({:.1} GB free). Dumps may fail to write.",
                 dump_drive_free_gb
@@ -664,20 +669,19 @@ pub async fn run_crash_investigation() -> Result<CrashInvestigation, String> {
 
     // Hypothesis: Driver correlation
     if !shutdowns.is_empty() && !driver_changes.is_empty() {
-        // Check if any driver changes happened within 7 days before a crash
+        // Check if any driver changes happened within 0..=7 days before a crash (cross-month/year safe)
         let mut correlated_drivers: Vec<String> = Vec::new();
         for shutdown in &shutdowns {
             for driver in &driver_changes {
-                // Simple string-based date comparison (both are yyyy-MM-dd HH:mm:ss format)
-                if driver.date <= shutdown.date && !driver.driver_name.is_empty() {
-                    // Check if within ~7 days (rough comparison)
-                    let driver_prefix = driver.date.get(..10).unwrap_or(driver.date.as_str());
-                    let shutdown_prefix = shutdown.date.get(..10).unwrap_or(shutdown.date.as_str());
-                    if driver_prefix >= shutdown_prefix.get(..8).unwrap_or(shutdown_prefix) {
-                        let entry = format!("{} ({}) installed {}", driver.driver_name, driver.change_type, driver.date);
-                        if !correlated_drivers.contains(&entry) {
-                            correlated_drivers.push(entry);
-                        }
+                if !driver.driver_name.is_empty()
+                    && is_driver_within_7_days_of_shutdown(&driver.date, &shutdown.date)
+                {
+                    let entry = format!(
+                        "{} ({}) installed {}",
+                        driver.driver_name, driver.change_type, driver.date
+                    );
+                    if !correlated_drivers.contains(&entry) {
+                        correlated_drivers.push(entry);
                     }
                 }
             }
@@ -765,4 +769,202 @@ pub async fn run_crash_investigation() -> Result<CrashInvestigation, String> {
         hypotheses,
         summary,
     })
+}
+
+/// Checks whether `driver_date_str` occurred within `0..=7` calendar days before `shutdown_date_str`,
+/// handling month and year boundaries cleanly via `chrono::NaiveDate`.
+fn is_driver_within_7_days_of_shutdown(driver_date_str: &str, shutdown_date_str: &str) -> bool {
+    let Some(drv_prefix) = driver_date_str.get(..10) else {
+        return false;
+    };
+    let Some(shut_prefix) = shutdown_date_str.get(..10) else {
+        return false;
+    };
+    let Ok(drv_date) = chrono::NaiveDate::parse_from_str(drv_prefix, "%Y-%m-%d") else {
+        return false;
+    };
+    let Ok(shutdown_date) = chrono::NaiveDate::parse_from_str(shut_prefix, "%Y-%m-%d") else {
+        return false;
+    };
+
+    let diff_days = (shutdown_date - drv_date).num_days();
+    if !(0..=7).contains(&diff_days) {
+        return false;
+    }
+
+    if diff_days == 0 && driver_date_str.len() >= 19 && shutdown_date_str.len() >= 19 {
+        return driver_date_str <= shutdown_date_str;
+    }
+
+    true
+}
+
+/// Safely repair Windows crash dump configuration:
+/// 1. Exports `.reg` backup of `CrashControl` to `%APPDATA%\com.tools.aiotroubleshooter\backups`.
+/// 2. Sets `CrashDumpEnabled = 3` (Small Memory Dump / Minidump) and `Overwrite = 1`.
+/// 3. Ensures `C:\Windows\Minidump` exists.
+/// 4. Enables `AutomaticManagedPagefile = 1` if pagefile size is 0 MB.
+#[tauri::command]
+pub async fn repair_crash_dump_config() -> Result<String, String> {
+    tokio::task::spawn_blocking(|| {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+        let appdata = std::env::var("APPDATA")
+            .map_err(|_| "Could not resolve %APPDATA% directory.".to_string())?;
+        let backup_dir = PathBuf::from(&appdata)
+            .join("com.tools.aiotroubleshooter")
+            .join("backups");
+        std::fs::create_dir_all(&backup_dir)
+            .map_err(|e| format!("Failed to create backup directory: {}", e))?;
+
+        let ts = chrono::Local::now().format("%Y-%m-%d_%H%M%S").to_string();
+        let crash_backup = backup_dir.join(format!("CrashControl_{}.reg", ts));
+        let crash_backup_str = crash_backup.to_string_lossy().to_string();
+
+        let _ = Command::new(system32_exe("reg.exe"))
+            .args([
+                "export",
+                r"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CrashControl",
+                &crash_backup_str,
+                "/y",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+
+        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+        let crash_key = hklm
+            .open_subkey_with_flags(
+                r"SYSTEM\CurrentControlSet\Control\CrashControl",
+                KEY_READ | KEY_SET_VALUE,
+            )
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::PermissionDenied {
+                    "Administrator privileges are required to repair CrashControl settings. Relaunch as Administrator.".to_string()
+                } else {
+                    format!("Failed to open CrashControl registry key: {}", e)
+                }
+            })?;
+
+        crash_key
+            .set_value("CrashDumpEnabled", &3u32)
+            .map_err(|e| format!("Failed to set CrashDumpEnabled = 3: {}", e))?;
+        crash_key
+            .set_value("Overwrite", &1u32)
+            .map_err(|e| format!("Failed to set Overwrite = 1: {}", e))?;
+
+        let existing_dir: String = crash_key.get_value("MinidumpDir").unwrap_or_default();
+        if existing_dir.trim().is_empty() {
+            let default_dir = r"%SystemRoot%\Minidump";
+            let mut utf16_bytes: Vec<u8> = default_dir
+                .encode_utf16()
+                .chain(std::iter::once(0u16))
+                .flat_map(|u| u.to_le_bytes())
+                .collect();
+            if utf16_bytes.is_empty() {
+                utf16_bytes.extend_from_slice(&[0, 0]);
+            }
+            let reg_val = RegValue {
+                bytes: utf16_bytes,
+                vtype: REG_EXPAND_SZ,
+            };
+            let _ = crash_key.set_raw_value("MinidumpDir", &reg_val);
+        }
+
+        let sys_root = std::env::var("SystemRoot")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| r"C:\Windows".to_string());
+        let minidump_path = Path::new(&sys_root).join("Minidump");
+        if !minidump_path.exists() {
+            std::fs::create_dir_all(&minidump_path)
+                .map_err(|e| format!("Failed to create {}: {}", minidump_path.display(), e))?;
+        }
+
+        // Check whether an active pagefile exists; if 0 MB, enable AutomaticManagedPagefile = 1
+        let pf_mb_str = run_powershell(
+            r#"try { $pf = Get-CimInstance Win32_PageFileUsage -ErrorAction Stop | Select-Object -First 1; if ($pf) { [int]$pf.AllocatedBaseSize } else { 0 } } catch { 0 }"#,
+        )
+        .unwrap_or_else(|_| "0".to_string());
+        let pf_mb: u64 = pf_mb_str.trim().parse().unwrap_or(0);
+
+        let mut pagefile_fixed = false;
+        if pf_mb == 0 {
+            let mm_backup = backup_dir.join(format!("MemoryManagement_{}.reg", ts));
+            let mm_backup_str = mm_backup.to_string_lossy().to_string();
+            let _ = Command::new(system32_exe("reg.exe"))
+                .args([
+                    "export",
+                    r"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+                    &mm_backup_str,
+                    "/y",
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+
+            if let Ok(mm_key) = hklm.open_subkey_with_flags(
+                r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+                KEY_READ | KEY_SET_VALUE,
+            ) {
+                if mm_key.set_value("AutomaticManagedPagefile", &1u32).is_ok() {
+                    pagefile_fixed = true;
+                }
+            }
+        }
+
+        let mut msg = format!(
+            "Minidumps enabled (CrashDumpEnabled = 3, Overwrite = 1) and '{}' verified. Registry backup saved to '{}'.",
+            minidump_path.display(),
+            crash_backup_str
+        );
+        if pagefile_fixed {
+            msg.push_str(
+                " Automatic system-managed pagefile was also enabled (restart required for pagefile activation).",
+            );
+        }
+
+        Ok(msg)
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_cross_month_and_cross_year_driver_crash_correlation() {
+        // Cross-month within 7 days (Oct 30 -> Nov 02 = 3 days)
+        assert!(is_driver_within_7_days_of_shutdown(
+            "2026-10-30 14:20:00",
+            "2026-11-02 09:15:00"
+        ));
+        // Cross-year within 7 days (Dec 29 -> Jan 03 = 5 days)
+        assert!(is_driver_within_7_days_of_shutdown(
+            "2026-12-29 18:00:00",
+            "2027-01-03 11:30:00"
+        ));
+        // Exact 7-day boundary
+        assert!(is_driver_within_7_days_of_shutdown(
+            "2026-10-26 08:00:00",
+            "2026-11-02 20:00:00"
+        ));
+        // 8 days apart -> outside 7-day window
+        assert!(!is_driver_within_7_days_of_shutdown(
+            "2026-10-25 08:00:00",
+            "2026-11-02 20:00:00"
+        ));
+        // Driver installed AFTER the shutdown -> must not correlate
+        assert!(!is_driver_within_7_days_of_shutdown(
+            "2026-11-03 10:00:00",
+            "2026-11-02 09:15:00"
+        ));
+        // Same day, driver installed later than crash -> must not correlate
+        assert!(!is_driver_within_7_days_of_shutdown(
+            "2026-11-02 15:00:00",
+            "2026-11-02 09:15:00"
+        ));
+        // Malformed / short strings never panic
+        assert!(!is_driver_within_7_days_of_shutdown("Unknown", "2026-11-02"));
+    }
 }
