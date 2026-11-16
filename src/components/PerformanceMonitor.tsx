@@ -115,6 +115,12 @@ function PerformanceChart({
     }));
   }, [data, chartW, chartH, effectiveMax, padLeft, padTop]);
 
+  const areaPath = useMemo(
+    () => buildAreaPath(points, padTop + chartH),
+    [points, padTop, chartH],
+  );
+  const bezierPath = useMemo(() => buildBezierPath(points), [points]);
+
   // Time axis labels
   const timeLabels = useMemo(() => {
     const labels: { x: number; text: string }[] = [];
@@ -214,17 +220,17 @@ function PerformanceChart({
         })}
 
         {/* Area fill */}
-        {points.length >= 2 && (
+        {areaPath && (
           <path
-            d={buildAreaPath(points, padTop + chartH)}
+            d={areaPath}
             fill={`url(#${gradientId})`}
           />
         )}
 
         {/* Line */}
-        {points.length >= 2 && (
+        {bezierPath && (
           <path
-            d={buildBezierPath(points)}
+            d={bezierPath}
             fill="none"
             stroke={color}
             strokeWidth="2"
@@ -358,8 +364,11 @@ export default function PerformanceMonitor() {
 
   // Latest net speeds for CSV
   const latestNetRef = useRef({ down: 0, up: 0 });
+  const inFlightRef = useRef(false);
 
   const fetchStats = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
       const s = await api.system.getSystemStats();
       const mp = maxPointsRef.current;
@@ -403,6 +412,8 @@ export default function PerformanceMonitor() {
         errorShownRef.current = true;
       }
       setLoading(false);
+    } finally {
+      inFlightRef.current = false;
     }
   }, []);
 

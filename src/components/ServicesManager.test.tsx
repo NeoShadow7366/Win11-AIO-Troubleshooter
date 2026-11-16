@@ -113,4 +113,57 @@ describe("ServicesManager component", () => {
       expect(api.services.setServiceStartType).toHaveBeenCalledWith("Spooler", "Disabled");
     });
   });
+
+  it("requires ConfirmDialog confirmation before stopping a running service", async () => {
+    vi.mocked(api.services.stopService).mockResolvedValue("Stopped wuauserv");
+
+    render(<ServicesManager />);
+
+    expect(await screen.findByText("Windows Update")).toBeInTheDocument();
+
+    const stopBtn = screen.getByRole("button", { name: "Stop Windows Update" });
+    fireEvent.click(stopBtn);
+
+    // Must NOT stop immediately before user confirms
+    expect(api.services.stopService).not.toHaveBeenCalled();
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByText(/Stop Running Service/i)).toBeInTheDocument();
+
+    const confirmBtn = screen.getByRole("button", { name: "Stop Service" });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(api.services.stopService).toHaveBeenCalledWith("wuauserv");
+    });
+  });
+
+  it("supports roving tabindex and ArrowDown/Home/End keyboard navigation across grid rows", async () => {
+    render(<ServicesManager />);
+
+    expect(await screen.findByText("Windows Update")).toBeInTheDocument();
+
+    const grid = screen.getByRole("grid", { name: "Windows services" });
+    expect(grid).toHaveAttribute("aria-rowcount", "3");
+
+    const rows = screen.getAllByRole("row");
+    expect(rows[0]).toHaveAttribute("tabindex", "0");
+    expect(rows[0]).toHaveAttribute("aria-rowindex", "1");
+    expect(rows[1]).toHaveAttribute("tabindex", "-1");
+    expect(rows[2]).toHaveAttribute("tabindex", "-1");
+
+    rows[0].focus();
+    fireEvent.keyDown(rows[0], { key: "ArrowDown" });
+    expect(rows[1]).toHaveFocus();
+    expect(rows[1]).toHaveAttribute("tabindex", "0");
+    expect(rows[0]).toHaveAttribute("tabindex", "-1");
+
+    fireEvent.keyDown(rows[1], { key: "End" });
+    expect(rows[2]).toHaveFocus();
+    expect(rows[2]).toHaveAttribute("aria-rowindex", "3");
+
+    fireEvent.keyDown(rows[2], { key: "Home" });
+    expect(rows[0]).toHaveFocus();
+  });
 });

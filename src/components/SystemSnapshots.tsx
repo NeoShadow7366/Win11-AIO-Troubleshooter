@@ -672,6 +672,8 @@ export default function SystemSnapshots() {
             </button>
           )}
           <button
+            type="button"
+            aria-label="Refresh snapshots"
             onClick={fetchSnapshots}
             disabled={loading}
             className="flex items-center justify-center w-8 h-8 rounded-lg text-text-tertiary
@@ -710,10 +712,11 @@ export default function SystemSnapshots() {
               disabled={taking}
             />
             <button
+              type="button"
               onClick={handleTake}
               disabled={taking || !snapshotLabel.trim()}
               className="flex items-center gap-2 h-9 px-4 rounded-lg text-[12.5px] font-semibold
-                         bg-accent text-black hover:bg-accent/90
+                         bg-accent text-on-accent hover:bg-accent/90
                          disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-200"
             >
               {taking ? (
@@ -729,6 +732,8 @@ export default function SystemSnapshots() {
               )}
             </button>
             <button
+              type="button"
+              aria-label="Close"
               onClick={() => {
                 setShowNewForm(false);
                 setSnapshotLabel("");
@@ -782,9 +787,10 @@ export default function SystemSnapshots() {
             </div>
             {!showNewForm && (
               <button
+                type="button"
                 onClick={() => setShowNewForm(true)}
                 className="inline-flex items-center gap-2 h-9 px-5 rounded-lg text-[12.5px] font-semibold
-                           bg-accent text-black hover:bg-accent/90 transition-all duration-200"
+                           bg-accent text-on-accent hover:bg-accent/90 transition-all duration-200"
               >
                 <Camera className="w-4 h-4" />
                 Take Your First Snapshot
@@ -802,21 +808,33 @@ export default function SystemSnapshots() {
             return (
               <div
                 key={snap.id}
+                role="checkbox"
+                aria-checked={isSelected}
+                aria-label={`Select snapshot ${snap.label}`}
+                tabIndex={0}
                 className={`glass-panel p-3.5 transition-all duration-200 cursor-pointer group
                            ${isSelected ? "ring-1 ring-accent/40 bg-accent/5" : "hover:bg-surface-hover/40"}`}
                 style={{ animationDelay: `${idx * 40}ms` }}
                 onClick={() => toggleSelect(snap.id)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    toggleSelect(snap.id);
+                  }
+                }}
               >
                 <div className="flex items-start gap-3">
                   {/* Checkbox */}
                   <div
+                    aria-hidden="true"
                     className={`flex items-center justify-center w-5 h-5 rounded-md border-2 mt-0.5
                                transition-all duration-200 shrink-0
                                ${isSelected
                                  ? "bg-accent border-accent"
                                  : "border-border group-hover:border-text-tertiary"}`}
                   >
-                    {isSelected && <Check className="w-3 h-3 text-black" />}
+                    {isSelected && <Check className="w-3 h-3 text-on-accent" />}
                   </div>
 
                   {/* Content */}
@@ -846,13 +864,15 @@ export default function SystemSnapshots() {
 
                   {/* Delete */}
                   <button
+                    type="button"
+                    aria-label={`Delete snapshot ${snap.label}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       setDeleteConfirm(snap);
                     }}
                     className="flex items-center justify-center w-7 h-7 rounded-lg
                                text-text-tertiary/60 hover:text-danger hover:bg-danger/10
-                               opacity-0 group-hover:opacity-100
+                               opacity-0 group-hover:opacity-100 focus-visible:opacity-100
                                transition-all duration-200"
                     title="Delete snapshot"
                   >
@@ -876,6 +896,8 @@ export default function SystemSnapshots() {
                 <span className="text-[14px] font-semibold text-text-primary">Comparison Results</span>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setDiff(null)}
                 className="flex items-center justify-center w-6 h-6 rounded text-text-tertiary
                            hover:text-text-secondary hover:bg-surface-hover transition-all"

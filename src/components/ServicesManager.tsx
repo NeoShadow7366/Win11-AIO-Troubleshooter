@@ -4,7 +4,8 @@ import { useToast } from "./ToastProvider";
 import { open } from "@tauri-apps/plugin-shell";
 import { useAdmin } from "./Layout";
 import { useNavigationIntent } from "../hooks/useNavigationIntent";
-import { useVirtualList } from "../hooks/useVirtualList";
+import { useVirtualList, getRovingVirtualIndex } from "../hooks/useVirtualList";
+import ConfirmDialog from "./ConfirmDialog";
 import {
   Search,
   Play,
@@ -23,6 +24,7 @@ import {
   ExternalLink,
   FolderOpen,
   Settings,
+  Lock,
 } from "lucide-react";
 import type { ServiceInfo, ServiceInsightResult, FavoriteItem } from "../types";
 
@@ -164,12 +166,13 @@ export default function ServicesManager() {
   };
 
   const { isAdmin, promptAdmin } = useAdmin();
+  const [confirmAction, setConfirmAction] = useState<
+    | { type: "stop"; service: ServiceInfo }
+    | { type: "disable_running"; service: ServiceInfo }
+    | null
+  >(null);
 
-  const handleAction = async (service: ServiceInfo, action: "start" | "stop" | "restart") => {
-    if (!isAdmin) {
-      promptAdmin();
-      return;
-    }
+  const executeAction = async (service: ServiceInfo, action: "start" | "stop" | "restart") => {
     setActionLoading(service.name);
     try {
       const result = action === "start"
@@ -190,14 +193,22 @@ export default function ServicesManager() {
     }
   };
 
-  const handleSetStartType = async (
-    service: ServiceInfo,
-    startType: "Automatic" | "Manual" | "Disabled"
-  ) => {
+  const handleAction = async (service: ServiceInfo, action: "start" | "stop" | "restart") => {
     if (!isAdmin) {
       promptAdmin();
       return;
     }
+    if (action === "stop" && service.status.toLowerCase().includes("running")) {
+      setConfirmAction({ type: "stop", service });
+      return;
+    }
+    await executeAction(service, action);
+  };
+
+  const executeSetStartType = async (
+    service: ServiceInfo,
+    startType: "Automatic" | "Manual" | "Disabled"
+  ) => {
     setStartTypeLoading(true);
     try {
       const result = await api.services.setServiceStartType(service.name, startType);
@@ -212,6 +223,21 @@ export default function ServicesManager() {
     } finally {
       setStartTypeLoading(false);
     }
+  };
+
+  const handleSetStartType = async (
+    service: ServiceInfo,
+    startType: "Automatic" | "Manual" | "Disabled"
+  ) => {
+    if (!isAdmin) {
+      promptAdmin();
+      return;
+    }
+    if (startType === "Disabled" && service.status.toLowerCase().includes("running")) {
+      setConfirmAction({ type: "disable_running", service });
+      return;
+    }
+    await executeSetStartType(service, startType);
   };
 
   const filtered = useMemo(() => services
@@ -232,11 +258,64 @@ export default function ServicesManager() {
     { key: "stopped", label: "Stopped", count: services.filter((s) => s.status.toLowerCase().includes("stopped")).length },
   ], [services]);
 
-  const { containerRef, virtualItems, paddingTop, paddingBottom } = useVirtualList({
+  const { containerRef, virtualItems, paddingTop, paddingBottom, scrollToIndex } = useVirtualList({
     count: filtered.length,
     estimateSize: 40,
     overscan: 10,
   });
+
+  const [focusedRowIndex, setFocusedRowIndex] = useState(0);
+  const pendingFocusIndexRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setFocusedRowIndex((prev) => {
+      if (filtered.length === 0) return 0;
+      return Math.min(prev, filtered.length - 1);
+    });
+  }, [filtered.length]);
+
+  const activeFocusedIndex =
+    filtered.length > 0 ? Math.min(focusedRowIndex, filtered.length - 1) : 0;
+  const isFocusedRowMounted = virtualItems.some((v) => v.index === activeFocusedIndex);
+  const tabStopIndex = isFocusedRowMounted
+    ? activeFocusedIndex
+    : virtualItems.length > 0
+      ? virtualItems[0].index
+      : 0;
+
+  const focusRowByIndex = useCallback(
+    (nextIndex: number) => {
+      if (filtered.length === 0) return;
+      const clamped = Math.max(0, Math.min(filtered.length - 1, nextIndex));
+      const existing = containerRef.current?.querySelector<HTMLElement>(
+        `[data-row-index="${clamped}"]`,
+      );
+      if (existing && clamped === focusedRowIndex) {
+        existing.focus();
+        return;
+      }
+      pendingFocusIndexRef.current = clamped;
+      setFocusedRowIndex(clamped);
+      scrollToIndex(clamped, "auto");
+    },
+    [filtered.length, containerRef, focusedRowIndex, scrollToIndex],
+  );
+
+  useEffect(() => {
+    if (pendingFocusIndexRef.current === null) return;
+    const targetIdx = pendingFocusIndexRef.current;
+    if (targetIdx < 0 || targetIdx >= filtered.length) {
+      pendingFocusIndexRef.current = null;
+      return;
+    }
+    const el = containerRef.current?.querySelector<HTMLElement>(
+      `[data-row-index="${targetIdx}"]`,
+    );
+    if (el) {
+      pendingFocusIndexRef.current = null;
+      el.focus();
+    }
+  }, [focusedRowIndex, virtualItems, filtered.length, containerRef]);
 
   /* ─── Selected service object ─── */
   const selectedSvc = selectedService ? services.find((s) => s.name === selectedService) : null;
@@ -308,7 +387,13 @@ export default function ServicesManager() {
           </div>
 
           {/* Body */}
-          <div ref={containerRef} role="grid" aria-label="Windows services" className="flex-1 overflow-y-auto">
+          <div
+            ref={containerRef}
+            role="grid"
+            aria-label="Windows services"
+            aria-rowcount={filtered.length}
+            className="flex-1 overflow-y-auto"
+          >
             {loading ? (
               Array.from({ length: 10 }).map((_, i) => (
                 <div key={i} className="flex items-center px-4 h-[40px] gap-3">
@@ -326,7 +411,8 @@ export default function ServicesManager() {
             ) : (
               <>
                 {paddingTop > 0 && <div style={{ height: paddingTop }} aria-hidden="true" />}
-                {virtualItems.map(({ index: idx }) => {
+                {virtualItems.map((virtualRow) => {
+                  const idx = virtualRow.index;
                   const svc = filtered[idx];
                   const isRunning = svc.status.toLowerCase().includes("running");
                   const isActioning = actionLoading === svc.name;
@@ -336,10 +422,26 @@ export default function ServicesManager() {
                       key={svc.name}
                       id={`service-row-${svc.name}`}
                       role="row"
+                      aria-rowindex={virtualRow.index + 1}
                       aria-selected={isSelected}
-                      tabIndex={0}
-                      onClick={() => handleRowClick(svc)}
+                      data-row-index={virtualRow.index}
+                      tabIndex={virtualRow.index === tabStopIndex ? 0 : -1}
+                      onFocus={() => setFocusedRowIndex(virtualRow.index)}
+                      onClick={() => {
+                        setFocusedRowIndex(virtualRow.index);
+                        handleRowClick(svc);
+                      }}
                       onKeyDown={(e) => {
+                        const nextIdx = getRovingVirtualIndex(
+                          virtualRow.index,
+                          e.key,
+                          filtered.length,
+                        );
+                        if (nextIdx !== null) {
+                          e.preventDefault();
+                          focusRowByIndex(nextIdx);
+                          return;
+                        }
                         if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                           e.preventDefault();
                           handleRowClick(svc);
@@ -354,14 +456,14 @@ export default function ServicesManager() {
                                      : "bg-surface hover:bg-surface"
                                  }`}
                     >
-                      <span className="w-[200px] text-text-secondary truncate font-mono text-[12px]">
+                      <span role="gridcell" className="w-[200px] text-text-secondary truncate font-mono text-[12px]">
                         {svc.name}
                       </span>
-                      <span className="flex-1 text-text-primary truncate pr-2 flex items-center gap-1.5">
+                      <span role="gridcell" className="flex-1 text-text-primary truncate pr-2 flex items-center gap-1.5">
                         {isFavorite(svc.name) && <Star className="w-3 h-3 text-warning fill-warning shrink-0" />}
                         {svc.display_name}
                       </span>
-                      <span className="w-[100px]">
+                      <span role="gridcell" className="w-[100px]">
                         <span
                           className={`inline-flex items-center h-5 px-2.5 rounded-full text-[10px] font-semibold
                             ${isRunning
@@ -372,10 +474,10 @@ export default function ServicesManager() {
                           {svc.status}
                         </span>
                       </span>
-                      <span className="w-[120px] text-text-tertiary text-[12px] truncate">
+                      <span role="gridcell" className="w-[120px] text-text-tertiary text-[12px] truncate">
                         {svc.start_type}
                       </span>
-                      <div className="w-[130px] flex justify-end gap-1">
+                      <div role="gridcell" className="w-[130px] flex justify-end gap-1">
                         {isRunning ? (
                           <>
                             <button
@@ -385,15 +487,16 @@ export default function ServicesManager() {
                               onClick={(e) => { e.stopPropagation(); handleAction(svc, "restart"); }}
                               disabled={isActioning}
                               className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium
-                                         bg-accent/10 text-accent/80 hover:bg-accent/20 hover:text-accent
+                                         bg-accent/10 text-accent hover:bg-accent/20
                                          disabled:opacity-40 transition-all duration-200 border border-accent/20"
-                              title="Restart service"
+                              title={!isAdmin ? "Restart service (Requires Admin)" : "Restart service"}
                             >
                               {isActioning ? (
                                 <RefreshCw className="w-3 h-3 animate-spin" />
                               ) : (
                                 <RotateCw className="w-3 h-3" />
                               )}
+                              {!isAdmin && <Lock className="w-2.5 h-2.5 opacity-75 shrink-0" aria-hidden="true" />}
                             </button>
                             <button
                               id={`stop-${svc.name}`}
@@ -402,27 +505,29 @@ export default function ServicesManager() {
                               onClick={(e) => { e.stopPropagation(); handleAction(svc, "stop"); }}
                               disabled={isActioning}
                               className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium
-                                         bg-danger/10 text-danger/80 hover:bg-danger/20 hover:text-danger
+                                         bg-danger/10 text-danger hover:bg-danger/20
                                          disabled:opacity-40 transition-all duration-200 border border-danger/20"
-                              title="Stop service"
+                              title={!isAdmin ? "Stop service (Requires Admin)" : "Stop service"}
                             >
                               {isActioning ? (
                                 <RefreshCw className="w-3 h-3 animate-spin" />
                               ) : (
                                 <Square className="w-3 h-3" />
                               )}
+                              {!isAdmin && <Lock className="w-2.5 h-2.5 opacity-75 shrink-0" aria-hidden="true" />}
                             </button>
                           </>
                         ) : (
                           <button
                             id={`start-${svc.name}`}
                             type="button"
+                            aria-label={`Start ${svc.display_name}`}
                             onClick={(e) => { e.stopPropagation(); handleAction(svc, "start"); }}
                             disabled={isActioning}
                             className="flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-medium
-                                       bg-success/10 text-success/80 hover:bg-success/20 hover:text-success
+                                       bg-success/10 text-success hover:bg-success/20
                                        disabled:opacity-40 transition-all duration-200 border border-success/20"
-                            title="Start service"
+                            title={!isAdmin ? "Start service (Requires Admin)" : "Start service"}
                           >
                             {isActioning ? (
                               <RefreshCw className="w-3 h-3 animate-spin" />
@@ -430,6 +535,7 @@ export default function ServicesManager() {
                               <Play className="w-3 h-3" />
                             )}
                             Start
+                            {!isAdmin && <Lock className="w-2.5 h-2.5 opacity-75 shrink-0" aria-hidden="true" />}
                           </button>
                         )}
                       </div>
@@ -529,11 +635,16 @@ export default function ServicesManager() {
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-text-tertiary">
                         Startup Type
                       </span>
-                      {(selectedSvc.start_type === "Boot" || selectedSvc.start_type === "System") && (
+                      {(selectedSvc.start_type === "Boot" || selectedSvc.start_type === "System") ? (
                         <span className="text-[10px] text-text-tertiary font-mono">
                           {selectedSvc.start_type} (Kernel)
                         </span>
-                      )}
+                      ) : !isAdmin ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-warning font-medium">
+                          <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                          Admin
+                        </span>
+                      ) : null}
                     </div>
                     {selectedSvc.start_type === "Boot" || selectedSvc.start_type === "System" ? (
                       <p className="text-[11px] text-text-tertiary">
@@ -710,6 +821,36 @@ export default function ServicesManager() {
           </div>
         )}
       </div>
+
+      {/* Confirmation Dialog for stopping or disabling running services */}
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={
+          confirmAction?.type === "stop"
+            ? "Stop Running Service"
+            : "Disable Running Service"
+        }
+        message={
+          confirmAction?.type === "stop"
+            ? `Are you sure you want to stop "${confirmAction.service.display_name}" (${confirmAction.service.name})? Stopping a running Windows service may interrupt dependent system features or active applications.`
+            : confirmAction
+              ? `"${confirmAction.service.display_name}" (${confirmAction.service.name}) is currently running. Setting its startup type to Disabled may affect dependent Windows features and prevent it from starting on reboot.`
+              : ""
+        }
+        confirmLabel={confirmAction?.type === "stop" ? "Stop Service" : "Disable Startup"}
+        variant="warning"
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          if (!confirmAction) return;
+          const pending = confirmAction;
+          setConfirmAction(null);
+          if (pending.type === "stop") {
+            void executeAction(pending.service, "stop");
+          } else {
+            void executeSetStartType(pending.service, "Disabled");
+          }
+        }}
+      />
     </div>
   );
 }

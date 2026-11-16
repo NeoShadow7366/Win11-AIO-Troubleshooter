@@ -10,6 +10,7 @@ import {
   RefreshCw,
   ExternalLink,
   Shield,
+  ShieldAlert,
   FolderOpen,
   Calendar,
   Database,
@@ -19,25 +20,23 @@ import {
   Gauge,
   Timer,
 } from "lucide-react";
+import type { StartupItem, BootPerformanceSummary } from "../types";
 
 // ─── Types ───
-
-interface StartupItem {
-  name: string;
-  command: string | null;
-  location: string;
-  source: string;
-  enabled: boolean;
-  publisher: string | null;
-}
 
 type FilterSource = "all" | "Registry" | "StartupFolder" | "ScheduledTask";
 type FilterEnabled = "all" | "enabled" | "disabled";
 
 // ─── Impact Estimation ───
 
-/** Estimate startup impact based on heuristics (publisher, command, source) */
+/** Estimate startup impact using measured Event 101 telemetry first, then heuristics */
 function estimateImpact(item: StartupItem): "high" | "medium" | "low" | "unknown" {
+  if (item.boot_impact_ms != null) {
+    if (item.boot_impact_ms >= 1000) return "high";
+    if (item.boot_impact_ms >= 300) return "medium";
+    return "low";
+  }
+
   const cmd = (item.command || "").toLowerCase();
   const name = item.name.toLowerCase();
 
@@ -158,9 +157,15 @@ export default function StartupManager() {
     }
   }, [intent]);
   const [biosTime, setBiosTime] = useState<number | null>(null);
+  const [bootPerf, setBootPerf] = useState<BootPerformanceSummary | null>(null);
 
   const fetchItems = useCallback(async () => {
     setLoading(true);
+    Promise.resolve(api.startup.getBootPerformance?.())
+      .then((perf) => {
+        if (perf) setBootPerf(perf);
+      })
+      .catch(() => null);
     try {
       const result = await api.startup.getStartupItems();
       setItems(result);
@@ -312,9 +317,9 @@ export default function StartupManager() {
           <>
             <span className="text-[12px] text-text-tertiary">•</span>
             <div className="flex items-center gap-1.5">
-              <Timer className="w-3.5 h-3.5 text-accent/50" />
+              <Timer className="w-3.5 h-3.5 text-accent" />
               <span className="text-[12px] text-text-secondary font-medium">
-                Last BIOS time: <span className="text-accent/70 font-bold tabular-nums">{biosTime.toFixed(1)}s</span>
+                Last BIOS time: <span className="text-accent font-bold tabular-nums">{biosTime.toFixed(1)}s</span>
               </span>
             </div>
           </>
@@ -325,11 +330,49 @@ export default function StartupManager() {
         {/* Admin note */}
         {!isAdmin && (
           <div className="flex items-center gap-1.5">
-            <Shield className="w-3 h-3 text-warning/80" />
-            <span className="text-[11px] text-warning/85">Some items need admin to toggle</span>
+            <Shield className="w-3 h-3 text-warning" />
+            <span className="text-[11px] text-warning">Some items need admin to toggle</span>
           </div>
         )}
       </div>
+
+      {/* Last Boot Telemetry Banner */}
+      {bootPerf?.last_boot_duration_ms != null && (
+        <div
+          role="region"
+          aria-label="Last Boot Telemetry"
+          className="glass-panel px-3.5 py-2 flex items-center gap-4 flex-wrap text-[11.5px]"
+        >
+          <div className="flex items-center gap-1.5 font-semibold text-text-primary">
+            <Gauge className="w-3.5 h-3.5 text-accent shrink-0" />
+            <span>Last Boot Telemetry</span>
+          </div>
+          <div className="flex items-center gap-1.5 text-text-secondary">
+            <span>Total Boot Time:</span>
+            <span className="font-mono font-bold text-accent tabular-nums">
+              {(bootPerf.last_boot_duration_ms / 1000).toFixed(1)}s
+            </span>
+          </div>
+          {bootPerf.main_path_boot_ms != null && (
+            <div className="flex items-center gap-1.5 text-text-secondary">
+              <span className="text-text-tertiary">•</span>
+              <span>Main Path:</span>
+              <span className="font-mono font-semibold text-text-primary tabular-nums">
+                {bootPerf.main_path_boot_ms} ms
+              </span>
+            </div>
+          )}
+          {bootPerf.boot_post_boot_ms != null && (
+            <div className="flex items-center gap-1.5 text-text-secondary">
+              <span className="text-text-tertiary">•</span>
+              <span>Post-Boot:</span>
+              <span className="font-mono font-semibold text-text-primary tabular-nums">
+                {bootPerf.boot_post_boot_ms} ms
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Source filters */}
       <div className="flex items-center gap-1.5 flex-wrap">
@@ -404,7 +447,7 @@ export default function StartupManager() {
           <div className="w-10">On</div>
           <div className="flex-1 min-w-0">Name</div>
           <div className="w-16">Source</div>
-          <div className="w-14 text-center">Impact</div>
+          <div className="w-28 text-center">Impact</div>
           <div className="w-36">Publisher</div>
           <div className="flex-1 min-w-0">Command</div>
           <div className="w-[4.5rem]" />
@@ -449,11 +492,24 @@ export default function StartupManager() {
                     )}
                   </div>
 
-                  {/* Name */}
-                  <div className="flex-1 min-w-0">
-                    <span className="text-[12.5px] font-medium text-text-primary truncate block">
+                  {/* Name & Signature Status */}
+                  <div className="flex-1 min-w-0 flex items-center gap-1.5">
+                    <span className="text-[12.5px] font-medium text-text-primary truncate">
                       {item.name}
                     </span>
+                    {(item.signature_status === "Unsigned" || item.signature_status === "Invalid") && (
+                      <span
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-warning/15 text-warning border border-warning/25 shrink-0"
+                        title={
+                          item.signature_status === "Invalid"
+                            ? "Digital signature is invalid"
+                            : "Binary is not digitally signed"
+                        }
+                      >
+                        <ShieldAlert className="w-2.5 h-2.5" aria-hidden="true" />
+                        Unsigned
+                      </span>
+                    )}
                   </div>
 
                   {/* Source */}
@@ -462,8 +518,16 @@ export default function StartupManager() {
                   </div>
 
                   {/* Impact */}
-                  <div className="w-14 shrink-0 flex justify-center">
+                  <div className="w-28 shrink-0 flex items-center justify-center gap-1">
                     <ImpactBadge impact={impact} />
+                    {item.boot_impact_ms != null && (
+                      <span
+                        className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-mono font-semibold bg-surface-hover text-text-secondary border border-border tabular-nums shrink-0"
+                        title={`Measured boot impact: +${item.boot_impact_ms} ms`}
+                      >
+                        +{item.boot_impact_ms} ms
+                      </span>
+                    )}
                   </div>
 
                   {/* Publisher */}
@@ -484,6 +548,8 @@ export default function StartupManager() {
                   <div className="w-[4.5rem] shrink-0 flex justify-end gap-1">
                     {item.command && (
                       <button
+                        type="button"
+                        aria-label={`Open file location for ${item.name}`}
                         onClick={() => handleOpenFileLocation(item.command!)}
                         className="flex items-center justify-center w-7 h-7 rounded-md
                                    text-text-tertiary hover:text-accent hover:bg-accent/10
@@ -494,6 +560,8 @@ export default function StartupManager() {
                       </button>
                     )}
                     <button
+                      type="button"
+                      aria-label={`What is ${item.name}?`}
                       onClick={() => handleWhatIsThis(item.name)}
                       className="flex items-center justify-center w-7 h-7 rounded-md
                                  text-text-tertiary hover:text-accent hover:bg-accent/10

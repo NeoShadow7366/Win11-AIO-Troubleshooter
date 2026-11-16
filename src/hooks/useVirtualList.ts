@@ -35,6 +35,30 @@ export interface UseVirtualListResult<T extends HTMLElement = HTMLDivElement> {
   scrollToIndex: (index: number, align?: "start" | "center" | "end" | "auto") => void;
 }
 
+/**
+ * Computes the next clamped row index for WAI-ARIA roving tabindex keyboard navigation
+ * (`ArrowDown`, `ArrowUp`, `Home`, `End`) inside a virtualized grid or listbox.
+ */
+export function getRovingVirtualIndex(
+  currentIndex: number,
+  key: string,
+  count: number,
+): number | null {
+  if (count <= 0) return null;
+  switch (key) {
+    case "ArrowDown":
+      return Math.min(count - 1, Math.max(0, currentIndex) + 1);
+    case "ArrowUp":
+      return Math.max(0, currentIndex - 1);
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    default:
+      return null;
+  }
+}
+
 function findStartIndex(offsets: Float64Array, targetOffset: number, count: number): number {
   let low = 0;
   let high = count - 1;
@@ -86,18 +110,41 @@ export function useVirtualList<T extends HTMLElement = HTMLDivElement>({
       return;
     }
 
+    let rafId: number | null = null;
+    let hasPendingScroll = false;
+
     const measure = () => {
       const h = el.clientHeight;
       setContainerHeight((prev) => (prev !== h ? h : prev));
     };
 
-    const handleScroll = () => {
+    const syncScroll = () => {
       const top = el.scrollTop;
       setScrollTop((prev) => (prev !== top ? top : prev));
     };
 
+    const handleScroll = () => {
+      if (typeof requestAnimationFrame === "undefined") {
+        syncScroll();
+        return;
+      }
+      if (rafId !== null) {
+        hasPendingScroll = true;
+        return;
+      }
+      syncScroll();
+      hasPendingScroll = false;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        if (hasPendingScroll) {
+          hasPendingScroll = false;
+          syncScroll();
+        }
+      });
+    };
+
     measure();
-    handleScroll();
+    syncScroll();
 
     el.addEventListener("scroll", handleScroll, { passive: true });
 
@@ -105,7 +152,7 @@ export function useVirtualList<T extends HTMLElement = HTMLDivElement>({
     if (typeof ResizeObserver !== "undefined") {
       ro = new ResizeObserver(() => {
         measure();
-        handleScroll();
+        syncScroll();
       });
       ro.observe(el);
     }
@@ -113,6 +160,10 @@ export function useVirtualList<T extends HTMLElement = HTMLDivElement>({
     return () => {
       el.removeEventListener("scroll", handleScroll);
       ro?.disconnect();
+      if (rafId !== null && typeof cancelAnimationFrame !== "undefined") {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
     };
   }, [containerEl]);
 

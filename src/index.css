@@ -193,8 +193,8 @@ body {
 
 .glass-input:focus {
   outline: none;
-  border-color: #60CDFF;
-  box-shadow: 0 0 0 1px rgba(96, 205, 255, 0.3);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent-glow);
   background: rgba(255, 255, 255, 0.07);
 }
 
@@ -276,10 +276,14 @@ table td,
 button:focus-visible,
 a:focus-visible,
 input:not([role="combobox"]):focus-visible,
+input.glass-input:not([role="combobox"]):focus-visible,
 select:focus-visible,
+select.glass-input:focus-visible,
 textarea:focus-visible,
+textarea.glass-input:focus-visible,
 [role="button"]:focus-visible,
 [role="switch"]:focus-visible,
+[role="checkbox"]:focus-visible,
 [role="separator"]:focus-visible,
 [role="row"]:focus-visible,
 [role="treeitem"]:focus-visible,

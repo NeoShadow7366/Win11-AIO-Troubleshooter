@@ -9,6 +9,7 @@ vi.mock("../api", () => ({
     startup: {
       getStartupItems: vi.fn(),
       toggleStartupItem: vi.fn(),
+      getBootPerformance: vi.fn(),
     },
     system: {
       getLastBiosTime: vi.fn(),
@@ -103,5 +104,55 @@ describe("StartupManager component", () => {
       location: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
       enabled: false,
     });
+  });
+
+  it("renders Last Boot Telemetry banner, measured boot_impact_ms badge, and Unsigned warning badge", async () => {
+    vi.mocked(api.startup.getBootPerformance).mockResolvedValue({
+      last_boot_duration_ms: 18400,
+      main_path_boot_ms: 9200,
+      boot_post_boot_ms: 9200,
+      last_boot_timestamp: "2026-11-15T08:00:00Z",
+      degradation_apps: [{ name: "CustomUpdater.exe", path: "C:\\Tools\\CustomUpdater.exe", degradation_ms: 1350 }],
+    });
+
+    vi.mocked(api.startup.getStartupItems).mockResolvedValue([
+      {
+        name: "CustomUpdater",
+        command: "C:\\Tools\\CustomUpdater.exe --silent",
+        location: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+        source: "Registry",
+        enabled: true,
+        publisher: null,
+        boot_impact_ms: 1350,
+        signature_status: "Unsigned",
+        binary_path: "C:\\Tools\\CustomUpdater.exe",
+      },
+      {
+        name: "SignedHelper",
+        command: "C:\\Program Files\\Helper\\helper.exe",
+        location: "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+        source: "Registry",
+        enabled: true,
+        publisher: "Trusted Corp",
+        boot_impact_ms: 420,
+        signature_status: "Valid",
+        binary_path: "C:\\Program Files\\Helper\\helper.exe",
+      },
+    ]);
+
+    render(<StartupManager />);
+
+    expect(await screen.findByText("Last Boot Telemetry")).toBeInTheDocument();
+    expect(screen.getByText("18.4s")).toBeInTheDocument();
+    expect(screen.getAllByText("9200 ms").length).toBeGreaterThanOrEqual(2);
+
+    // Measured boot_impact_ms badges
+    expect(screen.getByText("+1350 ms")).toBeInTheDocument();
+    expect(screen.getByText("+420 ms")).toBeInTheDocument();
+
+    // Unsigned warning badge rendered only for unsigned item
+    const unsignedBadges = screen.getAllByText("Unsigned");
+    expect(unsignedBadges).toHaveLength(1);
+    expect(unsignedBadges[0]).toHaveClass("text-warning");
   });
 });

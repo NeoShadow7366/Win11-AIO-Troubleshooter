@@ -83,7 +83,7 @@ function Sparkline({ data, color, max, label, unit, formatValue, onExpand }: {
       </div>
       <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
         {fillPoints && (
-          <polygon points={fillPoints} fill={`${color}15`} />
+          <polygon points={fillPoints} fill={color} fillOpacity="0.1" />
         )}
         {data.length >= 1 && (
           <polyline
@@ -93,7 +93,7 @@ function Sparkline({ data, color, max, label, unit, formatValue, onExpand }: {
             strokeWidth="1.5"
             strokeLinejoin="round"
             strokeLinecap="round"
-            style={{ filter: `drop-shadow(0 0 4px ${color}40)` }}
+            style={{ filter: `drop-shadow(0 0 4px color-mix(in srgb, ${color} 25%, transparent))` }}
           />
         )}
       </svg>
@@ -180,13 +180,13 @@ function ExpandedSparkline({ data, color, max, label, unit, formatValue, onClose
                   stroke="var(--color-track)" strokeDasharray="4" />
           ))}
           {fillPoints && (
-            <polygon points={fillPoints} fill={`${color}12`} />
+            <polygon points={fillPoints} fill={color} fillOpacity="0.08" />
           )}
           {data.length > 1 && (
             <polyline
               points={points} fill="none" stroke={color} strokeWidth="2"
               strokeLinejoin="round" strokeLinecap="round"
-              style={{ filter: `drop-shadow(0 0 6px ${color}50)` }}
+              style={{ filter: `drop-shadow(0 0 6px color-mix(in srgb, ${color} 30%, transparent))` }}
             />
           )}
           {/* Average line */}
@@ -280,8 +280,12 @@ function HealthScoreCard({ score, isLoading, onRescan, lastScannedAt }: HealthSc
   }
 
   const scoreColor =
-    score.overall_score >= 80 ? "#2ed573" :
-    score.overall_score >= 60 ? "#ffa502" : "#ff4757";
+    score.overall_score >= 80 ? "var(--color-success)" :
+    score.overall_score >= 60 ? "var(--color-warning)" : "var(--color-danger)";
+
+  const scoreBg =
+    score.overall_score >= 80 ? "var(--color-success-dim)" :
+    score.overall_score >= 60 ? "var(--color-warning-dim)" : "var(--color-danger-dim)";
 
   const radius = 30;
   const circumference = 2 * Math.PI * radius;
@@ -307,7 +311,7 @@ function HealthScoreCard({ score, isLoading, onRescan, lastScannedAt }: HealthSc
                 strokeDashoffset={offset}
                 style={{
                   transition: "stroke-dashoffset 1s cubic-bezier(0.4,0,0.2,1), stroke 0.5s ease",
-                  filter: `drop-shadow(0 0 6px ${scoreColor}40)`,
+                  filter: `drop-shadow(0 0 6px color-mix(in srgb, ${scoreColor} 25%, transparent))`,
                 }}
               />
             </svg>
@@ -325,7 +329,7 @@ function HealthScoreCard({ score, isLoading, onRescan, lastScannedAt }: HealthSc
               <span className="text-[14px] font-semibold text-text-primary">System Health Rating</span>
               <span
                 className="text-[11px] px-2 py-0.5 rounded-full font-medium capitalize"
-                style={{ backgroundColor: `${scoreColor}15`, color: scoreColor }}
+                style={{ backgroundColor: scoreBg, color: scoreColor }}
               >
                 {score.overall_status}
               </span>
@@ -361,8 +365,8 @@ function HealthScoreCard({ score, isLoading, onRescan, lastScannedAt }: HealthSc
       {/* Category Pills Matrix */}
       <div className="mt-4 pt-3 border-t border-border flex flex-wrap gap-x-4 gap-y-2">
         {score.categories.map((cat) => {
-          const catColor = cat.status === "good" ? "#2ed573" :
-                           cat.status === "warning" ? "#ffa502" : "#ff4757";
+          const catColor = cat.status === "good" ? "var(--color-success)" :
+                           cat.status === "warning" ? "var(--color-warning)" : "var(--color-danger)";
           return (
             <div key={cat.name} className="flex items-center gap-1.5 bg-surface/40 px-2 py-1 rounded-md border border-border/40">
               <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: catColor }} />
@@ -486,13 +490,13 @@ function CircularGauge({ value, max, label, unit = "%", icon, subLabel }: GaugeP
   const color =
     pct > 80 ? "text-danger" : pct > 50 ? "text-warning" : "text-success";
   const strokeColor =
-    pct > 80 ? "#ff4757" : pct > 50 ? "#ffa502" : "#2ed573";
+    pct > 80 ? "var(--color-danger)" : pct > 50 ? "var(--color-warning)" : "var(--color-success)";
   const glowColor =
     pct > 80
-      ? "rgba(255,71,87,0.25)"
+      ? "var(--color-danger-dim)"
       : pct > 50
-      ? "rgba(255,165,2,0.2)"
-      : "rgba(46,213,115,0.2)";
+      ? "var(--color-warning-dim)"
+      : "var(--color-success-dim)";
 
   return (
     <div className="glass-panel flex flex-col items-center justify-center gap-3 p-6
@@ -591,7 +595,8 @@ function DiskCard({ disk, onOpenDrive }: { disk: DiskInfo; onOpenDrive?: (mountP
   const used = disk.used;
   const free = total - used;
   const pct = total > 0 ? (used / total) * 100 : 0;
-  const color = pct > 90 ? "#ff4757" : pct > 70 ? "#ffa502" : "#2ed573";
+  const color = pct > 90 ? "var(--color-danger)" : pct > 70 ? "var(--color-warning)" : "var(--color-success)";
+  const glow = pct > 90 ? "var(--color-danger-dim)" : pct > 70 ? "var(--color-warning-dim)" : "var(--color-success-dim)";
 
   return (
     <div
@@ -640,7 +645,7 @@ function DiskCard({ disk, onOpenDrive }: { disk: DiskInfo; onOpenDrive?: (mountP
           style={{
             width: `${pct}%`,
             background: color,
-            boxShadow: `0 0 8px ${color}40`,
+            boxShadow: `0 0 8px ${glow}`,
           }}
         />
       </div>
@@ -803,9 +808,12 @@ export default function Dashboard() {
   const [expandedGraph, setExpandedGraph] = useState<
     "cpu" | "ram" | "gpu" | "netDown" | "netUp" | "diskRead" | "diskWrite" | null
   >(null);
+  const inFlightRef = useRef(false);
 
   // Fetch only stats (called every 2s)
   const fetchStats = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
       const s = await api.system.getSystemStats();
       setStats(s);
@@ -855,6 +863,7 @@ export default function Dashboard() {
         errorShownRef.current = true;
       }
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }, []);
@@ -1022,8 +1031,8 @@ export default function Dashboard() {
               const pct = (b: number) => totalBytes > 0 ? ((b / totalBytes) * 100) : 0;
 
               const segments = [
-                { label: "In Use", bytes: otherUsed, color: "#60CDFF" },
-                { label: "Cached", bytes: cachedBytes, color: "#2ed573" },
+                { label: "In Use", bytes: otherUsed, color: "var(--color-accent)" },
+                { label: "Cached", bytes: cachedBytes, color: "var(--color-success)" },
                 { label: "Paged Pool", bytes: pagedPool, color: "#a855f7" },
                 { label: "Available", bytes: availableBytes, color: "var(--color-track)" },
               ];
@@ -1094,34 +1103,34 @@ export default function Dashboard() {
             Performance History
           </h2>
           <div className="grid grid-cols-2 gap-3">
-            <Sparkline data={cpuHistory} color="#60CDFF" max={100} label="CPU Usage" unit="%"
+            <Sparkline data={cpuHistory} color="var(--color-accent)" max={100} label="CPU Usage" unit="%"
               onExpand={() => setExpandedGraph("cpu")} />
-            <Sparkline data={ramHistory} color="#2ed573" max={100} label="Memory Usage" unit="%"
+            <Sparkline data={ramHistory} color="var(--color-success)" max={100} label="Memory Usage" unit="%"
               onExpand={() => setExpandedGraph("ram")} />
             {stats.gpu_usage != null && (
               <Sparkline data={gpuHistory} color="#a855f7" max={100} label="GPU Usage" unit="%"
                 onExpand={() => setExpandedGraph("gpu")} />
             )}
             <Sparkline
-              data={netDownHistory} color="#2ed573"
+              data={netDownHistory} color="var(--color-success)"
               max={Math.max(...netDownHistory, 100)}
               label="↓ Download" unit=" KB/s" formatValue={formatNetSpeed}
               onExpand={() => setExpandedGraph("netDown")}
             />
             <Sparkline
-              data={netUpHistory} color="#ffa502"
+              data={netUpHistory} color="var(--color-warning)"
               max={Math.max(...netUpHistory, 100)}
               label="↑ Upload" unit=" KB/s" formatValue={formatNetSpeed}
               onExpand={() => setExpandedGraph("netUp")}
             />
             <Sparkline
-              data={diskReadHistory} color="#38bdf8"
+              data={diskReadHistory} color="var(--color-info)"
               max={Math.max(...diskReadHistory, 1024)}
               label="Disk Read" unit=" B/s" formatValue={formatDiskSpeed}
               onExpand={() => setExpandedGraph("diskRead")}
             />
             <Sparkline
-              data={diskWriteHistory} color="#fb923c"
+              data={diskWriteHistory} color="var(--color-warning)"
               max={Math.max(...diskWriteHistory, 1024)}
               label="Disk Write" unit=" B/s" formatValue={formatDiskSpeed}
               onExpand={() => setExpandedGraph("diskWrite")}
@@ -1213,13 +1222,13 @@ export default function Dashboard() {
       {/* Expanded Sparkline Modal */}
       {expandedGraph && (() => {
         const graphConfig = {
-          cpu: { data: cpuHistory, color: "#60CDFF", max: 100, label: "CPU Usage", unit: "%", formatValue: undefined },
-          ram: { data: ramHistory, color: "#2ed573", max: 100, label: "Memory Usage", unit: "%", formatValue: undefined },
+          cpu: { data: cpuHistory, color: "var(--color-accent)", max: 100, label: "CPU Usage", unit: "%", formatValue: undefined },
+          ram: { data: ramHistory, color: "var(--color-success)", max: 100, label: "Memory Usage", unit: "%", formatValue: undefined },
           gpu: { data: gpuHistory, color: "#a855f7", max: 100, label: "GPU Usage", unit: "%", formatValue: undefined },
-          netDown: { data: netDownHistory, color: "#2ed573", max: Math.max(...netDownHistory, 100), label: "↓ Download", unit: " KB/s", formatValue: formatNetSpeed },
-          netUp: { data: netUpHistory, color: "#ffa502", max: Math.max(...netUpHistory, 100), label: "↑ Upload", unit: " KB/s", formatValue: formatNetSpeed },
-          diskRead: { data: diskReadHistory, color: "#38bdf8", max: Math.max(...diskReadHistory, 1024), label: "Disk Read", unit: " B/s", formatValue: formatDiskSpeed },
-          diskWrite: { data: diskWriteHistory, color: "#fb923c", max: Math.max(...diskWriteHistory, 1024), label: "Disk Write", unit: " B/s", formatValue: formatDiskSpeed },
+          netDown: { data: netDownHistory, color: "var(--color-success)", max: Math.max(...netDownHistory, 100), label: "↓ Download", unit: " KB/s", formatValue: formatNetSpeed },
+          netUp: { data: netUpHistory, color: "var(--color-warning)", max: Math.max(...netUpHistory, 100), label: "↑ Upload", unit: " KB/s", formatValue: formatNetSpeed },
+          diskRead: { data: diskReadHistory, color: "var(--color-info)", max: Math.max(...diskReadHistory, 1024), label: "Disk Read", unit: " B/s", formatValue: formatDiskSpeed },
+          diskWrite: { data: diskWriteHistory, color: "var(--color-warning)", max: Math.max(...diskWriteHistory, 1024), label: "Disk Write", unit: " B/s", formatValue: formatDiskSpeed },
         }[expandedGraph];
         return (
           <ExpandedSparkline

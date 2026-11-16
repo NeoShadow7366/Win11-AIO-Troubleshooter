@@ -65,7 +65,7 @@ export default function ConfirmDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={messageId}
-        className="glass-panel-strong w-[400px] p-5 flex flex-col gap-4 animate-slide-up"
+        className="glass-panel-strong w-[400px] max-w-[92vw] p-5 flex flex-col gap-4 animate-slide-up"
       >
         {/* Header */}
         <div className="flex items-start justify-between">

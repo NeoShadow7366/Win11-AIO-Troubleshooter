@@ -672,29 +672,48 @@ export default function ProcessManager() {
       requestedIconsRef.current.add(p);
     }
 
-    Promise.all(
-      uniquePaths.map(async (p) => {
-        try {
-          const icon = await api.processes.getProcessIcon(p);
-          return [p, icon || ""] as const;
-        } catch {
-          return [p, ""] as const;
+    if (typeof api.processes.getProcessIcons === "function") {
+      Promise.resolve(api.processes.getProcessIcons(uniquePaths))
+        .then((batchMap) => {
+          if (!isMountedRef.current || !batchMap) return;
+          const updates: Record<string, string> = {};
+          let hasNonEmpty = false;
+          for (const [p, icon] of Object.entries(batchMap)) {
+            if (icon) {
+              updates[p] = icon;
+              hasNonEmpty = true;
+            }
+          }
+          if (hasNonEmpty) {
+            setIconCache((prev) => ({ ...prev, ...updates }));
+          }
+        })
+        .catch(() => {});
+    } else {
+      Promise.all(
+        uniquePaths.map(async (p) => {
+          try {
+            const icon = await api.processes.getProcessIcon(p);
+            return [p, icon || ""] as const;
+          } catch {
+            return [p, ""] as const;
+          }
+        }),
+      ).then((results) => {
+        if (!isMountedRef.current) return;
+        const updates: Record<string, string> = {};
+        let hasNonEmpty = false;
+        for (const [p, icon] of results) {
+          if (icon) {
+            updates[p] = icon;
+            hasNonEmpty = true;
+          }
         }
-      }),
-    ).then((results) => {
-      if (!isMountedRef.current) return;
-      const updates: Record<string, string> = {};
-      let hasNonEmpty = false;
-      for (const [p, icon] of results) {
-        if (icon) {
-          updates[p] = icon;
-          hasNonEmpty = true;
+        if (hasNonEmpty) {
+          setIconCache((prev) => ({ ...prev, ...updates }));
         }
-      }
-      if (hasNonEmpty) {
-        setIconCache((prev) => ({ ...prev, ...updates }));
-      }
-    });
+      });
+    }
   }, [loading, groupView, groupedData, expandedGroups, virtualProcessRows, displayRows, details?.path]);
 
   const SortIcon = ({ col }: { col: SortKey }) => {
@@ -706,7 +725,14 @@ export default function ProcessManager() {
 
   const columns = ALL_COLUMNS.filter((c) => visibleCols.has(c.key));
 
-  const isFavorite = (name: string) => favorites.some((f) => normalizeAppName(f.name) === normalizeAppName(name));
+  const favoriteNames = useMemo(
+    () => new Set(favorites.map((f) => normalizeAppName(f.name))),
+    [favorites],
+  );
+  const isFavorite = useCallback(
+    (name: string) => favoriteNames.has(normalizeAppName(name)),
+    [favoriteNames],
+  );
 
   return (
     <div className="flex flex-col gap-4 h-full animate-fade-in">
