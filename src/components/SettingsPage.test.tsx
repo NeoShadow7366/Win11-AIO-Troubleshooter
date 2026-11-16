@@ -69,4 +69,20 @@ describe("SettingsPage component", () => {
 
     expect(mockNavigate).toHaveBeenCalledWith("smartalerts");
   });
+
+  it("toggles Always Launch as Administrator in Privileges & Administration and persists setting", () => {
+    render(<SettingsPage />);
+
+    expect(screen.getByText("Privileges & Administration")).toBeInTheDocument();
+    const adminSwitch = screen.getByRole("switch", {
+      name: /Always Launch as Administrator/i,
+    });
+    expect(adminSwitch).toHaveAttribute("aria-checked", "false");
+
+    fireEvent.click(adminSwitch);
+    expect(adminSwitch).toHaveAttribute("aria-checked", "true");
+
+    const saved = JSON.parse(localStorage.getItem("aio-settings") || "{}");
+    expect(saved.alwaysLaunchAsAdmin).toBe(true);
+  });
 });

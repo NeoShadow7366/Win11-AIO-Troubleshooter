@@ -18,6 +18,14 @@ import {
   useNavigationIntentController,
   type NavigationIntentInput,
 } from "../hooks/useNavigationIntent";
+import { loadSettings } from "../hooks/useSettings";
+import {
+  PAGE_TITLES,
+  PAGE_DESCRIPTIONS,
+  SHORTCUT_PAGES,
+  isStandalonePage,
+  formatHeaderTitle,
+} from "../config/navigation";
 import type { AlertRule, FiredAlert } from "../types";
 
 /* ─── Lazy-loaded Fluent Pivot Hub components (15-Hub IA) ─── */
@@ -105,6 +113,17 @@ export function usePageVisible(pageId: PageId): boolean {
   return activePage === pageId;
 }
 
+/* ─── Active Sub-Tab Context (Pivot Hubs -> Dynamic Header & Help) ─── */
+export interface ActiveSubTabContextType {
+  activeSubTab: string | null;
+  setActiveSubTab: (tabId: string | null, hubId?: string) => void;
+}
+
+export const ActiveSubTabContext = createContext<ActiveSubTabContextType>({
+  activeSubTab: null,
+  setActiveSubTab: () => {},
+});
+
 /* ─── Theme Context ─── */
 export type Theme = "dark" | "light";
 
@@ -133,6 +152,7 @@ function getInitialTheme(): Theme {
 }
 
 const UAC_HANDOFF_KEY = "aio-uac-handoff";
+const AUTO_ADMIN_ATTEMPTED_KEY = "aio-auto-admin-attempted";
 
 function AdminPrompt({ activePage, onClose }: { activePage: string; onClose: () => void }) {
   const [relaunching, setRelaunching] = useState(false);
@@ -285,76 +305,6 @@ interface LayoutProps {
   onGoForward?: () => void;
 }
 
-const PAGE_TITLES: Record<string, string> = {
-  dashboard:       "Dashboard",
-  processes:       "Processes & Apps",
-  services:        "Services & Drivers",
-  eventviewer:     "Event Viewer",
-  appinsights:     "App Insights",
-  serviceinsights: "Service Insights",
-  quicktools:      "Repair & OS Tools",
-  bsod:            "Stability & Crash Center",
-  hardware:        "Hardware Health",
-  startup:         "Startup & Tasks",
-  network:         "Network & Hosts",
-  settings:        "Settings",
-  restorepoints:   "Restore Points",
-  drivers:         "Driver Manager",
-  taskscheduler:   "Task Scheduler",
-  programs:        "Programs & Updates",
-  diskanalyzer:    "Storage & Disks",
-  firewall:        "Firewall Manager",
-  windowsupdate:   "Windows Update",
-  users:           "Users",
-  apphistory:      "App History",
-  envvars:         "Environment Variables",
-  hostsfile:       "Hosts File Editor",
-  powerplans:      "Power Plans",
-  perfmon:         "Performance & Hardware",
-  registry:        "Registry & Environment",
-  reliability:     "Reliability History",
-  ostools:         "OS Tools",
-  snapshots:       "Recovery & Snapshots",
-  security:        "Security & Firewall",
-  smartalerts:     "Smart Alerts",
-  crashtimeline:   "Crash Timeline",
-};
-
-const PAGE_DESCRIPTIONS: Record<string, string> = {
-  dashboard:       "Overview of your system's health with guided symptom workflows ('What issue are you solving?') and live CPU, RAM, GPU, and disk telemetry. Click any sparkline to expand, click a Disk card to inspect storage on that drive, or inspect the 0–100 health score breakdown.",
-  processes:       "Unified Processes & Apps hub combining live process control, grouped App Insights, and cumulative App History. Inspect PIDs, CPU Affinity, loaded DLLs, VirusTotal SHA-256 hashes, and network sockets; terminate process trees, suspend/resume, or star cross-page favorites.",
-  services:        "Unified Services & Drivers hub combining Windows Service controls (Start, Stop, Restart, and Startup Type: Automatic, Manual, Disabled), WMI Service Insights with System event logs, and Driver Manager with signing and INF inspection.",
-  eventviewer:     "Browse Windows event logs (System, Application, Security). Use preset date ranges (Today, 7 Days, 30 Days) or set a custom range. Filter by source name and severity level (Critical, Error, Warning). Click any row to expand its full message.",
-  appinsights:     "Browse all running applications grouped by name. Click any app to open a detail panel showing its running processes, related event logs, executable path, and install directory. Use the search bar to filter. Star apps as favorites. Click 'View in Processes' to jump to the Process Manager.",
-  serviceinsights: "Deep-dive into Windows services. Click any service to see its description, executable path, startup mode, dependencies, and related event logs in the side panel. Star services as favorites for quick access.",
-  quicktools:      "Repair & OS Tools hub combining streaming CLI repairs (with exact command & duration previews, Stop/Cancel button, Quick Tune-Up ~60s, and Deep OS Repair 25–45m) alongside built-in Windows 11 management consoles (.msc/.exe).",
-  bsod:            "Stability & Crash Center unifying automated root-cause Crash Investigation hypotheses, ±5m correlated Crash Timeline, Minidump & BSOD Analyzer (with 1-click Driver/Process deep-links), and Windows Reliability History.",
-  hardware:        "Monitor hardware health: CPU temperatures, GPU stats (NVIDIA), memory modules, and disk S.M.A.R.T. data including wear level and power-on hours. Data auto-refreshes every 5 seconds. Some sensors require administrator privileges.",
-  startup:         "Startup & Tasks hub managing auto-start Registry/Folder/Logon items (with Last BIOS Time and boot impact ratings) alongside the full Windows Task Scheduler.",
-  network:         "Network & Hosts hub combining active TCP sockets, streaming Ping & Traceroute, DNS lookups, Wi-Fi signal telemetry, and the Windows Hosts File Editor.",
-  settings:        "Configure application preferences including refresh intervals, theme, process auto-refresh, system tray behavior (minimize to tray on close), notification alert thresholds for CPU/RAM, and network defaults.",
-  restorepoints:   "View and manage Windows System Restore points. See existing restore points with creation dates and types. Create new restore points or restore your system to a previous state. Requires administrator privileges.",
-  drivers:         "View all installed device drivers. Filter by device class or status. See driver version, signing status, and identify problem devices. Click any driver for detailed information.",
-  taskscheduler:   "Browse and manage all Windows scheduled tasks. Filter by state and trigger type. Enable/disable tasks, run them on demand, and view last run results. Requires administrator for modifications.",
-  programs:        "Programs & Updates hub combining Installed Programs (search, filter, uninstall) with Windows Update history and pending KB checks.",
-  diskanalyzer:    "Analyze and manage disk space, partitions, and volumes. Visual partition layout per physical disk like Disk Management. Drill into folders with treemap, find largest files, and view file type breakdown (full drive or Users only). Disk cleanup to reclaim temp files and Recycle Bin space. Optimize drives (defrag HDD / TRIM SSD) and run error checks. Mount and eject ISO/VHD images. View BitLocker encryption status, Storage Sense configuration, and disk quotas. Change drive letters and format volumes (admin required). Browse shadow copy snapshots.",
-  firewall:        "Manage Windows Firewall rules. Create custom rules or use presets for gaming, development, and services. Toggle rules on/off, delete rules, and filter by direction, action, and state. Click a rule for full details. Add Rule opens a side panel with a form and categorized presets that pre-fill the form.",
-  windowsupdate:   "View Windows Update history and check for pending updates. See installation status, KB articles, and support links. Filter by status.",
-  users:           "View all logged-in user sessions with their CPU, memory, and process usage. See session status, logon times, and sign out users. Auto-refreshes every 5 seconds.",
-  apphistory:      "View per-application resource usage aggregated from all running processes. Summary stat cards for total apps, cumulative CPU time, memory, and disk I/O. Sortable table with search filter and auto-refresh every 10 seconds.",
-  envvars:         "Manage user and system environment variables. Edit values inline, add new variables, delete existing ones. Special PATH editor with drag-to-reorder and arrow buttons. Export variables as JSON backup. System variable changes require administrator privileges.",
-  hostsfile:       "Edit the Windows hosts file to map hostnames to IP addresses. Toggle entries on/off, add new entries, Discard unsaved edits, Restore Default Windows loopback hosts, or import curated blocklists (StevenBlack, OISD). Saving requires administrator privileges.",
-  powerplans:      "View and switch between Windows power plans. See active plan details, power settings (display timeout, sleep), and delete custom plans. Quick-switch between Balanced, High Performance, and Power Saver profiles.",
-  perfmon:         "Performance & Hardware hub combining live time-series CPU, Memory, GPU, Network, and Disk I/O charts with CPU/GPU thermal sensors, RAM modules, S.M.A.R.T. health, and Windows Power Plans.",
-  registry:        "Registry & Environment hub combining a read-only-by-default Registry Browser (with reversible Common Tweaks, automatic pre-edit local Backups, 1-click Restore, and .reg export) alongside User/System Environment Variables.",
-  reliability:     "View Windows Reliability History with a daily stability index chart (1–10), event category icon rows (App Failures, Windows Failures, Misc Failures, Warnings, Info), and a filterable event timeline. Click any day on the chart to drill into that day's events. Toggle between daily and weekly aggregation views. Click any event row to open a structured detail panel with full message, source, and a 'Search Web for Fix' button. Export to CSV or JSON.",
-  ostools:         "A searchable, categorized catalog of Windows 11's built-in diagnostic and reporting tools. Filter by category (System Info, Repair, Network, Security, Events, Administration) or search by name. Click any card to expand its detailed description. Click Launch to open the tool in its own native window — Windows handles UAC elevation automatically for tools that require it.",
-  snapshots:       "Recovery & Snapshots hub combining Windows System Restore Points with point-in-time configuration Snapshots (diffing installed programs, services, startup items, drivers, and environment variables with 1-click deep-links).",
-  security:        "Security & Firewall hub combining Defender status, Firewall profiles, BitLocker, UAC, and suspicious listening-port PID links alongside full Inbound/Outbound Windows Firewall rule management.",
-  smartalerts:     "Proactive background monitoring with configurable thresholds. Set alerts for high CPU/RAM, low disk space, critical event log errors, and BSOD minidumps. Polls automatically on a configurable interval and fires in-app notifications when conditions are met. Alert history is persisted locally.",
-  crashtimeline:   "Unified crash investigation timeline correlating BSOD minidumps, Kernel-Power unexpected shutdowns (ID 41), Windows Error Reporting app crashes, Reliability Monitor failures, driver events, and critical system log errors into a single chronological view. Events occurring within 5 minutes of a crash are highlighted as correlated. Filter by event type, search by keyword, or toggle 'near crashes only' to focus on the most relevant pre-crash activity.",
-};
-
 const PAGE_COMPONENTS = {
   dashboard: Dashboard,
   processes: ProcessesHub,
@@ -427,7 +377,13 @@ function PageFallback() {
  */
 const MAX_ALIVE_PAGES = 6;
 
-function KeepAlivePages({ activePage }: { activePage: string }) {
+function KeepAlivePages({
+  activePage,
+  isDocVisible,
+}: {
+  activePage: string;
+  isDocVisible: boolean;
+}) {
   // Ordered list of visited pages — most recent last
   const [pageOrder, setPageOrder] = useState<string[]>(["dashboard"]);
 
@@ -451,7 +407,7 @@ function KeepAlivePages({ activePage }: { activePage: string }) {
             key={pageId}
             className={isActive ? "flex flex-col flex-1 min-h-0 animate-fade-in" : "hidden"}
           >
-            <PageActiveContext.Provider value={isActive}>
+            <PageActiveContext.Provider value={isActive && isDocVisible}>
               <PageErrorBoundary resetKey={`${pageId}:${activePage}`}>
                 <Suspense fallback={<PageFallback />}>
                   <Component />
@@ -464,12 +420,6 @@ function KeepAlivePages({ activePage }: { activePage: string }) {
     </>
   );
 }
-
-/* ─── Keyboard shortcut page map ─── */
-const SHORTCUT_PAGES = [
-  "dashboard", "processes", "services", "hardware", "network",
-  "quicktools", "startup", "eventviewer", "appinsights",
-];
 
 function PlaybookHeaderPill() {
   const { playbook, isOpen, toggleDrawer } = usePlaybook();
@@ -614,16 +564,111 @@ export default function Layout({
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
+  // Track window/document visibility so minimizing or hiding to tray pauses all polling
+  const [isDocVisible, setIsDocVisible] = useState<boolean>(
+    () => typeof document === "undefined" || document.visibilityState !== "hidden"
+  );
+
   useEffect(() => {
+    const handleVisibilityChange = () => {
+      setIsDocVisible(document.visibilityState !== "hidden");
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
+
+  // Active sub-tab tracking for FluentPivotHub dynamic header titles & contextual help
+  const activePageRef = useRef(activePage);
+  activePageRef.current = activePage;
+
+  const [subTabState, setSubTabState] = useState<{ hubId: string; tabId: string } | null>(null);
+
+  const setActiveSubTab = useCallback((tabId: string | null, hubId?: string) => {
+    if (!tabId) {
+      setSubTabState(null);
+      return;
+    }
+    const resolvedHub = hubId ?? activePageRef.current;
+    if (isStandalonePage(resolvedHub)) {
+      setSubTabState(null);
+      return;
+    }
+    setSubTabState((prev) =>
+      prev && prev.hubId === resolvedHub && prev.tabId === tabId
+        ? prev
+        : { hubId: resolvedHub, tabId }
+    );
+  }, []);
+
+  useEffect(() => {
+    if (isStandalonePage(activePage)) {
+      setSubTabState(null);
+    }
+  }, [activePage]);
+
+  const activeSubTab =
+    !isStandalonePage(activePage) && subTabState && subTabState.hubId === activePage
+      ? subTabState.tabId
+      : null;
+
+  useEffect(() => {
+    let cancelled = false;
     api.system.isAdmin()
-      .then((result) => {
-        setIsAdmin(result);
+      .then(async (adminStatus) => {
+        if (cancelled) return;
+        setIsAdmin(adminStatus);
         setAdminChecked(true);
+
+        let alreadyAttempted = false;
+        try {
+          alreadyAttempted = Boolean(sessionStorage.getItem(AUTO_ADMIN_ATTEMPTED_KEY));
+        } catch {
+          // Ignore sessionStorage access errors
+        }
+
+        if (!adminStatus && loadSettings().alwaysLaunchAsAdmin && !alreadyAttempted) {
+          try {
+            sessionStorage.setItem(AUTO_ADMIN_ATTEMPTED_KEY, "1");
+          } catch {
+            // Ignore sessionStorage access errors
+          }
+          try {
+            localStorage.setItem(
+              UAC_HANDOFF_KEY,
+              JSON.stringify({ activePage: activePageRef.current, timestamp: Date.now() })
+            );
+          } catch {
+            // Ignore localStorage access errors
+          }
+          try {
+            await api.system.relaunchAsAdmin();
+            if (!cancelled) {
+              try {
+                getCurrentWindow().destroy().catch(() => {});
+              } catch {
+                // Ignore in non-Tauri browser/test environments
+              }
+            }
+          } catch (err) {
+            try {
+              localStorage.removeItem(UAC_HANDOFF_KEY);
+            } catch {
+              // Ignore localStorage access errors
+            }
+            console.warn("Auto-admin elevation skipped or cancelled:", err);
+          }
+        }
       })
       .catch(() => {
+        if (cancelled) return;
         setIsAdmin(false);
         setAdminChecked(true);
       });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Auto-update check (runs once on mount; deps are stable module/context refs)
@@ -639,15 +684,19 @@ export default function Layout({
   // Background Smart Alerts monitoring
   const lastAlertNotificationRef = useRef<Map<string, number>>(new Map());
   const isAlertCheckingRef = useRef(false);
-  const activePageRef = useRef(activePage);
-  activePageRef.current = activePage;
   useEffect(() => {
     let timer: ReturnType<typeof setInterval>;
     let isCancelled = false;
 
     const runAlertCheck = async () => {
-      // Skip background poll while SmartAlerts view is foreground-active
-      if (isAlertCheckingRef.current || activePageRef.current === "smartalerts") return;
+      // Skip background poll while window is hidden/minimized to tray or SmartAlerts view is foreground-active
+      if (
+        (typeof document !== "undefined" && document.visibilityState === "hidden") ||
+        isAlertCheckingRef.current ||
+        activePageRef.current === "smartalerts"
+      ) {
+        return;
+      }
       isAlertCheckingRef.current = true;
       try {
         let rules: AlertRule[] = [];
@@ -778,16 +827,16 @@ export default function Layout({
         }
       }
 
-      // Ctrl+, → Settings
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ",") {
+      // Ctrl+, → Settings (guarded against open modals)
+      if (!isModalTrapActive && e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ",") {
         e.preventDefault();
         handleNavigate("settings");
         return;
       }
 
-      // Ctrl+1 through Ctrl+9 → navigate to pages
-      if (e.ctrlKey && !e.shiftKey && !e.altKey) {
-        const num = parseInt(e.key);
+      // Ctrl+1 through Ctrl+9 → navigate to pages, Ctrl+/ → toggle page info (guarded against open modals)
+      if (!isModalTrapActive && e.ctrlKey && !e.shiftKey && !e.altKey) {
+        const num = parseInt(e.key, 10);
         if (num >= 1 && num <= 9 && SHORTCUT_PAGES[num - 1]) {
           e.preventDefault();
           handleNavigate(SHORTCUT_PAGES[num - 1]);
@@ -848,10 +897,20 @@ export default function Layout({
 
   const adminValue = useMemo(() => ({ isAdmin, promptAdmin }), [isAdmin, promptAdmin]);
   const themeValue = useMemo(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
+  const activeSubTabValue = useMemo(
+    () => ({ activeSubTab, setActiveSubTab }),
+    [activeSubTab, setActiveSubTab]
+  );
+
+  const effectivePageKey = activeSubTab || activePage;
+  const headerTitle = formatHeaderTitle(activePage, activeSubTab);
+  const helpTitle = PAGE_TITLES[effectivePageKey] || PAGE_TITLES[activePage] || "Dashboard";
+  const helpDescription = PAGE_DESCRIPTIONS[effectivePageKey] || PAGE_DESCRIPTIONS[activePage];
 
   return (
     <ThemeContext.Provider value={themeValue}>
     <PageVisibilityContext.Provider value={activePage}>
+    <ActiveSubTabContext.Provider value={activeSubTabValue}>
     <NavigationIntentContext.Provider value={navIntentController}>
     <NavigateContext.Provider value={handleNavigate}>
       <AdminContext.Provider value={adminValue}>
@@ -927,9 +986,9 @@ export default function Layout({
                   </div>
                 )}
                 <h1 className="text-[16px] font-semibold text-text-primary tracking-[-0.01em] truncate">
-                  {PAGE_TITLES[activePage] || "Dashboard"}
+                  {headerTitle}
                 </h1>
-                {PAGE_DESCRIPTIONS[activePage] && (
+                {helpDescription && (
                   <div className="relative">
                     <button
                       id="page-info-btn"
@@ -954,10 +1013,10 @@ export default function Layout({
                             </div>
                             <div className="flex-1 min-w-0">
                               <h4 className="text-[12px] font-semibold text-text-primary mb-1.5">
-                                How to use {PAGE_TITLES[activePage]}
+                                How to use {helpTitle}
                               </h4>
                               <p className="text-[12px] text-text-secondary leading-relaxed">
-                                {PAGE_DESCRIPTIONS[activePage]}
+                                {helpDescription}
                               </p>
                             </div>
                             <button
@@ -1036,7 +1095,7 @@ export default function Layout({
 
             {/* Scrollable Content */}
             <div className="flex-1 overflow-y-auto overflow-x-hidden p-6">
-              <KeepAlivePages activePage={activePage} />
+              <KeepAlivePages activePage={activePage} isDocVisible={isDocVisible} />
             </div>
           </main>
 
@@ -1077,6 +1136,7 @@ export default function Layout({
       </AdminContext.Provider>
     </NavigateContext.Provider>
     </NavigationIntentContext.Provider>
+    </ActiveSubTabContext.Provider>
     </PageVisibilityContext.Provider>
     </ThemeContext.Provider>
   );
