@@ -751,6 +751,23 @@ export interface StartupItem {
   source: string;
   enabled: boolean;
   publisher: string | null;
+  boot_impact_ms?: number | null;
+  signature_status?: "Valid" | "Unsigned" | "Invalid" | "Unknown" | null;
+  binary_path?: string | null;
+}
+
+export interface BootDegradationApp {
+  name: string;
+  path: string;
+  degradation_ms: number;
+}
+
+export interface BootPerformanceSummary {
+  last_boot_duration_ms: number | null;
+  main_path_boot_ms: number | null;
+  boot_post_boot_ms: number | null;
+  last_boot_timestamp: string | null;
+  degradation_apps: BootDegradationApp[];
 }
 
 // ─── Network Diagnostics ───

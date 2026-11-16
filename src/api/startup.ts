@@ -1,5 +1,5 @@
 import { invokeTyped, type RequestOptions } from "./client";
-import type { StartupItem } from "../types";
+import type { StartupItem, BootPerformanceSummary } from "../types";
 
 export interface ToggleStartupParams {
   name: string;
@@ -14,4 +14,7 @@ export const startupApi = {
 
   toggleStartupItem: (params: ToggleStartupParams, opts?: RequestOptions) =>
     invokeTyped<void>("toggle_startup_item", params, opts),
+
+  getBootPerformance: (opts?: RequestOptions) =>
+    invokeTyped<BootPerformanceSummary>("get_boot_performance", undefined, opts),
 };

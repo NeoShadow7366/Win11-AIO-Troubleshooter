@@ -7,6 +7,7 @@ export interface AppSettings {
   defaultTracerouteHops: number;
   processAutoRefresh: boolean;
   closeToTray: boolean;
+  alwaysLaunchAsAdmin: boolean;
   alertCpuThreshold: number;
   alertRamThreshold: number;
   alertsEnabled: boolean;
@@ -19,6 +20,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultTracerouteHops: 30,
   processAutoRefresh: true,
   closeToTray: false,
+  alwaysLaunchAsAdmin: false,
   alertCpuThreshold: 90,
   alertRamThreshold: 90,
   alertsEnabled: false,
