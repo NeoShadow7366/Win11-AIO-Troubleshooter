@@ -1,9 +1,61 @@
 use serde::Serialize;
-use std::sync::{Arc, Mutex};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use sysinfo::{Pid, System};
 use tauri::State;
 
+use crate::utils::cache::KeyedTtlCache;
 use crate::utils::powershell::{run_powershell, run_powershell_env};
+
+// ─── Win32 FFI for EcoQoS (ProcessPowerThrottling + PriorityClass) ───
+
+const PROCESS_SET_INFORMATION: u32 = 0x0200;
+const PROCESS_POWER_THROTTLING: i32 = 4;
+const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
+const NORMAL_PRIORITY_CLASS: u32 = 0x0000_0020;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+
+#[repr(C)]
+struct ProcessPowerThrottlingState {
+    version: u32,
+    control_mask: u32,
+    state_mask: u32,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> isize;
+    fn SetProcessInformation(
+        hProcess: isize,
+        ProcessInformationClass: i32,
+        ProcessInformation: *const core::ffi::c_void,
+        ProcessInformationSize: u32,
+    ) -> i32;
+    fn SetPriorityClass(hProcess: isize, dwPriorityClass: u32) -> i32;
+    fn CloseHandle(hObject: isize) -> i32;
+    fn GetLastError() -> u32;
+}
+
+struct ScopedHandle(isize);
+
+impl Drop for ScopedHandle {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+// ─── Process Icon Cache (1-hour TTL, caches both hits and misses) ───
+
+static ICON_CACHE: OnceLock<KeyedTtlCache<Option<String>>> = OnceLock::new();
+
+fn get_icon_cache() -> &'static KeyedTtlCache<Option<String>> {
+    ICON_CACHE.get_or_init(|| KeyedTtlCache::new(Duration::from_secs(3600)))
+}
 
 /// Critical Windows processes whose termination or suspension can trigger a BSOD (`CRITICAL_PROCESS_DIED`),
 /// session hang, or security subsystem crash.
@@ -280,38 +332,113 @@ $pri = if ($proc) {{ $proc.PriorityClass }} else {{ '' }}
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
+fn extract_process_icons_batch(exe_paths: Vec<String>) -> HashMap<String, String> {
+    let cache = get_icon_cache();
+    let mut out = HashMap::new();
+    let mut uncached: Vec<String> = Vec::new();
+    let mut seen_uncached: HashSet<String> = HashSet::new();
+
+    for path in exe_paths {
+        if path.trim().is_empty() {
+            continue;
+        }
+        match cache.get(&path) {
+            Some(Some(b64)) => {
+                out.insert(path, b64);
+            }
+            Some(None) => {
+                // Negative cache hit — already confirmed unavailable within the last hour
+            }
+            None => {
+                if seen_uncached.insert(path.clone()) {
+                    uncached.push(path);
+                }
+            }
+        }
+    }
+
+    if uncached.is_empty() {
+        return out;
+    }
+
+    let script = r#"
+Add-Type -AssemblyName System.Drawing
+$result = @{}
+$paths = $env:AIO_ICON_PATHS | ConvertFrom-Json
+foreach ($p in @($paths)) {
+    if ([string]::IsNullOrWhiteSpace($p)) { continue }
+    try {
+        if (Test-Path -LiteralPath $p -PathType Leaf -ErrorAction SilentlyContinue) {
+            $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($p)
+            if ($null -ne $icon) {
+                $bmp = $icon.ToBitmap()
+                $ms = New-Object System.IO.MemoryStream
+                $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+                $b64 = [Convert]::ToBase64String($ms.ToArray())
+                $ms.Dispose()
+                $bmp.Dispose()
+                $icon.Dispose()
+                if ($b64) { $result[$p] = $b64 }
+            }
+        }
+    } catch {}
+}
+$result | ConvertTo-Json -Compress
+"#;
+
+    // Chunk by 100 unique paths so $env:AIO_ICON_PATHS stays well under Win32's 32 KB env block limit
+    for chunk in uncached.chunks(100) {
+        let Ok(json_paths) = serde_json::to_string(chunk) else {
+            continue;
+        };
+
+        if let Ok(raw) = run_powershell_env(script, &[("AIO_ICON_PATHS", &json_paths)]) {
+            let trimmed = raw.trim();
+            let extracted: HashMap<String, String> = if trimmed.is_empty() || trimmed == "null" {
+                HashMap::new()
+            } else {
+                serde_json::from_str(trimmed).unwrap_or_default()
+            };
+
+            for path in chunk {
+                if let Some(b64) = extracted.get(path).filter(|s| !s.is_empty()) {
+                    cache.set(path.clone(), Some(b64.clone()));
+                    out.insert(path.clone(), b64.clone());
+                } else {
+                    cache.set(path.clone(), None);
+                }
+            }
+        }
+    }
+
+    out
+}
+
 /// Extract the icon from an executable as a base64-encoded PNG string.
 #[tauri::command]
 pub async fn get_process_icon(exe_path: String) -> Result<Option<String>, String> {
+    if exe_path.trim().is_empty() {
+        return Ok(None);
+    }
+    if let Some(cached) = get_icon_cache().get(&exe_path) {
+        return Ok(cached);
+    }
     tokio::task::spawn_blocking(move || {
-        let script = r#"
-            Add-Type -AssemblyName System.Drawing
-            try {
-                $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($env:AIO_EXE_PATH)
-                if ($icon -ne $null) {
-                    $bmp = $icon.ToBitmap()
-                    $ms = New-Object System.IO.MemoryStream
-                    $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-                    $bytes = $ms.ToArray()
-                    $ms.Dispose()
-                    $bmp.Dispose()
-                    $icon.Dispose()
-                    [Convert]::ToBase64String($bytes)
-                } else {
-                    ''
-                }
-            } catch {
-                ''
-            }
-        "#;
-
-        match run_powershell_env(script, &[("AIO_EXE_PATH", &exe_path)]) {
-            Ok(base64) if !base64.is_empty() => Ok(Some(base64)),
-            _ => Ok(None),
-        }
+        let mut map = extract_process_icons_batch(vec![exe_path.clone()]);
+        Ok(map.remove(&exe_path))
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Batch-extract process icons as base64-encoded PNG strings, backed by a 1-hour TTL cache.
+#[tauri::command]
+pub async fn get_process_icons(
+    exe_paths: Vec<String>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    tokio::task::spawn_blocking(move || Ok(extract_process_icons_batch(exe_paths)))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
 }
 
 /// Kills a process by PID. Returns success message or error.
@@ -620,24 +747,65 @@ pub async fn set_process_affinity(pid: u32, mask: u64) -> Result<String, String>
 }
 
 /// Enable or disable Windows Efficiency Mode (EcoQoS) for a process.
-/// Only available on Windows 11 — uses SetProcessInformation with ProcessPowerThrottling.
+/// Uses Win32 OpenProcess + SetProcessInformation (ProcessPowerThrottling) + SetPriorityClass.
 #[tauri::command]
 pub async fn set_efficiency_mode(pid: u32, enabled: bool) -> Result<String, String> {
+    validate_protected_process(pid, None)?;
+
     tokio::task::spawn_blocking(move || {
-        let priority = if enabled { "BelowNormal" } else { "Normal" };
-        let script = format!(
-            r#"$p = Get-Process -Id {} -ErrorAction Stop; $p.PriorityClass = '{}'; 'OK'"#,
-            pid, priority
-        );
-        match run_powershell(&script) {
-            Ok(output) if output.contains("OK") => Ok(format!(
-                "Efficiency mode {} for PID {}",
-                if enabled { "enabled" } else { "disabled" },
-                pid
-            )),
-            Ok(output) => Err(format!("Unexpected output: {}", output)),
-            Err(e) => Err(format!("Failed to set efficiency mode: {}", e)),
+        let raw_handle = unsafe { OpenProcess(PROCESS_SET_INFORMATION, 0, pid) };
+        if raw_handle == 0 {
+            let err = unsafe { GetLastError() };
+            return Err(format!(
+                "Failed to open process PID {} for Efficiency Mode (Win32 error {})",
+                pid, err
+            ));
         }
+        let handle = ScopedHandle(raw_handle);
+
+        let throttling = ProcessPowerThrottlingState {
+            version: 1,
+            control_mask: 1,
+            state_mask: if enabled { 1 } else { 0 },
+        };
+
+        let throttle_ok = unsafe {
+            SetProcessInformation(
+                handle.0,
+                PROCESS_POWER_THROTTLING,
+                &throttling as *const ProcessPowerThrottlingState as *const core::ffi::c_void,
+                std::mem::size_of::<ProcessPowerThrottlingState>() as u32,
+            )
+        };
+        if throttle_ok == 0 {
+            let err = unsafe { GetLastError() };
+            if err != ERROR_INVALID_PARAMETER {
+                return Err(format!(
+                    "Failed to apply EcoQoS power throttling to PID {} (Win32 error {})",
+                    pid, err
+                ));
+            }
+        }
+
+        let priority_class = if enabled {
+            IDLE_PRIORITY_CLASS
+        } else {
+            NORMAL_PRIORITY_CLASS
+        };
+        let prio_ok = unsafe { SetPriorityClass(handle.0, priority_class) };
+        if prio_ok == 0 {
+            let err = unsafe { GetLastError() };
+            return Err(format!(
+                "Failed to set priority class for PID {} (Win32 error {})",
+                pid, err
+            ));
+        }
+
+        Ok(format!(
+            "Efficiency mode {} for PID {}",
+            if enabled { "enabled" } else { "disabled" },
+            pid
+        ))
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -800,5 +968,88 @@ mod tests {
         assert!(suspend_process(0).await.is_err());
         assert!(suspend_process(4).await.is_err());
         assert!(suspend_process(std::process::id()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_efficiency_mode_blocks_protected_pids() {
+        assert!(set_efficiency_mode(0, true).await.is_err());
+        assert!(set_efficiency_mode(4, true).await.is_err());
+        assert!(set_efficiency_mode(std::process::id(), true).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_process_icon_cache_hits_and_misses() {
+        let cache = get_icon_cache();
+        let hit_key = "__unit_test_cached_hit__.exe";
+        let miss_key = "__unit_test_cached_miss__.exe";
+        cache.set(hit_key, Some("iVBORw0KGgo=".to_string()));
+        cache.set(miss_key, None);
+
+        let batch = get_process_icons(vec![
+            hit_key.to_string(),
+            miss_key.to_string(),
+            "".to_string(),
+        ])
+        .await
+        .expect("get_process_icons should succeed");
+
+        assert_eq!(batch.get(hit_key), Some(&"iVBORw0KGgo=".to_string()));
+        assert!(!batch.contains_key(miss_key));
+
+        let single_hit = get_process_icon(hit_key.to_string())
+            .await
+            .expect("get_process_icon hit");
+        assert_eq!(single_hit, Some("iVBORw0KGgo=".to_string()));
+
+        let single_miss = get_process_icon(miss_key.to_string())
+            .await
+            .expect("get_process_icon miss");
+        assert_eq!(single_miss, None);
+    }
+
+    #[tokio::test]
+    async fn test_live_batch_icon_extraction_and_ecoqos_win32() {
+        let cmd_exe = crate::utils::powershell::system32_exe("cmd.exe")
+            .to_string_lossy()
+            .to_string();
+        let missing_exe = r"C:\Windows\System32\__definitely_nonexistent_binary__.exe".to_string();
+
+        let icons = get_process_icons(vec![cmd_exe.clone(), missing_exe.clone()])
+            .await
+            .expect("batch icon extraction should succeed");
+        assert!(
+            icons.get(&cmd_exe).map(|s| s.len() > 32).unwrap_or(false),
+            "cmd.exe should yield a non-empty base64 PNG icon"
+        );
+        assert!(!icons.contains_key(&missing_exe));
+        // Negative result should now be cached as Some(None)
+        assert_eq!(get_icon_cache().get(&missing_exe), Some(None));
+
+        // Spawn a short-lived benign child process to verify Win32 EcoQoS FFI end-to-end
+        use std::os::windows::process::CommandExt;
+        let mut child = std::process::Command::new(&cmd_exe)
+            .args(["/C", "ping", "-n", "10", "127.0.0.1"])
+            .creation_flags(0x08000000)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn benign child process");
+
+        let child_pid = child.id();
+        let enable_res = set_efficiency_mode(child_pid, true).await;
+        let disable_res = set_efficiency_mode(child_pid, false).await;
+        let _ = child.kill();
+        let _ = child.wait();
+
+        assert!(
+            enable_res.is_ok(),
+            "EcoQoS enable should succeed on child PID: {:?}",
+            enable_res
+        );
+        assert!(
+            disable_res.is_ok(),
+            "EcoQoS disable should succeed on child PID: {:?}",
+            disable_res
+        );
     }
 }

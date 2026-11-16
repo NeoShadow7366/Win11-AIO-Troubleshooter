@@ -103,19 +103,27 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // Spawn background task to update tray tooltip with CPU/RAM stats
+            // Spawn background task to update tray tooltip with CPU/RAM stats using shared System state
             let app_handle = app.handle().clone();
+            let tray_sys = app.state::<Arc<Mutex<System>>>().inner().clone();
             std::thread::spawn(move || {
-                let mut sys = System::new();
                 loop {
                     std::thread::sleep(std::time::Duration::from_secs(3));
-                    sys.refresh_cpu_usage();
-                    sys.refresh_memory();
-
-                    let cpu = sys.global_cpu_usage();
-                    let ram_used = sys.used_memory() as f64 / (1024.0 * 1024.0 * 1024.0);
-                    let ram_total = sys.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0);
-                    let ram_pct = if ram_total > 0.0 { (ram_used / ram_total) * 100.0 } else { 0.0 };
+                    let (cpu, ram_used, ram_total) = {
+                        let mut sys = tray_sys.lock().unwrap_or_else(|e| e.into_inner());
+                        sys.refresh_cpu_usage();
+                        sys.refresh_memory();
+                        (
+                            sys.global_cpu_usage(),
+                            sys.used_memory() as f64 / (1024.0 * 1024.0 * 1024.0),
+                            sys.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0),
+                        )
+                    };
+                    let ram_pct = if ram_total > 0.0 {
+                        (ram_used / ram_total) * 100.0
+                    } else {
+                        0.0
+                    };
 
                     let tooltip = format!(
                         "AIO Troubleshooter\nCPU: {:.0}%  |  RAM: {:.1}/{:.0} GB ({:.0}%)",
@@ -159,6 +167,7 @@ pub fn run() {
             commands::processes::get_processes,
             commands::processes::get_process_details,
             commands::processes::get_process_icon,
+            commands::processes::get_process_icons,
             commands::processes::kill_process,
             commands::processes::kill_process_tree,
             commands::processes::set_process_priority,
@@ -227,6 +236,7 @@ pub fn run() {
             commands::health_score::get_health_score,
             commands::startup_manager::get_startup_items,
             commands::startup_manager::toggle_startup_item,
+            commands::startup_manager::get_boot_performance,
             commands::network_diagnostics::get_network_interfaces,
             commands::network_diagnostics::enable_adapter,
             commands::network_diagnostics::disable_adapter,
