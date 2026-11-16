@@ -24,6 +24,7 @@ vi.mock("./ToastProvider", () => ({
 
 vi.mock("./Layout", () => ({
   useAdmin: () => ({ isAdmin: true, promptAdmin: vi.fn() }),
+  useNavigate: () => vi.fn(),
 }));
 
 vi.mock("./CrashInvestigation", () => ({
@@ -137,5 +138,67 @@ describe("BsodAnalyzer component", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Inspect Process →" }));
     expect(navigateWithIntent).toHaveBeenCalledWith("processes", { query: "game.exe" });
+  });
+
+  it("renders bug_check_name, stack_modules deep-link chips, and ErrorInsightCard guided solutions", async () => {
+    const navigateWithIntent = vi.fn();
+    vi.mocked(api.events.analyzeDump).mockResolvedValueOnce({
+      bug_check_code: "0x00000116",
+      bug_check_name: "VIDEO_TDR_FAILURE",
+      bug_check_description: "Attempt to reset the display driver and recover from timeout failed.",
+      timestamp: "2026-09-21 10:15:00",
+      parameters: ["0xfffffa8001", "0xfffff88002"],
+      faulting_module: "amdkmdag.sys",
+      process_at_crash: "System",
+      system_uptime: "3 days, 11 hours",
+      dump_type: "Small Memory Dump (256 KB)",
+      os_version: "Windows 11 24H2 (26100)",
+      stack_modules: ["dxgkrnl.sys", "watchdog.sys"],
+      unloaded_modules: ["dump_stornvme.sys"],
+      raw_output: "MDMP native analysis",
+    });
+
+    render(
+      <NavigationIntentContext.Provider
+        value={{ intent: null, navigateWithIntent, clearIntent: vi.fn() }}
+      >
+        <BsodAnalyzer />
+      </NavigationIntentContext.Provider>
+    );
+
+    fireEvent.click(await screen.findByText("092026-10234-01.dmp"));
+
+    // Verify bug_check_name, os_version, and system_uptime
+    expect((await screen.findAllByText("VIDEO_TDR_FAILURE")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Windows 11 24H2 (26100)")).toBeInTheDocument();
+    expect(screen.getByText("3 days, 11 hours")).toBeInTheDocument();
+
+    // Verify stack_modules and unloaded_modules chips + 1-click DriverManager deep-link
+    const dxgChip = screen.getByRole("button", { name: /dxgkrnl\.sys/i });
+    expect(dxgChip).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /watchdog\.sys/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /dump_stornvme\.sys/i })).toBeInTheDocument();
+
+    fireEvent.click(dxgChip);
+    expect(navigateWithIntent).toHaveBeenCalledWith("drivers", { query: "dxgkrnl" });
+
+    // Verify ErrorInsightCard plain explanation and actionable solutions
+    expect(
+      screen.getByRole("region", { name: /Diagnostic insight for 0x00000116/i })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Inspect Display Drivers")).toBeInTheDocument();
+    expect(screen.getByText("Run SFC System File Scan")).toBeInTheDocument();
+  });
+
+  it("renders ErrorInsightCard when selecting a BSOD Event History record", async () => {
+    render(<BsodAnalyzer />);
+
+    const bsodCard = await screen.findByText("0x0000003B");
+    fireEvent.click(bsodCard);
+
+    expect(
+      await screen.findByRole("region", { name: /Diagnostic insight for 0x0000003B/i })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Audit Display & Audio Drivers")).toBeInTheDocument();
   });
 });

@@ -106,4 +106,98 @@ describe("HardwareHealth component", () => {
       expect(api.hardware.getHardwareHealth).toHaveBeenCalledTimes(2);
     });
   });
+
+  it('renders "Sensor N/A" when gpu_info.temperature_c is null and never shows 0°C', async () => {
+    vi.mocked(api.hardware.getHardwareHealth).mockResolvedValueOnce({
+      ...sampleData,
+      cpu_temps: [],
+      gpu_info: {
+        name: "AMD Radeon RX 7900 XTX",
+        temperature_c: null,
+        utilization_pct: 15,
+        fan_speed_pct: null,
+      },
+      disk_health: [
+        {
+          ...sampleData.disk_health[0],
+          temperature_c: null,
+        },
+      ],
+    });
+
+    render(<HardwareHealth />);
+
+    expect(await screen.findByText("AMD Radeon RX 7900 XTX")).toBeInTheDocument();
+    expect(screen.getAllByText("Sensor N/A").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText("0°C")).not.toBeInTheDocument();
+  });
+
+  it("renders Battery Wear % card and WHEA Hardware Error summary when present", async () => {
+    vi.mocked(api.hardware.getHardwareHealth).mockResolvedValueOnce({
+      ...sampleData,
+      battery: {
+        present: true,
+        status: "Discharging",
+        charge_percent: 78,
+        design_capacity_mwh: 60000,
+        full_charge_capacity_mwh: 45000,
+        wear_percent: 25,
+        cycle_count: 312,
+        power_rate_mw: 18500,
+      },
+      whea_errors: {
+        total_count: 3,
+        fatal_count: 1,
+        corrected_count: 2,
+        recent_entries: [
+          {
+            timestamp: "2026-11-15 19:10:00",
+            event_id: 18,
+            error_source: "Machine Check Exception",
+            component: "Processor Core",
+            message: "A fatal hardware error has occurred. Component: Processor Core.",
+          },
+        ],
+      },
+    });
+
+    render(<HardwareHealth />);
+
+    // Battery Health & Wear assertions
+    expect(await screen.findByText("Battery Health & Wear")).toBeInTheDocument();
+    expect(screen.getByText("78% Charged")).toBeInTheDocument();
+    expect(screen.getByText("Discharging")).toBeInTheDocument();
+    expect(screen.getByText("25% Wear · Warning")).toBeInTheDocument();
+    expect(screen.getByText("312")).toBeInTheDocument();
+    expect(screen.getByText("18.5 W")).toBeInTheDocument();
+
+    // WHEA Hardware Error Monitor assertions
+    expect(screen.getByText("WHEA Hardware Error Monitor")).toBeInTheDocument();
+    expect(screen.getByText("3 WHEA Hardware Errors Recorded")).toBeInTheDocument();
+
+    // Expand recent WHEA entries
+    const expandBtn = screen.getByRole("button", { name: /Recent WHEA Error Entries \(1\)/i });
+    fireEvent.click(expandBtn);
+    expect(
+      await screen.findByText(/A fatal hardware error has occurred/i)
+    ).toBeInTheDocument();
+  });
+
+  it("renders healthy green WHEA summary when total_count is 0", async () => {
+    vi.mocked(api.hardware.getHardwareHealth).mockResolvedValueOnce({
+      ...sampleData,
+      whea_errors: {
+        total_count: 0,
+        fatal_count: 0,
+        corrected_count: 0,
+        recent_entries: [],
+      },
+    });
+
+    render(<HardwareHealth />);
+
+    expect(
+      await screen.findByText("0 Hardware Bus/CPU Errors (Healthy)")
+    ).toBeInTheDocument();
+  });
 });

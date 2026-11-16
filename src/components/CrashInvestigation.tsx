@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
-import { usePageVisible } from "./Layout";
+import * as LayoutModule from "./Layout";
 import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import { open } from "@tauri-apps/plugin-shell";
 import {
@@ -18,15 +18,31 @@ import {
   CircuitBoard,
   Info,
   XCircle,
+  Wrench,
+  Loader2,
+  Lock,
 } from "lucide-react";
 import type { CrashInvestigation, CrashHypothesis, CrashDumpConfig, UnexpectedShutdown, WerReport, DriverChange } from "../types";
+
+function useSafeAdmin(): { isAdmin: boolean; promptAdmin: () => void } {
+  let hook: (() => { isAdmin: boolean; promptAdmin: () => void }) | null = null;
+  try {
+    const candidate = (LayoutModule as unknown as Record<string, unknown>).useAdmin;
+    if (typeof candidate === "function") {
+      hook = candidate as () => { isAdmin: boolean; promptAdmin: () => void };
+    }
+  } catch {
+    hook = null;
+  }
+  return hook ? hook() : { isAdmin: true, promptAdmin: () => {} };
+}
 
 /* ─── Main Component ─── */
 export default function CrashInvestigationPanel() {
   const [data, setData] = useState<CrashInvestigation | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const isVisible = usePageVisible("bsod");
+  const isVisible = LayoutModule.usePageVisible("bsod");
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
@@ -44,6 +60,9 @@ export default function CrashInvestigationPanel() {
     try {
       const result = await api.diagnostics.runCrashInvestigation();
       setData(result);
+      if (!result.dump_config.dump_enabled || result.dump_config.issues.length > 0) {
+        setShowConfig(true);
+      }
     } catch (err) {
       const msg = String(err);
       setError(msg);
@@ -75,7 +94,7 @@ export default function CrashInvestigationPanel() {
   if (error || !data) {
     return (
       <div className="glass-panel p-8 text-center">
-        <AlertOctagon className="w-10 h-10 text-red-400 mx-auto mb-3" />
+        <AlertOctagon className="w-10 h-10 text-danger mx-auto mb-3" />
         <p className="text-sm text-text-secondary mb-3">Failed to run crash investigation</p>
         <p className="text-xs text-text-tertiary mb-4">{error}</p>
         <button onClick={fetchData} className="px-4 py-2 rounded-lg bg-accent/10 text-accent text-sm hover:bg-accent/20 transition-colors">
@@ -90,10 +109,10 @@ export default function CrashInvestigationPanel() {
   return (
     <div className="flex flex-col gap-4 animate-fade-in">
       {/* Summary Banner */}
-      <div className={`glass-panel p-4 border-l-4 ${hasIssues ? "border-l-amber-400" : "border-l-emerald-400"}`}>
+      <div className={`glass-panel p-4 border-l-4 ${hasIssues ? "border-l-warning" : "border-l-success"}`}>
         <div className="flex items-start gap-3">
-          <div className={`flex items-center justify-center w-10 h-10 rounded-lg shrink-0 ${hasIssues ? "bg-amber-400/10" : "bg-emerald-400/10"}`}>
-            {hasIssues ? <AlertTriangle className="w-5 h-5 text-amber-400" /> : <CheckCircle2 className="w-5 h-5 text-emerald-400" />}
+          <div className={`flex items-center justify-center w-10 h-10 rounded-lg shrink-0 ${hasIssues ? "bg-warning/10" : "bg-success/10"}`}>
+            {hasIssues ? <AlertTriangle className="w-5 h-5 text-warning" /> : <CheckCircle2 className="w-5 h-5 text-success" />}
           </div>
           <div className="flex-1 min-w-0">
             <h3 className="text-sm font-semibold text-text-primary mb-1">
@@ -143,8 +162,8 @@ export default function CrashInvestigationPanel() {
           </h2>
           <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
             data.dump_config.dump_enabled
-              ? data.dump_config.issues.length > 0 ? "bg-amber-400/10 text-amber-400" : "bg-emerald-400/10 text-emerald-400"
-              : "bg-red-400/10 text-red-400"
+              ? data.dump_config.issues.length > 0 ? "bg-warning/15 text-warning" : "bg-success/15 text-success"
+              : "bg-danger/15 text-danger"
           }`}>
             {data.dump_config.dump_enabled
               ? data.dump_config.issues.length > 0 ? `${data.dump_config.issues.length} issue(s)` : "OK"
@@ -153,7 +172,7 @@ export default function CrashInvestigationPanel() {
           {showConfig ? <ChevronUp className="w-4 h-4 text-text-secondary" /> : <ChevronDown className="w-4 h-4 text-text-secondary" />}
         </button>
         <div className={`overflow-hidden transition-all duration-300 ${showConfig ? "max-h-[1000px] opacity-100" : "max-h-0 opacity-0"}`}>
-          <DumpConfigPanel config={data.dump_config} />
+          <DumpConfigPanel config={data.dump_config} onRepairComplete={fetchData} />
         </div>
       </section>
 
@@ -168,7 +187,7 @@ export default function CrashInvestigationPanel() {
             Unexpected Shutdowns
           </h2>
           <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
-            data.unexpected_shutdowns.length > 0 ? "bg-red-400/10 text-red-400" : "bg-emerald-400/10 text-emerald-400"
+            data.unexpected_shutdowns.length > 0 ? "bg-danger/15 text-danger" : "bg-success/15 text-success"
           }`}>
             {data.unexpected_shutdowns.length} event{data.unexpected_shutdowns.length !== 1 ? "s" : ""}
           </span>
@@ -229,9 +248,9 @@ function HypothesisCard({ hypothesis, expanded, onToggle }: {
   onToggle: () => void;
 }) {
   const confidenceColor = {
-    High: "text-red-400 bg-red-400/10 border-red-400/20",
-    Medium: "text-amber-400 bg-amber-400/10 border-amber-400/20",
-    Low: "text-blue-400 bg-blue-400/10 border-blue-400/20",
+    High: "text-danger bg-danger/10 border-danger/20",
+    Medium: "text-warning bg-warning/10 border-warning/20",
+    Low: "text-accent bg-accent/10 border-accent/20",
   }[hypothesis.confidence] || "text-text-secondary bg-surface-hover border-border";
 
   const confidenceIcon = {
@@ -285,7 +304,7 @@ function HypothesisCard({ hypothesis, expanded, onToggle }: {
               <ol className="space-y-1.5">
                 {hypothesis.recommended_actions.map((a, i) => (
                   <li key={i} className="flex items-start gap-2 text-xs text-text-secondary">
-                    <span className="text-emerald-400 font-bold shrink-0 w-4 text-right">{i + 1}.</span>
+                    <span className="text-success font-bold shrink-0 w-4 text-right">{i + 1}.</span>
                     <span>{a}</span>
                   </li>
                 ))}
@@ -312,7 +331,39 @@ function HypothesisCard({ hypothesis, expanded, onToggle }: {
 }
 
 /* ─── Dump Config Panel ─── */
-function DumpConfigPanel({ config }: { config: CrashDumpConfig }) {
+function DumpConfigPanel({
+  config,
+  onRepairComplete,
+}: {
+  config: CrashDumpConfig;
+  onRepairComplete: () => void;
+}) {
+  const { isAdmin, promptAdmin } = useSafeAdmin();
+  const { showToast } = useToast();
+  const [repairing, setRepairing] = useState(false);
+
+  const needsRepair = !config.dump_enabled || config.issues.length > 0;
+
+  const handleRepair = async () => {
+    if (!isAdmin) {
+      promptAdmin();
+      return;
+    }
+    setRepairing(true);
+    try {
+      const msg = await api.diagnostics.repairCrashDumpConfig();
+      showToast(msg || "Crash dump & pagefile configuration repaired", "success");
+      onRepairComplete();
+    } catch (err) {
+      showToast(
+        `Failed to repair crash dump config: ${err instanceof Error ? err.message : String(err)}`,
+        "error"
+      );
+    } finally {
+      setRepairing(false);
+    }
+  };
+
   return (
     <div className="glass-panel p-4">
       <div className="grid grid-cols-2 gap-3 mb-4">
@@ -334,12 +385,12 @@ function DumpConfigPanel({ config }: { config: CrashDumpConfig }) {
       </div>
 
       {config.issues.length > 0 && (
-        <div className="mt-3 p-3 rounded-lg bg-amber-400/5 border border-amber-400/20">
-          <h5 className="text-[10px] font-semibold text-amber-400 uppercase tracking-wider mb-2">Issues</h5>
+        <div className="mt-3 p-3 rounded-lg bg-warning/10 border border-warning/25">
+          <h5 className="text-[10px] font-semibold text-warning uppercase tracking-wider mb-2">Issues</h5>
           <ul className="space-y-1">
             {config.issues.map((issue, i) => (
-              <li key={i} className="flex items-start gap-2 text-xs text-amber-300/80">
-                <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+              <li key={i} className="flex items-start gap-2 text-xs text-warning">
+                <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-warning" />
                 {issue}
               </li>
             ))}
@@ -360,15 +411,44 @@ function DumpConfigPanel({ config }: { config: CrashDumpConfig }) {
           </ul>
         </div>
       )}
+
+      {needsRepair && (
+        <div className="mt-4 pt-3 border-t border-border flex items-center justify-between gap-3 flex-wrap">
+          <span className="text-xs text-text-secondary">
+            Enable Small Memory Dumps (256 KB), `%SystemRoot%\Minidump`, and system-managed pagefile in 1 click.
+          </span>
+          <button
+            type="button"
+            onClick={handleRepair}
+            disabled={repairing}
+            className="inline-flex items-center gap-2 h-9 px-4 rounded-lg text-xs font-semibold
+                       bg-accent text-on-accent hover:bg-accent-hover disabled:opacity-50
+                       transition-all shrink-0 cursor-pointer"
+          >
+            {repairing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Wrench className="w-3.5 h-3.5" />
+            )}
+            <span>Fix Crash Dump & Pagefile Config</span>
+            {!isAdmin && (
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-on-accent/15 text-on-accent">
+                <Lock className="w-2.5 h-2.5" />
+                Admin
+              </span>
+            )}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
 function ConfigItem({ label, value, status }: { label: string; value: string; status: "ok" | "warning" | "error" | "neutral" }) {
   const statusColor = {
-    ok: "text-emerald-400",
-    warning: "text-amber-400",
-    error: "text-red-400",
+    ok: "text-success",
+    warning: "text-warning",
+    error: "text-danger",
     neutral: "text-text-secondary",
   }[status];
 
@@ -387,7 +467,7 @@ function ShutdownsList({ shutdowns }: { shutdowns: UnexpectedShutdown[] }) {
   if (shutdowns.length === 0) {
     return (
       <div className="glass-panel p-6 text-center">
-        <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto mb-2" />
+        <CheckCircle2 className="w-8 h-8 text-success mx-auto mb-2" />
         <p className="text-sm text-text-secondary">No unexpected shutdowns detected</p>
         <p className="text-xs text-text-tertiary mt-1">Your system hasn't experienced any Kernel-Power 41 events</p>
       </div>
@@ -402,18 +482,18 @@ function ShutdownsList({ shutdowns }: { shutdowns: UnexpectedShutdown[] }) {
             onClick={() => setExpandedIdx(expandedIdx === i ? null : i)}
             className="flex items-center gap-3 w-full text-left px-4 py-3 hover:bg-surface-hover transition-colors"
           >
-            <div className={`w-2 h-2 rounded-full shrink-0 ${s.has_matching_dump ? "bg-amber-400" : "bg-red-400"}`} />
+            <div className={`w-2 h-2 rounded-full shrink-0 ${s.has_matching_dump ? "bg-warning" : "bg-danger"}`} />
             <span className="text-xs text-text-tertiary font-mono shrink-0 w-[140px]">{s.date}</span>
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-hover text-text-secondary font-mono shrink-0">
               ID {s.event_id}
             </span>
             {s.bugcheck_code && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-400/10 text-red-400 font-mono shrink-0">
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-danger/10 text-danger font-mono shrink-0">
                 {s.bugcheck_code}
               </span>
             )}
             {!s.has_matching_dump && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/10 text-amber-400 shrink-0">
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-warning/10 text-warning shrink-0">
                 No dump
               </span>
             )}
@@ -439,7 +519,7 @@ function WerReportsList({ reports }: { reports: WerReport[] }) {
   if (reports.length === 0) {
     return (
       <div className="glass-panel p-6 text-center">
-        <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto mb-2" />
+        <CheckCircle2 className="w-8 h-8 text-success mx-auto mb-2" />
         <p className="text-sm text-text-secondary">No Windows Error Reports found</p>
       </div>
     );
@@ -487,7 +567,7 @@ function DriverChangesList({ changes }: { changes: DriverChange[] }) {
   if (changes.length === 0) {
     return (
       <div className="glass-panel p-6 text-center">
-        <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto mb-2" />
+        <CheckCircle2 className="w-8 h-8 text-success mx-auto mb-2" />
         <p className="text-sm text-text-secondary">No recent driver changes detected</p>
       </div>
     );

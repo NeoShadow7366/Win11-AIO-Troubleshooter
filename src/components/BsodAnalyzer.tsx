@@ -22,6 +22,8 @@ import {
 import type { MinidumpInfo, BsodRecord, DumpAnalysis } from "../types";
 import { useAdmin } from "./Layout";
 import { useNavigationIntent } from "../hooks/useNavigationIntent";
+import { matchBugCheckInsight } from "../utils/errorSignatures";
+import ErrorInsightCard from "./ErrorInsightCard";
 import CrashInvestigation from "./CrashInvestigation";
 
 type BsodTab = "analysis" | "investigation";
@@ -461,18 +463,31 @@ export default function BsodAnalyzer({ embeddedInHub = false }: { embeddedInHub?
                     <Loader2 className="w-8 h-8 text-accent animate-spin" />
                     <span className="text-[13px] text-text-tertiary">Analyzing dump file...</span>
                   </div>
-                ) : analysis ? (
+                ) : analysis ? (() => {
+                  const resolvedInsight = analysis.insight ?? matchBugCheckInsight(analysis.bug_check_code);
+                  const resolvedBugCheckName = analysis.bug_check_name || resolvedInsight?.name || null;
+                  const stackModules = analysis.stack_modules ?? [];
+                  const unloadedModules = analysis.unloaded_modules ?? [];
+
+                  return (
                   <div className="flex flex-col gap-5">
                     {/* Bug Check Code - Prominent */}
                     <div className="glass-panel p-5 border-l-2 border-l-danger/50">
                       <div className="flex items-center gap-3 mb-3">
-                        <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-danger/15">
+                        <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-danger/15 shrink-0">
                           <AlertOctagon className="w-5 h-5 text-danger" />
                         </div>
-                        <div>
-                          <span className="text-[18px] font-bold font-mono text-danger/90 tracking-wider">
-                            {analysis.bug_check_code || "Unknown"}
-                          </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2.5 flex-wrap">
+                            <span className="text-[18px] font-bold font-mono text-danger tracking-wider">
+                              {analysis.bug_check_code || "Unknown"}
+                            </span>
+                            {resolvedBugCheckName && (
+                              <span className="text-[12.5px] font-semibold font-mono px-2 py-0.5 rounded-md bg-danger/10 text-danger border border-danger/25">
+                                {resolvedBugCheckName}
+                              </span>
+                            )}
+                          </div>
                           <div className="flex items-center gap-2 mt-0.5">
                             {analysis.dump_type && (
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-hover text-text-tertiary font-medium">
@@ -488,6 +503,11 @@ export default function BsodAnalyzer({ embeddedInHub = false }: { embeddedInHub?
                         </p>
                       )}
                     </div>
+
+                    {/* Guided Error Insight & Actionable Fixes */}
+                    {resolvedInsight && (
+                      <ErrorInsightCard insight={resolvedInsight} />
+                    )}
 
                     {/* Details Grid */}
                     <div className="grid grid-cols-2 gap-3">
@@ -542,7 +562,94 @@ export default function BsodAnalyzer({ embeddedInHub = false }: { embeddedInHub?
                           value={analysis.os_version}
                         />
                       )}
+                      {analysis.system_uptime && (
+                        <AnalysisField
+                          icon={<Clock className="w-3.5 h-3.5" />}
+                          label="System Uptime"
+                          value={analysis.system_uptime}
+                        />
+                      )}
                     </div>
+
+                    {/* Kernel Stack Modules */}
+                    {stackModules.length > 0 && (
+                      <div>
+                        <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2 flex items-center gap-2">
+                          <Cpu className="w-3.5 h-3.5" />
+                          Kernel Stack Modules
+                        </h4>
+                        <div className="flex flex-wrap gap-1.5">
+                          {stackModules.map((mod, i) => {
+                            const isSys = /\.sys$/i.test(mod);
+                            return isSys ? (
+                              <button
+                                key={`${mod}-${i}`}
+                                type="button"
+                                onClick={() =>
+                                  navigateWithIntent("drivers", {
+                                    query: mod.replace(/\.sys$/i, ""),
+                                  })
+                                }
+                                title={`Inspect ${mod} in Driver Manager`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] font-mono
+                                           bg-accent/10 text-accent border border-accent/25 hover:bg-accent/20 transition-colors cursor-pointer"
+                              >
+                                <span>{mod}</span>
+                                <ChevronRight className="w-3 h-3 opacity-75" />
+                              </button>
+                            ) : (
+                              <span
+                                key={`${mod}-${i}`}
+                                className="inline-flex items-center px-2.5 py-1 rounded-md text-[11.5px] font-mono
+                                           bg-surface text-text-secondary border border-border"
+                              >
+                                {mod}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Recently Unloaded Modules */}
+                    {unloadedModules.length > 0 && (
+                      <div>
+                        <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2 flex items-center gap-2">
+                          <Cpu className="w-3.5 h-3.5" />
+                          Recently Unloaded Modules
+                        </h4>
+                        <div className="flex flex-wrap gap-1.5">
+                          {unloadedModules.map((mod, i) => {
+                            const isSys = /\.sys$/i.test(mod);
+                            return isSys ? (
+                              <button
+                                key={`${mod}-${i}`}
+                                type="button"
+                                onClick={() =>
+                                  navigateWithIntent("drivers", {
+                                    query: mod.replace(/\.sys$/i, ""),
+                                  })
+                                }
+                                title={`Inspect ${mod} in Driver Manager`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] font-mono
+                                           bg-warning/10 text-warning border border-warning/25 hover:bg-warning/20 transition-colors cursor-pointer"
+                              >
+                                <span>{mod}</span>
+                                <ChevronRight className="w-3 h-3 opacity-75" />
+                              </button>
+                            ) : (
+                              <span
+                                key={`${mod}-${i}`}
+                                className="inline-flex items-center px-2.5 py-1 rounded-md text-[11.5px] font-mono
+                                           bg-surface text-text-secondary border border-border"
+                              >
+                                {mod}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Bug Check Parameters */}
                     {analysis.parameters.length > 0 && (
@@ -596,7 +703,8 @@ export default function BsodAnalyzer({ embeddedInHub = false }: { embeddedInHub?
                       </div>
                     </div>
                   </div>
-                ) : (
+                  );
+                })() : (
                   <div className="flex items-center justify-center h-full text-text-tertiary text-[13px]">
                     Analysis unavailable
                   </div>
@@ -641,69 +749,86 @@ export default function BsodAnalyzer({ embeddedInHub = false }: { embeddedInHub?
 
               {/* BSOD Content */}
               <div className="flex-1 overflow-y-auto p-4">
-                <div className="flex flex-col gap-5">
-                  {/* Bug Check Code */}
-                  <div className="glass-panel p-5 border-l-2 border-l-danger/50">
-                    <div className="flex items-center gap-3 mb-3">
-                      <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-danger/15">
-                        <AlertOctagon className="w-5 h-5 text-danger" />
+                {(() => {
+                  const selectedRecord = bsods[selectedBsod!];
+                  const bsodInsight = matchBugCheckInsight(selectedRecord.bugcheck_code);
+                  return (
+                    <div className="flex flex-col gap-5">
+                      {/* Bug Check Code */}
+                      <div className="glass-panel p-5 border-l-2 border-l-danger/50">
+                        <div className="flex items-center gap-3 mb-3 flex-wrap">
+                          <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-danger/15 shrink-0">
+                            <AlertOctagon className="w-5 h-5 text-danger" />
+                          </div>
+                          <div className="flex items-center gap-2.5 flex-wrap">
+                            <span className="text-[18px] font-bold font-mono text-danger tracking-wider">
+                              {selectedRecord.bugcheck_code}
+                            </span>
+                            {bsodInsight?.name && (
+                              <span className="text-[12.5px] font-semibold font-mono px-2 py-0.5 rounded-md bg-danger/10 text-danger border border-danger/25">
+                                {bsodInsight.name}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {selectedRecord.description && (
+                          <p className="text-[12.5px] text-text-secondary leading-relaxed">
+                            {selectedRecord.description}
+                          </p>
+                        )}
                       </div>
-                      <span className="text-[18px] font-bold font-mono text-danger/90 tracking-wider">
-                        {bsods[selectedBsod!].bugcheck_code}
-                      </span>
-                    </div>
-                    {bsods[selectedBsod!].description && (
-                      <p className="text-[12.5px] text-text-secondary leading-relaxed">
-                        {bsods[selectedBsod!].description}
-                      </p>
-                    )}
-                  </div>
 
-                  {/* Details Grid */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <AnalysisField
-                      icon={<Clock className="w-3.5 h-3.5" />}
-                      label="Date"
-                      value={bsods[selectedBsod!].date}
-                    />
-                    <AnalysisField
-                      icon={<Hash className="w-3.5 h-3.5" />}
-                      label="Bug Check Code"
-                      value={bsods[selectedBsod!].bugcheck_code}
-                      highlight
-                    />
-                  </div>
+                      {bsodInsight && (
+                        <ErrorInsightCard insight={bsodInsight} />
+                      )}
 
-                  {/* Parameters */}
-                  {bsods[selectedBsod!].parameters && (
-                    <div>
-                      <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2 flex items-center gap-2">
-                        <Hash className="w-3.5 h-3.5" />
-                        Parameters
-                      </h4>
-                      <div className="bg-surface rounded-lg px-3 py-2.5 border border-border">
-                        <p className="text-[12px] text-accent/70 font-mono break-all">
-                          {bsods[selectedBsod!].parameters}
-                        </p>
+                      {/* Details Grid */}
+                      <div className="grid grid-cols-2 gap-3">
+                        <AnalysisField
+                          icon={<Clock className="w-3.5 h-3.5" />}
+                          label="Date"
+                          value={selectedRecord.date}
+                        />
+                        <AnalysisField
+                          icon={<Hash className="w-3.5 h-3.5" />}
+                          label="Bug Check Code"
+                          value={selectedRecord.bugcheck_code}
+                          highlight
+                        />
+                      </div>
+
+                      {/* Parameters */}
+                      {selectedRecord.parameters && (
+                        <div>
+                          <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2 flex items-center gap-2">
+                            <Hash className="w-3.5 h-3.5" />
+                            Parameters
+                          </h4>
+                          <div className="bg-surface rounded-lg px-3 py-2.5 border border-border">
+                            <p className="text-[12px] text-accent/70 font-mono break-all">
+                              {selectedRecord.parameters}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Troubleshooting Tips */}
+                      <div>
+                        <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2">
+                          Troubleshooting
+                        </h4>
+                        <div className="glass-panel p-3.5 flex flex-col gap-2">
+                          <p className="text-[12px] text-text-secondary leading-relaxed">
+                            Click <strong className="text-accent/80">"Search Web for Fix"</strong> above to find community solutions and Microsoft documentation for this specific error.
+                          </p>
+                          <p className="text-[12px] text-text-tertiary leading-relaxed">
+                            Common causes include driver issues, hardware failures, overheating, or corrupted system files. Running SFC and DISM from Quick Tools can help resolve system file corruption.
+                          </p>
+                        </div>
                       </div>
                     </div>
-                  )}
-
-                  {/* Troubleshooting Tips */}
-                  <div>
-                    <h4 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider mb-2">
-                      Troubleshooting
-                    </h4>
-                    <div className="glass-panel p-3.5 flex flex-col gap-2">
-                      <p className="text-[12px] text-text-secondary leading-relaxed">
-                        Click <strong className="text-accent/80">"Search Web for Fix"</strong> above to find community solutions and Microsoft documentation for this specific error.
-                      </p>
-                      <p className="text-[12px] text-text-tertiary leading-relaxed">
-                        Common causes include driver issues, hardware failures, overheating, or corrupted system files. Running SFC and DISM from Quick Tools can help resolve system file corruption.
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
             </div>
           )}

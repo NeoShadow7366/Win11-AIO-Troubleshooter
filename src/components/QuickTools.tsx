@@ -315,9 +315,11 @@ interface OutputLine {
 
 export default function QuickTools() {
   const [runningTool, setRunningTool] = useState<string | null>(null);
+  const runningToolRef = useRef<string | null>(null);
   const [output, setOutput] = useState<OutputLine[]>([]);
   const [copied, setCopied] = useState(false);
   const [expandedInfo, setExpandedInfo] = useState<string | null>(null);
+  const [highlightedToolId, setHighlightedToolId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<Category>("all");
   const [search, setSearch] = useState("");
   const terminalRef = useRef<HTMLDivElement>(null);
@@ -327,7 +329,11 @@ export default function QuickTools() {
   const pendingLinesRef = useRef<OutputLine[]>([]);
   const rafIdRef = useRef<number | null>(null);
   const { isAdmin, promptAdmin } = useAdmin();
-  const { intent } = useNavigationIntent();
+  const isAdminRef = useRef(isAdmin);
+  isAdminRef.current = isAdmin;
+  const promptAdminRef = useRef(promptAdmin);
+  promptAdminRef.current = promptAdmin;
+  const { intent, clearIntent } = useNavigationIntent();
   const lastIntentNonceRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -339,11 +345,24 @@ export default function QuickTools() {
       setActiveCategory("all");
       setHealthcareActive(false);
       setSearch(intent.query);
+    } else if (intent.toolId) {
+      setActiveCategory("all");
+      setHealthcareActive(false);
+      setSearch("");
     }
     if (intent.toolId) {
-      setExpandedInfo(intent.toolId);
+      const targetId = intent.toolId;
+      setExpandedInfo(targetId);
+      setHighlightedToolId(targetId);
+      if (typeof requestAnimationFrame !== "undefined") {
+        requestAnimationFrame(() => {
+          const el = document.getElementById(`tool-card-${targetId}`);
+          el?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+        });
+      }
     }
-  }, [intent]);
+    clearIntent?.(intent.nonce);
+  }, [intent, clearIntent]);
 
   const flushPendingLines = useCallback(() => {
     if (rafIdRef.current !== null) {
@@ -470,10 +489,16 @@ export default function QuickTools() {
   // Healthcare routine state
   const [routineMode, setRoutineMode] = useState<RoutineMode>("quick");
   const activeRoutine = routineMode === "quick" ? QUICK_TUNEUP_ROUTINE : DEEP_REPAIR_ROUTINE;
+  const activeRoutineRef = useRef(activeRoutine);
+  activeRoutineRef.current = activeRoutine;
   const [healthcareActive, setHealthcareActive] = useState(false);
+  const [unattendedRunning, setUnattendedRunning] = useState(false);
+  const unattendedActiveRef = useRef(false);
   const [healthcareStep, setHealthcareStep] = useState(0);
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
   const [skippedSteps, setSkippedSteps] = useState<Set<number>>(new Set());
+  const skippedStepsRef = useRef<Set<number>>(new Set());
+  skippedStepsRef.current = skippedSteps;
 
   useEffect(() => {
     if (terminalRef.current) {
@@ -482,15 +507,15 @@ export default function QuickTools() {
   }, [output]);
 
   const runTool = useCallback(async (toolId: string, onComplete?: () => void, skipConfirm = false) => {
-    if (runningTool) return;
+    if (runningToolRef.current) return;
 
     const tool = TOOLS.find((t) => t.id === toolId);
-    if (tool?.needsAdmin && !isAdmin) {
-      promptAdmin();
+    if (tool?.needsAdmin && !isAdminRef.current) {
+      promptAdminRef.current();
       return;
     }
 
-    // Check if tool needs confirmation (skip when called from onConfirm handler)
+    // Check if tool needs confirmation (skip when called from onConfirm handler or unattended routine)
     const destructiveConfig = DESTRUCTIVE_TOOLS[toolId];
     if (destructiveConfig && !skipConfirm) {
       setConfirmTool({ tool: tool!, onComplete });
@@ -498,6 +523,7 @@ export default function QuickTools() {
     }
 
     const runId = ++activeRunIdRef.current;
+    runningToolRef.current = toolId;
     setRunningTool(toolId);
     appendImmediate({ type: "info", text: `\n▸ Running ${tool?.label || toolId}...` });
 
@@ -516,11 +542,13 @@ export default function QuickTools() {
             break;
           case "Complete":
             appendImmediate({ type: "info", text: `✓ Process exited with code ${msg.exit_code}` });
+            runningToolRef.current = null;
             setRunningTool(null);
             onComplete?.();
             break;
           case "Error":
             appendImmediate({ type: "stderr", text: `Error: ${msg.message}` });
+            runningToolRef.current = null;
             setRunningTool(null);
             onComplete?.();
             break;
@@ -532,14 +560,18 @@ export default function QuickTools() {
         return;
       }
       appendImmediate({ type: "stderr", text: `Failed to start: ${err}` });
+      runningToolRef.current = null;
       setRunningTool(null);
       onComplete?.();
     }
-  }, [runningTool, isAdmin, promptAdmin, appendImmediate, enqueueLine]);
+  }, [appendImmediate, enqueueLine]);
 
   const cancelRunningTool = useCallback(async () => {
-    if (!runningTool) return;
+    if (!runningToolRef.current) return;
+    unattendedActiveRef.current = false;
+    setUnattendedRunning(false);
     cancelledRunIdRef.current = activeRunIdRef.current;
+    runningToolRef.current = null;
     setRunningTool(null);
     try {
       const msg = await api.maintenance.cancelCliTool();
@@ -547,13 +579,95 @@ export default function QuickTools() {
     } catch (err) {
       appendImmediate({ type: "stderr", text: `Cancel failed: ${err instanceof Error ? err.message : String(err)}` });
     }
-  }, [runningTool, appendImmediate]);
+  }, [appendImmediate]);
+
+  const executeUnattendedStep = useCallback((startIdx: number) => {
+    const routine = activeRoutineRef.current;
+    let idx = startIdx;
+    while (idx < routine.length && skippedStepsRef.current.has(idx)) {
+      idx++;
+    }
+    if (!unattendedActiveRef.current) return;
+    if (idx >= routine.length) {
+      unattendedActiveRef.current = false;
+      setUnattendedRunning(false);
+      setHealthcareActive(false);
+      appendImmediate(
+        { type: "info", text: "\n━━━ PC Healthcare Routine Complete! ━━━" },
+        { type: "info", text: "✓ All steps finished. Your system should be in better shape." },
+      );
+      return;
+    }
+
+    const step = routine[idx];
+    const tool = TOOLS.find((t) => t.id === step.toolId);
+    if (tool?.needsAdmin && !isAdminRef.current) {
+      unattendedActiveRef.current = false;
+      setUnattendedRunning(false);
+      setHealthcareStep(idx);
+      promptAdminRef.current();
+      return;
+    }
+
+    setHealthcareStep(idx);
+    runTool(
+      step.toolId,
+      () => {
+        if (!unattendedActiveRef.current) return;
+        setCompletedSteps((prev) => new Set(prev).add(idx));
+        executeUnattendedStep(idx + 1);
+      },
+      true
+    );
+  }, [appendImmediate, runTool]);
+
+  const startUnattendedHealthcare = () => {
+    if (runningToolRef.current) return;
+    const startingFresh = !healthcareActive;
+    const startIdx = startingFresh ? 0 : healthcareStep;
+
+    if (startingFresh) {
+      setCompletedSteps(new Set());
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+      pendingLinesRef.current = [];
+      const modeLabel = routineMode === "quick" ? "Quick Tune-Up (~60s)" : "Deep OS Repair (25–45m)";
+      setOutput([
+        { id: ++nextLineIdRef.current, type: "info", text: `━━━ PC Healthcare (${modeLabel}) — Unattended Run Started ━━━` },
+        { id: ++nextLineIdRef.current, type: "info", text: `Executing all non-skipped steps sequentially...\n` },
+      ]);
+    } else {
+      appendImmediate({ type: "info", text: `\n▸ Continuing remaining steps unattended...` });
+    }
+
+    setActiveCategory("healthcare");
+    setHealthcareActive(true);
+    unattendedActiveRef.current = true;
+    setUnattendedRunning(true);
+    executeUnattendedStep(startIdx);
+  };
+
+  const stopHealthcareRoutine = async () => {
+    unattendedActiveRef.current = false;
+    setUnattendedRunning(false);
+    setHealthcareActive(false);
+    if (runningToolRef.current) {
+      await cancelRunningTool();
+    } else {
+      appendImmediate({ type: "info", text: "⏹ Routine stopped by user" });
+    }
+  };
 
   const startHealthcare = () => {
+    unattendedActiveRef.current = false;
+    setUnattendedRunning(false);
     setHealthcareActive(true);
     setHealthcareStep(0);
     setCompletedSteps(new Set());
     setSkippedSteps(new Set());
+    skippedStepsRef.current = new Set();
     setActiveCategory("healthcare");
     if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
@@ -587,7 +701,9 @@ export default function QuickTools() {
   const skipHealthcareStep = () => {
     const step = activeRoutine[healthcareStep];
     const tool = TOOLS.find((t) => t.id === step.toolId);
-    setSkippedSteps((prev) => new Set(prev).add(healthcareStep));
+    const nextSkipped = new Set(skippedStepsRef.current).add(healthcareStep);
+    skippedStepsRef.current = nextSkipped;
+    setSkippedSteps(nextSkipped);
     appendImmediate({ type: "info", text: `⏭ Skipped: ${tool?.label}` });
     if (healthcareStep < activeRoutine.length - 1) {
       setHealthcareStep(healthcareStep + 1);
@@ -705,7 +821,7 @@ export default function QuickTools() {
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               {!healthcareActive && (
                 <div className="flex items-center gap-1 bg-surface p-0.5 rounded-lg border border-border">
                   <button
@@ -714,6 +830,7 @@ export default function QuickTools() {
                       setRoutineMode("quick");
                       setCompletedSteps(new Set());
                       setSkippedSteps(new Set());
+                      skippedStepsRef.current = new Set();
                     }}
                     className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-all ${
                       routineMode === "quick"
@@ -729,6 +846,7 @@ export default function QuickTools() {
                       setRoutineMode("deep");
                       setCompletedSteps(new Set());
                       setSkippedSteps(new Set());
+                      skippedStepsRef.current = new Set();
                     }}
                     className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-all ${
                       routineMode === "deep"
@@ -742,14 +860,40 @@ export default function QuickTools() {
               )}
               {!healthcareActive && (
                 <button
+                  type="button"
                   onClick={startHealthcare}
                   disabled={runningTool !== null}
                   className="flex items-center gap-2 h-8 px-4 rounded-lg text-[12px] font-semibold
-                             bg-success/90 text-black hover:bg-success disabled:opacity-40
+                             bg-success text-on-accent hover:bg-success/90 disabled:opacity-40
                              transition-all duration-200"
                 >
                   <HeartPulse className="w-3.5 h-3.5" />
                   Start Routine
+                </button>
+              )}
+              {!unattendedRunning && (
+                <button
+                  type="button"
+                  onClick={startUnattendedHealthcare}
+                  disabled={runningTool !== null}
+                  className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-semibold
+                             bg-accent text-on-accent hover:bg-accent-hover disabled:opacity-40
+                             transition-all duration-200"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  Run All Unattended
+                </button>
+              )}
+              {(unattendedRunning || healthcareActive) && (
+                <button
+                  type="button"
+                  onClick={stopHealthcareRoutine}
+                  className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-semibold
+                             bg-danger/15 text-danger border border-danger/30 hover:bg-danger/25
+                             transition-all duration-200"
+                >
+                  <Square className="w-3 h-3 fill-current" />
+                  Stop Routine
                 </button>
               )}
             </div>
@@ -803,7 +947,7 @@ export default function QuickTools() {
                   </div>
 
                   {/* Action buttons for current step */}
-                  {isCurrent && !isRunning && (
+                  {isCurrent && !isRunning && !unattendedRunning && (
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         onClick={skipHealthcareStep}
@@ -838,12 +982,15 @@ export default function QuickTools() {
             const isRunning = runningTool === tool.id;
             const disabled = runningTool !== null && !isRunning;
             const isInfoExpanded = expandedInfo === tool.id;
+            const isHighlighted = highlightedToolId === tool.id;
             return (
               <div
                 key={tool.id}
+                id={`tool-card-${tool.id}`}
                 className={`glass-panel flex flex-col gap-2.5 p-3.5
                            transition-all duration-300 group
                            ${isRunning ? "border-accent/30 bg-accent/[0.04]" : ""}
+                           ${isHighlighted ? "ring-1 ring-accent border-accent/40 bg-accent/[0.04]" : ""}
                            ${disabled ? "opacity-50" : "hover:bg-surface-hover"}`}
               >
                 <div className="flex items-center justify-between">
