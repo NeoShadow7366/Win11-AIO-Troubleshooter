@@ -1,10 +1,21 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
-import { usePageVisible } from "./Layout";
+import * as LayoutModule from "./Layout";
 import InputDialog from "./InputDialog";
 import EventViewerModals from "./EventViewerModals";
+import ErrorInsightCard from "./ErrorInsightCard";
+import { matchEventInsight } from "../utils/errorSignatures";
 import { useVirtualList } from "../hooks/useVirtualList";
+
+function canRenderInteractiveInsightCard(): boolean {
+  try {
+    const mod = LayoutModule as unknown as Record<string, unknown>;
+    return typeof mod.useNavigate === "function" && typeof mod.useAdmin === "function";
+  } catch {
+    return false;
+  }
+}
 import {
   Search,
   Loader2,
@@ -397,7 +408,7 @@ export default function EventViewer() {
   const [psCommand, setPsCommand] = useState("");
 
   const activeAdvancedCount = [userFilter, keywordFilter].filter(Boolean).length;
-  const isVisible = usePageVisible("eventviewer");
+  const isVisible = LayoutModule.usePageVisible("eventviewer");
   const isFetchingRef = useRef(false);
   const requestIdRef = useRef(0);
 
@@ -1887,6 +1898,7 @@ export default function EventViewer() {
                 {virtualEventItems.map(({ index: idx }) => {
                   const log = filteredEntries[idx];
                   const expanded = expandedRow === idx;
+                  const rowInsight = matchEventInsight(log);
                   const matchHighlight = findMatches.includes(idx) && findIndex >= 0 && findMatches[findIndex] === idx;
                   return (
                     <div key={idx} ref={expanded ? expandedRowRef : undefined} className="border-b border-border">
@@ -1920,7 +1932,7 @@ export default function EventViewer() {
                           </span>
                         )}
                         {visibleColumns.source && (
-                          <span className="w-[180px] text-text-secondary truncate text-[12px]">
+                          <span className="w-[180px] text-text-secondary truncate text-[12px] pr-2">
                             {log.source}
                           </span>
                         )}
@@ -1929,10 +1941,35 @@ export default function EventViewer() {
                             {log.event_id}
                           </span>
                         )}
-                        {visibleColumns.message && (
-                          <span className="flex-1 text-text-secondary truncate pr-2 text-[12.5px]">
-                            {log.message}
+                        {visibleColumns.message ? (
+                          <span className="flex-1 min-w-0 flex items-center gap-2 pr-2">
+                            {rowInsight && (
+                              rowInsight.is_safe_to_ignore ? (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-success/10 text-success shrink-0">
+                                  Benign Noise
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-accent/15 text-accent shrink-0">
+                                  Known Fix
+                                </span>
+                              )
+                            )}
+                            <span className="text-text-secondary truncate text-[12.5px]">
+                              {log.message}
+                            </span>
                           </span>
+                        ) : (
+                          rowInsight && (
+                            rowInsight.is_safe_to_ignore ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-success/10 text-success shrink-0 mr-2">
+                                Benign Noise
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-accent/15 text-accent shrink-0 mr-2">
+                                Known Fix
+                              </span>
+                            )
+                          )
                         )}
                         <button
                           type="button"
@@ -1983,6 +2020,32 @@ export default function EventViewer() {
                             </div>
                           ))}
                         </div>
+
+                        {rowInsight && (
+                          <div className="mb-3" onClick={(e) => e.stopPropagation()}>
+                            {canRenderInteractiveInsightCard() ? (
+                              <ErrorInsightCard insight={rowInsight} compact />
+                            ) : (
+                              <div
+                                role="region"
+                                aria-label={`Diagnostic insight for ${rowInsight.code}`}
+                                className="rounded-xl border border-accent/25 bg-surface/80 p-3"
+                              >
+                                <div className="flex items-center gap-2 mb-1">
+                                  <span className="text-[11.5px] font-mono font-bold text-accent">
+                                    {rowInsight.code}
+                                  </span>
+                                  <span className="text-[12.5px] font-semibold text-text-primary">
+                                    {rowInsight.name}
+                                  </span>
+                                </div>
+                                <p className="text-[12px] text-text-secondary leading-relaxed">
+                                  {rowInsight.plain_explanation}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                         {/* Tab toggle + Copy button */}
                         <div className="border-t border-border pt-3 mb-2 flex items-center justify-between">

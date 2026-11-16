@@ -16,9 +16,30 @@ import {
   Fan,
   Play,
   Loader2,
+  Battery,
+  BatteryCharging,
+  ShieldCheck,
+  ChevronDown,
+  ChevronUp,
+  Zap,
 } from "lucide-react";
 
 // ─── Helpers ───
+
+function batteryWearBadge(wear: number) {
+  if (wear < 20) {
+    return { label: "Healthy", color: "bg-success/15 text-success border border-success/30", bar: "bg-success" };
+  }
+  if (wear <= 35) {
+    return { label: "Warning", color: "bg-warning/15 text-warning border border-warning/30", bar: "bg-warning" };
+  }
+  return { label: "Critical", color: "bg-danger/15 text-danger border border-danger/30", bar: "bg-danger" };
+}
+
+function formatCapacityMwh(mwh: number | null): string {
+  if (mwh === null || mwh <= 0) return "N/A";
+  return `${(mwh / 1000).toFixed(1)} Wh (${mwh.toLocaleString()} mWh)`;
+}
 
 function tempColor(temp: number): string {
   if (temp >= 80) return "#ff4757";
@@ -75,6 +96,7 @@ export default function HardwareHealth() {
   const [data, setData] = useState<HardwareHealth | null>(null);
   const [loading, setLoading] = useState(true);
   const [isStartingLhm, setIsStartingLhm] = useState(false);
+  const [wheaExpanded, setWheaExpanded] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
   const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const { showToast } = useToast();
@@ -215,7 +237,7 @@ export default function HardwareHealth() {
                     onClick={startLhm}
                     disabled={isStartingLhm}
                     className="flex items-center gap-2 h-9 px-4 rounded-lg text-[12px] font-semibold
-                               bg-accent/90 text-black hover:bg-accent disabled:opacity-50 transition-all"
+                               bg-accent/90 text-on-accent hover:bg-accent disabled:opacity-50 transition-all"
                   >
                     {isStartingLhm ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
                     {isStartingLhm ? "Starting Monitor..." : "Start Hardware Monitor"}
@@ -450,6 +472,247 @@ export default function HardwareHealth() {
           </div>
         )}
       </section>
+
+      {/* ── Battery Health & Wear (laptops / UPS) ── */}
+      {!loading && data?.battery?.present && (() => {
+        const bat = data.battery!;
+        const isCharging =
+          bat.status.toLowerCase().includes("charg") &&
+          !bat.status.toLowerCase().includes("discharg");
+        const wearBadge = bat.wear_percent !== null ? batteryWearBadge(bat.wear_percent) : null;
+
+        return (
+          <section>
+            <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
+              Battery Health & Wear
+            </h2>
+            <div className="glass-panel p-4">
+              <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-accent/10">
+                    {isCharging ? (
+                      <BatteryCharging className="w-5 h-5 text-success" />
+                    ) : (
+                      <Battery className="w-5 h-5 text-accent" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13.5px] font-semibold text-text-primary">
+                        {Math.round(bat.charge_percent)}% Charged
+                      </span>
+                      <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-surface-hover text-text-secondary font-medium">
+                        {bat.status}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-text-tertiary">
+                      Design {formatCapacityMwh(bat.design_capacity_mwh)} → Full Charge {formatCapacityMwh(bat.full_charge_capacity_mwh)}
+                    </span>
+                  </div>
+                </div>
+                {wearBadge && bat.wear_percent !== null && (
+                  <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold ${wearBadge.color}`}>
+                    {Number(bat.wear_percent.toFixed(1))}% Wear · {wearBadge.label}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+                <div className="bg-surface rounded-lg p-3 border border-border">
+                  <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">
+                    Battery Wear
+                  </span>
+                  <span className="text-[14px] font-bold text-text-primary tabular-nums">
+                    {bat.wear_percent !== null ? `${Number(bat.wear_percent.toFixed(1))}%` : "N/A"}
+                  </span>
+                  {wearBadge && bat.wear_percent !== null && (
+                    <div className="w-full h-1.5 rounded-full bg-surface-hover overflow-hidden mt-1.5">
+                      <div
+                        className={`h-full rounded-full transition-all duration-700 ${wearBadge.bar}`}
+                        style={{ width: `${Math.min(Math.max(bat.wear_percent, 0), 100)}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-surface rounded-lg p-3 border border-border">
+                  <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">
+                    Capacity (Full / Design)
+                  </span>
+                  <span className="text-[12px] font-semibold text-text-secondary font-mono block">
+                    {formatCapacityMwh(bat.full_charge_capacity_mwh)}
+                  </span>
+                  <span className="text-[10.5px] text-text-tertiary font-mono block">
+                    of {formatCapacityMwh(bat.design_capacity_mwh)}
+                  </span>
+                </div>
+
+                <div className="bg-surface rounded-lg p-3 border border-border">
+                  <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">
+                    Cycle Count
+                  </span>
+                  <span className="text-[14px] font-bold text-text-primary tabular-nums">
+                    {bat.cycle_count !== null ? bat.cycle_count : "N/A"}
+                  </span>
+                </div>
+
+                <div className="bg-surface rounded-lg p-3 border border-border">
+                  <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">
+                    Power Rate
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-accent" />
+                    <span className="text-[14px] font-bold text-text-primary tabular-nums">
+                      {bat.power_rate_mw !== null
+                        ? `${(Math.abs(bat.power_rate_mw) / 1000).toFixed(1)} W`
+                        : "N/A"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* ── WHEA Hardware Error Monitor ── */}
+      {!loading && data?.whea_errors != null && (() => {
+        const whea = data.whea_errors!;
+        const isHealthy = whea.total_count === 0;
+        const hasFatal = whea.fatal_count > 0;
+
+        return (
+          <section>
+            <h2 className="text-[11px] font-semibold text-text-tertiary uppercase tracking-[0.12em] mb-3 px-1">
+              WHEA Hardware Error Monitor
+            </h2>
+            {isHealthy ? (
+              <div className="glass-panel p-4 flex items-center justify-between gap-3 border-l-2 border-l-success">
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-success/15">
+                    <ShieldCheck className="w-5 h-5 text-success" />
+                  </div>
+                  <div>
+                    <span className="text-[13px] font-semibold text-success block">
+                      0 Hardware Bus/CPU Errors (Healthy)
+                    </span>
+                    <span className="text-[11.5px] text-text-tertiary">
+                      No WHEA-Logger CPU, memory controller, or PCIe bus errors detected
+                    </span>
+                  </div>
+                </div>
+                <span className="text-[10.5px] px-2.5 py-0.5 rounded-full font-semibold bg-success/15 text-success border border-success/30">
+                  Healthy
+                </span>
+              </div>
+            ) : (
+              <div className={`glass-panel p-4 border-l-2 ${hasFatal ? "border-l-danger" : "border-l-warning"}`}>
+                <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
+                  <div className="flex items-center gap-3">
+                    <div className={`flex items-center justify-center w-9 h-9 rounded-lg ${hasFatal ? "bg-danger/15" : "bg-warning/15"}`}>
+                      <AlertTriangle className={`w-5 h-5 ${hasFatal ? "text-danger" : "text-warning"}`} />
+                    </div>
+                    <div>
+                      <span className={`text-[13px] font-semibold block ${hasFatal ? "text-danger" : "text-warning"}`}>
+                        {whea.total_count} WHEA Hardware Error{whea.total_count !== 1 ? "s" : ""} Recorded
+                      </span>
+                      <span className="text-[11.5px] text-text-tertiary">
+                        Windows Hardware Error Architecture (CPU / Cache / Memory / PCIe Bus)
+                      </span>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[10.5px] px-2.5 py-0.5 rounded-full font-semibold border ${
+                      hasFatal
+                        ? "bg-danger/15 text-danger border-danger/30"
+                        : "bg-warning/15 text-warning border-warning/30"
+                    }`}
+                  >
+                    {hasFatal ? "Critical" : "Warning"}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="bg-surface rounded-lg p-3 border border-border">
+                    <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">
+                      Total WHEA Events
+                    </span>
+                    <span className="text-[15px] font-bold text-text-primary tabular-nums">
+                      {whea.total_count}
+                    </span>
+                  </div>
+                  <div className="bg-surface rounded-lg p-3 border border-border">
+                    <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">
+                      Fatal / Uncorrectable
+                    </span>
+                    <span className={`text-[15px] font-bold tabular-nums ${whea.fatal_count > 0 ? "text-danger" : "text-text-secondary"}`}>
+                      {whea.fatal_count}
+                    </span>
+                  </div>
+                  <div className="bg-surface rounded-lg p-3 border border-border">
+                    <span className="text-[10px] text-text-tertiary uppercase font-semibold block mb-1">
+                      Corrected (Bus / PCIe)
+                    </span>
+                    <span className={`text-[15px] font-bold tabular-nums ${whea.corrected_count > 0 ? "text-warning" : "text-text-secondary"}`}>
+                      {whea.corrected_count}
+                    </span>
+                  </div>
+                </div>
+
+                {whea.recent_entries.length > 0 && (
+                  <div className="mt-3 pt-3 border-t border-border">
+                    <button
+                      type="button"
+                      aria-expanded={wheaExpanded}
+                      onClick={() => setWheaExpanded((prev) => !prev)}
+                      className="flex items-center justify-between w-full text-left text-[12px] font-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+                    >
+                      <span>Recent WHEA Error Entries ({whea.recent_entries.length})</span>
+                      {wheaExpanded ? (
+                        <ChevronUp className="w-4 h-4 text-text-tertiary" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-text-tertiary" />
+                      )}
+                    </button>
+                    {wheaExpanded && (
+                      <div className="mt-2.5 flex flex-col gap-2 max-h-[260px] overflow-y-auto">
+                        {whea.recent_entries.map((entry, idx) => (
+                          <div
+                            key={`${entry.timestamp}-${entry.event_id}-${idx}`}
+                            className="bg-surface rounded-lg p-2.5 border border-border text-[11.5px]"
+                          >
+                            <div className="flex items-center gap-2 flex-wrap mb-1">
+                              <span className="font-mono text-text-tertiary text-[11px]">
+                                {entry.timestamp}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-warning/15 text-warning font-mono font-semibold text-[10px]">
+                                Event {entry.event_id}
+                              </span>
+                              {entry.component && (
+                                <span className="px-1.5 py-0.5 rounded bg-surface-hover text-text-secondary font-medium text-[10px]">
+                                  {entry.component}
+                                </span>
+                              )}
+                              {entry.error_source && (
+                                <span className="text-[10.5px] text-text-tertiary">
+                                  {entry.error_source}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-text-secondary leading-relaxed break-words">
+                              {entry.message}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })()}
     </div>
   );
 }

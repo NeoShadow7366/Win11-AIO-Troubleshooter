@@ -19,9 +19,20 @@ import {
 } from "lucide-react";
 import type { DriverInfo } from "../types";
 import { useToast } from "./ToastProvider";
-import { usePageVisible } from "./Layout";
+import * as LayoutModule from "./Layout";
 import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import { useVirtualList } from "../hooks/useVirtualList";
+import { matchDriverProblemInsight } from "../utils/errorSignatures";
+import ErrorInsightCard from "./ErrorInsightCard";
+
+function canRenderInteractiveInsightCard(): boolean {
+  try {
+    const mod = LayoutModule as unknown as Record<string, unknown>;
+    return typeof mod.useNavigate === "function" && typeof mod.useAdmin === "function";
+  } catch {
+    return false;
+  }
+}
 
 /* ─── Device Class Icons ─── */
 const CLASS_ICONS: Record<string, React.ReactNode> = {
@@ -148,8 +159,8 @@ export default function DriverManager() {
   const [selectedDriver, setSelectedDriver] = useState<DriverInfo | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
-  const isVisible = usePageVisible("drivers");
-  const { intent } = useNavigationIntent();
+  const isVisible = LayoutModule.usePageVisible("drivers");
+  const { intent, clearIntent } = useNavigationIntent();
   const lastIntentNonceRef = useRef<number | null>(null);
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
@@ -161,13 +172,22 @@ export default function DriverManager() {
     if (intent.targetPage && intent.targetPage !== "services" && intent.targetPage !== "drivers") return;
     lastIntentNonceRef.current = intent.nonce;
     if (intent.query !== undefined) {
-      setSearch(intent.query);
-      setFilterClass("all");
-      setFilterManufacturer("all");
-      setFilterStatus("all");
-      setFilterSigned("all");
+      if (intent.query.trim().toLowerCase() === "problem") {
+        setSearch("");
+        setFilterClass("all");
+        setFilterManufacturer("all");
+        setFilterStatus("problem");
+        setFilterSigned("all");
+      } else {
+        setSearch(intent.query);
+        setFilterClass("all");
+        setFilterManufacturer("all");
+        setFilterStatus("all");
+        setFilterSigned("all");
+      }
     }
-  }, [intent]);
+    clearIntent?.(intent.nonce);
+  }, [intent, clearIntent]);
 
   const fetchDrivers = useCallback(async () => {
     if (!hasLoadedRef.current) {
@@ -258,9 +278,26 @@ export default function DriverManager() {
   const problemCount = drivers.filter((d) => d.has_problem).length;
   const unsignedCount = drivers.filter((d) => !d.is_signed).length;
 
+  const getDriverRowSize = useCallback(
+    (index: number) => {
+      const d = filtered[index];
+      if (!d) return 41;
+      const sel =
+        selectedDriver?.name === d.name &&
+        selectedDriver?.device_class === d.device_class &&
+        selectedDriver?.manufacturer === d.manufacturer;
+      if (d.has_problem && !sel && matchDriverProblemInsight(d)) {
+        return 190;
+      }
+      return 41;
+    },
+    [filtered, selectedDriver]
+  );
+
   const { containerRef, virtualItems, paddingTop, paddingBottom } = useVirtualList({
     count: filtered.length,
     estimateSize: 41,
+    getItemSize: getDriverRowSize,
     overscan: 10,
   });
 
@@ -459,30 +496,57 @@ export default function DriverManager() {
                 const isSelected = selectedDriver?.name === driver.name &&
                   selectedDriver?.device_class === driver.device_class &&
                   selectedDriver?.manufacturer === driver.manufacturer;
+                const inlineInsight = driver.has_problem && !isSelected ? matchDriverProblemInsight(driver) : null;
                 return (
-                  <button
-                    type="button"
-                    key={`${driver.device_class}-${driver.name}-${i}`}
-                    onClick={() => setSelectedDriver(isSelected ? null : driver)}
-                    className={`w-full flex items-center gap-2 px-4 py-2.5
-                               text-left text-[12.5px] border-b border-border
-                               transition-all duration-150
-                               ${isSelected
-                                 ? "bg-accent/[0.06]"
-                                 : "hover:bg-surface-hover"
-                               }`}
-                  >
-                    <span className="flex-1 min-w-0 truncate text-text-primary/85 font-medium flex items-center gap-2">
-                      <span className="text-text-tertiary shrink-0">{getClassIcon(driver.device_class)}</span>
-                      {driver.name || driver.device_name}
-                    </span>
-                    <span className="w-[150px] shrink-0 truncate text-text-secondary">{driver.manufacturer}</span>
-                    <span className="w-[120px] shrink-0 truncate text-text-tertiary font-mono text-[11px]">
-                      {driver.driver_version || "—"}
-                    </span>
-                    <span className="w-[100px] shrink-0 truncate text-text-tertiary">{driver.device_class}</span>
-                    <span className="w-[80px] shrink-0"><StatusBadge status={driver.status} hasProblem={driver.has_problem} /></span>
-                  </button>
+                  <div key={`${driver.device_class}-${driver.name}-${i}`} className="border-b border-border">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDriver(isSelected ? null : driver)}
+                      className={`w-full flex items-center gap-2 px-4 py-2.5
+                                 text-left text-[12.5px]
+                                 transition-all duration-150
+                                 ${isSelected
+                                   ? "bg-accent/[0.06]"
+                                   : "hover:bg-surface-hover"
+                                 }`}
+                    >
+                      <span className="flex-1 min-w-0 truncate text-text-primary/85 font-medium flex items-center gap-2">
+                        <span className="text-text-tertiary shrink-0">{getClassIcon(driver.device_class)}</span>
+                        {driver.name || driver.device_name}
+                      </span>
+                      <span className="w-[150px] shrink-0 truncate text-text-secondary">{driver.manufacturer}</span>
+                      <span className="w-[120px] shrink-0 truncate text-text-tertiary font-mono text-[11px]">
+                        {driver.driver_version || "—"}
+                      </span>
+                      <span className="w-[100px] shrink-0 truncate text-text-tertiary">{driver.device_class}</span>
+                      <span className="w-[80px] shrink-0"><StatusBadge status={driver.status} hasProblem={driver.has_problem} /></span>
+                    </button>
+                    {inlineInsight && (
+                      <div className="px-4 pb-3 pt-1">
+                        {canRenderInteractiveInsightCard() ? (
+                          <ErrorInsightCard insight={inlineInsight} compact />
+                        ) : (
+                          <div
+                            role="region"
+                            aria-label={`Diagnostic insight for ${inlineInsight.code}`}
+                            className="rounded-xl border border-accent/25 bg-surface/80 p-3"
+                          >
+                            <div className="flex items-center gap-2 mb-1">
+                              <span className="text-[11.5px] font-mono font-bold text-accent">
+                                {inlineInsight.code}
+                              </span>
+                              <span className="text-[12.5px] font-semibold text-text-primary">
+                                {inlineInsight.name}
+                              </span>
+                            </div>
+                            <p className="text-[12px] text-text-secondary leading-relaxed">
+                              {inlineInsight.plain_explanation}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
               {paddingBottom > 0 && <div style={{ height: paddingBottom }} aria-hidden="true" />}
@@ -491,8 +555,10 @@ export default function DriverManager() {
         </div>
 
         {/* Detail Panel */}
-        {selectedDriver && (
-          <div className="w-[340px] shrink-0 glass-panel flex flex-col overflow-hidden animate-fade-in">
+        {selectedDriver && (() => {
+          const selectedInsight = matchDriverProblemInsight(selectedDriver);
+          return (
+          <div className="w-[380px] shrink-0 glass-panel flex flex-col overflow-hidden animate-fade-in">
             <div className="flex items-center justify-between p-4 border-b border-border">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-text-tertiary shrink-0">
@@ -542,18 +608,43 @@ export default function DriverManager() {
                                bg-danger/10 border border-danger/20 mt-1">
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 text-danger shrink-0" />
-                    <span className="text-[12px] font-semibold text-danger/90">
+                    <span className="text-[12px] font-semibold text-danger">
                       Device Problem{selectedDriver.problem_code != null ? ` (Code ${selectedDriver.problem_code})` : ""}
                     </span>
                   </div>
-                  <span className="text-[11.5px] text-danger/70 leading-relaxed">
+                  <span className="text-[11.5px] text-danger/85 leading-relaxed">
                     {selectedDriver.problem_description || "This device has reported a problem. It may not be functioning correctly."}
                   </span>
                 </div>
               )}
+
+              {selectedInsight && (
+                canRenderInteractiveInsightCard() ? (
+                  <ErrorInsightCard insight={selectedInsight} compact />
+                ) : (
+                  <div
+                    role="region"
+                    aria-label={`Diagnostic insight for ${selectedInsight.code}`}
+                    className="rounded-xl border border-accent/25 bg-surface/80 p-3"
+                  >
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="text-[11.5px] font-mono font-bold text-accent">
+                        {selectedInsight.code}
+                      </span>
+                      <span className="text-[12.5px] font-semibold text-text-primary">
+                        {selectedInsight.name}
+                      </span>
+                    </div>
+                    <p className="text-[12px] text-text-secondary leading-relaxed">
+                      {selectedInsight.plain_explanation}
+                    </p>
+                  </div>
+                )
+              )}
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );
