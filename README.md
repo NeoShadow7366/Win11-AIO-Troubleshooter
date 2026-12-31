@@ -11,7 +11,7 @@
 
 A modern, accessible desktop application for diagnosing, repairing, and maintaining your Windows PC. Built with **Tauri v2** (Rust backend) and **React 18** (TypeScript frontend) around **15 Windows 11 Fluent Pivot Hubs**, symptom-based guided workflows, high-density virtualization, and **WCAG 2.2 AA** accessibility.
 
-[**Download Latest Release (v2.5.0) →**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest)
+[**Download Latest Release (v2.6.0) →**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest)
 
 </div>
 
@@ -212,16 +212,16 @@ Smart, non-intrusive privilege management:
 
 ## 🚀 Installation
 
-Download the latest **v2.5.0** release assets from [**GitHub Releases**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest):
+Download the latest **v2.6.0** release assets from [**GitHub Releases**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest):
 
 ### Option 1: Enterprise MSI Installer (Recommended)
-Download `AIO-Troubleshooter-v2.5.0-x64.msi` and run the Windows Installer package.
+Download `AIO-Troubleshooter-v2.6.0-x64.msi` and run the Windows Installer package.
 
 ### Option 2: NSIS Setup Installer
-Download `AIO-Troubleshooter-v2.5.0-Setup.exe` for a fast, compact setup wizard.
+Download `AIO-Troubleshooter-v2.6.0-Setup.exe` for a fast, compact setup wizard.
 
 ### Option 3: Portable ZIP Edition
-Download `AIO-Troubleshooter-v2.5.0-Portable.zip`, extract anywhere, and run `aio-troubleshooter.exe` directly — no installation required.
+Download `AIO-Troubleshooter-v2.6.0-Portable.zip`, extract anywhere, and run `aio-troubleshooter.exe` directly — no installation required.
 
 > **Checksum Verification**: Verify downloaded artifacts against `SHA256SUMS.txt` attached to each release.
 
@@ -419,10 +419,10 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump patch
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump minor -CreateTag -Push
 ```
 
-Generated release artifacts in `dist-release/v2.5.0/`:
-- `AIO-Troubleshooter-v2.5.0-Setup.exe` (NSIS Installer)
-- `AIO-Troubleshooter-v2.5.0-x64.msi` (Enterprise MSI Installer)
-- `AIO-Troubleshooter-v2.5.0-Portable.zip` (Portable Edition)
+Generated release artifacts in `dist-release/v2.6.0/`:
+- `AIO-Troubleshooter-v2.6.0-Setup.exe` (NSIS Installer)
+- `AIO-Troubleshooter-v2.6.0-x64.msi` (Enterprise MSI Installer)
+- `AIO-Troubleshooter-v2.6.0-Portable.zip` (Portable Edition)
 - `SHA256SUMS.txt` (Cryptographic verification manifest)
 
 ---
