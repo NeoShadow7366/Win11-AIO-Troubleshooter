@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { getVersion } from "@tauri-apps/api/app";
+import { APP_FALLBACK_VERSION } from "../config/version";
 import { isNewerVersion, checkForUpdates } from "./updateChecker";
 
 vi.mock("@tauri-apps/api/app", () => ({
   getVersion: vi.fn(),
 }));
+
+const [fbMajor, fbMinor] = APP_FALLBACK_VERSION.split(".").map((n) => parseInt(n, 10));
+const NEWER_VERSION = `${fbMajor}.${fbMinor + 1}.0`;
 
 describe("updateChecker utility", () => {
   describe("isNewerVersion", () => {
@@ -59,8 +63,8 @@ describe("updateChecker utility", () => {
 
     it("returns update info when remote release is newer and force is true", async () => {
       const mockRelease = {
-        tag_name: "v2.6.0",
-        html_url: "https://github.com/test/release/2.6.0",
+        tag_name: `v${NEWER_VERSION}`,
+        html_url: `https://github.com/test/release/${NEWER_VERSION}`,
         body: "Fixed several bugs and improved performance",
       };
 
@@ -72,16 +76,16 @@ describe("updateChecker utility", () => {
       const result = await checkForUpdates(true);
       expect(result).not.toBeNull();
       expect(result?.isNewer).toBe(true);
-      expect(result?.latestVersion).toBe("2.6.0");
+      expect(result?.latestVersion).toBe(NEWER_VERSION);
       expect(result?.downloadUrl).toBe(mockRelease.html_url);
       expect(localStorage.getItem("aio-update-cached-info")).not.toBeNull();
     });
 
     it("replays cached UpdateInfo during the 24h throttle window when still newer, and suppresses once upgraded", async () => {
       const mockRelease = {
-        tag_name: "v2.6.0",
-        html_url: "https://github.com/test/release/2.6.0",
-        body: "Release notes for 2.6.0",
+        tag_name: `v${NEWER_VERSION}`,
+        html_url: `https://github.com/test/release/${NEWER_VERSION}`,
+        body: `Release notes for ${NEWER_VERSION}`,
       };
 
       const fetchMock = vi.fn().mockResolvedValue({
@@ -92,21 +96,21 @@ describe("updateChecker utility", () => {
 
       // Initial unforced check populates last-check timestamp + cached UpdateInfo
       const first = await checkForUpdates(false);
-      expect(first?.latestVersion).toBe("2.6.0");
+      expect(first?.latestVersion).toBe(NEWER_VERSION);
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
       // Subsequent launch within 24h should NOT hit network, yet still return cached UpdateInfo
       const second = await checkForUpdates(false);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(second).toEqual({
-        latestVersion: "2.6.0",
+        latestVersion: NEWER_VERSION,
         downloadUrl: mockRelease.html_url,
         releaseNotes: mockRelease.body,
         isNewer: true,
       });
 
-      // Simulate user upgrading the app to 2.6.0 via Tauri getVersion()
-      vi.mocked(getVersion).mockResolvedValue("2.6.0");
+      // Simulate user upgrading the app to NEWER_VERSION via Tauri getVersion()
+      vi.mocked(getVersion).mockResolvedValue(NEWER_VERSION);
       const afterUpgrade = await checkForUpdates(false);
       expect(afterUpgrade).toBeNull();
       expect(localStorage.getItem("aio-update-cached-info")).toBeNull();
@@ -114,8 +118,8 @@ describe("updateChecker utility", () => {
 
     it("returns null when remote is equal or older", async () => {
       const mockRelease = {
-        tag_name: "v2.5.0",
-        html_url: "https://github.com/test/release/2.5.0",
+        tag_name: `v${APP_FALLBACK_VERSION}`,
+        html_url: `https://github.com/test/release/${APP_FALLBACK_VERSION}`,
         body: "Current version",
       };
 
