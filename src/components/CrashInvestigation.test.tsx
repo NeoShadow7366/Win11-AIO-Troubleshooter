@@ -17,8 +17,10 @@ vi.mock("./ToastProvider", () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 
-vi.mock("./Layout", () => ({
+vi.mock("../contexts/AppContexts", () => ({
   usePageVisible: () => true,
+  useAdmin: () => ({ isAdmin: true, promptAdmin: vi.fn() }),
+  useNavigate: () => vi.fn(),
 }));
 
 describe("CrashInvestigation component", () => {

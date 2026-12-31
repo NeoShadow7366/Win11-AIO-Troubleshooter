@@ -108,7 +108,7 @@ describe("CommandPalette component", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("calls runCliTool with 'clear_temp' when Clean Windows Temp Files is executed as admin", async () => {
+  it("requires confirmation before running Clean Windows Temp Files as admin", async () => {
     mockIsAdmin = true;
     const onClose = vi.fn();
 
@@ -117,6 +117,10 @@ describe("CommandPalette component", () => {
     );
 
     fireEvent.click(screen.getByText("Clean Windows Temp Files"));
+    expect(api.maintenance.runCliTool).not.toHaveBeenCalled();
+
+    const confirmBtn = screen.getByRole("button", { name: /Confirm & Run/i });
+    fireEvent.click(confirmBtn);
 
     await waitFor(() => {
       expect(api.maintenance.runCliTool).toHaveBeenCalledWith("clear_temp", expect.anything());
@@ -124,6 +128,23 @@ describe("CommandPalette component", () => {
     expect(api.maintenance.runCliTool).not.toHaveBeenCalledWith("clean_temp", expect.anything());
     expect(mockShowToast).toHaveBeenCalledWith("Windows temp files cleanup initiated", "success");
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("cancels confirmation cleanly without executing action", () => {
+    mockIsAdmin = true;
+    const onClose = vi.fn();
+
+    render(
+      <CommandPalette open={true} onClose={onClose} onNavigate={vi.fn()} activePage="dashboard" />
+    );
+
+    fireEvent.click(screen.getByText("Flush DNS Resolver Cache"));
+    expect(api.maintenance.runCliTool).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("button", { name: /Confirm & Run/i })).not.toBeInTheDocument();
+    expect(api.maintenance.runCliTool).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("prompts for admin without running CLI when Flush DNS Resolver Cache is selected while not admin", () => {
@@ -170,6 +191,17 @@ describe("CommandPalette component", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onNavigate).toHaveBeenCalledWith("registry");
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("handles ArrowDown safely when search results are empty", () => {
+    render(
+      <CommandPalette open={true} onClose={vi.fn()} onNavigate={vi.fn()} activePage="dashboard" />
+    );
+
+    const input = screen.getByPlaceholderText(/Search views, tools/i);
+    fireEvent.change(input, { target: { value: "zzzzzz_nonexistent" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input).not.toHaveAttribute("aria-activedescendant");
   });
 
   it("closes when backdrop is clicked", () => {

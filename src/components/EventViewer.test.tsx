@@ -5,6 +5,10 @@ import EventViewer from "./EventViewer";
 import { api } from "../api";
 import type { CrashLogResult } from "../types";
 
+vi.mock("@tauri-apps/plugin-shell", () => ({
+  open: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("../api", () => ({
   api: {
     events: {
@@ -30,9 +34,10 @@ vi.mock("./ToastProvider", () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 
-vi.mock("./Layout", () => ({
+vi.mock("../contexts/AppContexts", () => ({
   useAdmin: () => ({ isAdmin: true, promptAdmin: vi.fn() }),
   usePageVisible: () => true,
+  useNavigate: () => vi.fn(),
 }));
 
 describe("EventViewer component", () => {

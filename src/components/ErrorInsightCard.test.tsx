@@ -27,7 +27,7 @@ vi.mock("../api", () => ({
   },
 }));
 
-vi.mock("./Layout", () => ({
+vi.mock("../contexts/AppContexts", () => ({
   useNavigate: () => mocks.navigate,
   useAdmin: () => ({
     isAdmin: mocks.isAdmin,

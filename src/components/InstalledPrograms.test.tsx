@@ -5,6 +5,10 @@ import InstalledPrograms from "./InstalledPrograms";
 import { api } from "../api";
 import type { InstalledProgram } from "../types";
 
+vi.mock("@tauri-apps/plugin-shell", () => ({
+  open: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("../api", () => ({
   api: {
     maintenance: {

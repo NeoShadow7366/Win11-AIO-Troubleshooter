@@ -80,6 +80,7 @@ vi.mock("../api", () => ({
     system: {
       isAdmin: vi.fn().mockResolvedValue(false),
       relaunchAsAdmin: vi.fn().mockResolvedValue(undefined),
+      setCloseToTray: vi.fn().mockResolvedValue(undefined),
     },
     maintenance: {
       getDefaultAlertRules: vi.fn().mockResolvedValue([]),
@@ -275,5 +276,36 @@ describe("Layout component", () => {
       expect(api.system.relaunchAsAdmin).toHaveBeenCalledTimes(1);
     });
     expect(sessionStorage.getItem("aio-auto-admin-attempted")).toBe("1");
+  });
+
+  it("syncs closeToTray preference to Rust backend on startup", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_SETTINGS, closeToTray: true })
+    );
+
+    render(<Layout activePage="dashboard" onNavigate={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(api.system.setCloseToTray).toHaveBeenCalledWith(true);
+    });
+  });
+
+  it("renders Forward button when canGoBack is false and canGoForward is true", () => {
+    const onGoForward = vi.fn();
+    render(
+      <Layout
+        activePage="dashboard"
+        onNavigate={vi.fn()}
+        canGoBack={false}
+        canGoForward={true}
+        onGoForward={onGoForward}
+      />
+    );
+
+    const forwardBtn = screen.getByRole("button", { name: "Go forward" });
+    expect(forwardBtn).toBeInTheDocument();
+    fireEvent.click(forwardBtn);
+    expect(onGoForward).toHaveBeenCalledTimes(1);
   });
 });

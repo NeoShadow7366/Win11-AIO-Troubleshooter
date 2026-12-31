@@ -82,4 +82,18 @@ describe("UsersPage component", () => {
 
     expect(await screen.findByText("Built-in Administrator")).toBeInTheDocument();
   });
+
+  it("opens the sign out confirmation modal with dialog ARIA semantics and closes on Escape", async () => {
+    render(<UsersPage />);
+
+    const signOutTrigger = await screen.findByTitle("Sign out Administrator");
+    fireEvent.click(signOutTrigger);
+
+    const dialog = screen.getByRole("dialog", { name: /Sign Out User/i });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog", { name: /Sign Out User/i })).not.toBeInTheDocument();
+  });
 });

@@ -20,6 +20,14 @@ vi.mock("./Layout", () => ({
   }),
 }));
 
+vi.mock("../contexts/AppContexts", () => ({
+  useNavigate: () => mockNavigate,
+  useAdmin: () => ({
+    isAdmin: true,
+    promptAdmin: mockPromptAdmin,
+  }),
+}));
+
 vi.mock("./ToastProvider", () => ({
   useToast: () => ({
     showToast: mockShowToast,
@@ -299,5 +307,28 @@ describe("SymptomTroubleshooter component", () => {
       screen.queryByRole("complementary", { name: /Investigation Playbook/i })
     ).not.toBeInTheDocument();
     expect(sessionStorage.getItem("aio-active-playbook")).toContain("network-issues");
+  });
+
+  it("clears selected symptom cleanly when collapsed", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(<SymptomTroubleshooter />);
+
+      fireEvent.click(screen.getByRole("button", { name: /Disk Almost Full/i }));
+      expect(
+        screen.getByText("Review large installed programs and remove unused apps")
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /Collapse guided troubleshooter/i }));
+      expect(localStorage.getItem("aio-symptom-strip-collapsed")).toBe("true");
+
+      fireEvent.click(screen.getByRole("button", { name: /Expand guided troubleshooter/i }));
+      expect(
+        screen.queryByText("Review large installed programs and remove unused apps")
+      ).not.toBeInTheDocument();
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
