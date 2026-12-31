@@ -98,9 +98,11 @@ export default function AppInsights() {
 
   // Event badge data (lazy-fetched in background)
   const [eventBadges, setEventBadges] = useState<Map<string, EventBadgeData>>(new Map());
-  const badgeFetchRef = useRef(false);
+  const badgeLoadedKeyRef = useRef("");
+  const selectSeqRef = useRef(0);
 
   const fetchProcesses = useCallback(async () => {
+    badgeLoadedKeyRef.current = "";
     setLoading(true);
     try {
       const [procs, favs] = await Promise.all([
@@ -131,8 +133,9 @@ export default function AppInsights() {
 
   // Lazy batch-fetch event badges after the app list loads
   useEffect(() => {
-    if (loading || groups.length === 0 || badgeFetchRef.current) return;
-    badgeFetchRef.current = true;
+    if (loading || groups.length === 0) return;
+    const groupKey = groups.map((g) => g.name).join("|");
+    if (badgeLoadedKeyRef.current === groupKey) return;
     let isCancelled = false;
 
     const BATCH_SIZE = 5;
@@ -168,6 +171,9 @@ export default function AppInsights() {
           await new Promise((resolve) => setTimeout(resolve, BATCH_DELAY));
         }
       }
+      if (!isCancelled) {
+        badgeLoadedKeyRef.current = groupKey;
+      }
     };
 
     fetchBadges();
@@ -183,20 +189,27 @@ export default function AppInsights() {
 
   const handleSelect = async (appName: string) => {
     if (selectedApp === appName) {
+      selectSeqRef.current++;
       setSelectedApp(null);
       setInsightData(null);
+      setInsightLoading(false);
       return;
     }
+    const seq = ++selectSeqRef.current;
     setSelectedApp(appName);
     setInsightLoading(true);
     setInsightData(null);
     try {
       const data = await api.processes.getAppInsights(appName);
+      if (seq !== selectSeqRef.current) return;
       setInsightData(data);
     } catch (err) {
+      if (seq !== selectSeqRef.current) return;
       showToast("Failed to load app details", "error");
     } finally {
-      setInsightLoading(false);
+      if (seq === selectSeqRef.current) {
+        setInsightLoading(false);
+      }
     }
   };
 

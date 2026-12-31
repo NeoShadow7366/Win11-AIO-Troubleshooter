@@ -13,17 +13,10 @@ import {
 } from "lucide-react";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
+import { formatBytes } from "../utils/formatBytes";
 import type { AppHistoryEntry } from "../types";
 
 /* ─── Helpers ─── */
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 B";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
-
 function formatCpuTime(secs: number): string {
   if (secs < 60) return `${secs.toFixed(1)}s`;
   const totalMins = Math.floor(secs / 60);
@@ -36,6 +29,19 @@ function formatCpuTime(secs: number): string {
 
 type SortKey = "name" | "cpu_time_secs" | "memory_current_mb" | "memory_peak_mb" | "disk_read_bytes" | "disk_write_bytes" | "instance_count";
 type SortDir = "asc" | "desc";
+
+function HistorySortIcon({
+  col,
+  sortKey,
+  sortDir,
+}: {
+  col: SortKey;
+  sortKey: SortKey;
+  sortDir: SortDir;
+}) {
+  if (sortKey !== col) return null;
+  return <ArrowUpDown className={`w-3 h-3 ${sortDir === "asc" ? "rotate-180" : ""}`} />;
+}
 
 /* ─── Component ─── */
 export default function AppHistory() {
@@ -108,11 +114,6 @@ export default function AppHistory() {
   const totalDiskR = data.reduce((s, e) => s + e.disk_read_bytes, 0);
   const totalDiskW = data.reduce((s, e) => s + e.disk_write_bytes, 0);
   const totalApps = new Set(data.map((e) => e.name)).size;
-
-  const SortIcon = ({ col }: { col: SortKey }) => {
-    if (sortKey !== col) return null;
-    return <ArrowUpDown className={`w-3 h-3 ${sortDir === "asc" ? "rotate-180" : ""}`} />;
-  };
 
   const columns: { key: SortKey; label: string; width: string; align?: string }[] = [
     { key: "name", label: "Application", width: "flex-1 min-w-[180px]" },
@@ -196,7 +197,7 @@ export default function AppHistory() {
                          hover:text-text-primary transition-colors select-none`}
             >
               {col.label}
-              <SortIcon col={col.key} />
+              <HistorySortIcon col={col.key} sortKey={sortKey} sortDir={sortDir} />
             </button>
           ))}
         </div>

@@ -62,6 +62,7 @@ export default function ServicesManager() {
   const [insightData, setInsightData] = useState<ServiceInsightResult | null>(null);
   const [insightLoading, setInsightLoading] = useState(false);
   const [insightError, setInsightError] = useState<string | null>(null);
+  const insightSeqRef = useRef(0);
 
   /* ─── Favorites state ─── */
   const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
@@ -140,25 +141,32 @@ export default function ServicesManager() {
 
   /* ─── Fetch insight when service is selected ─── */
   const fetchInsight = useCallback(async (serviceName: string) => {
+    const seq = ++insightSeqRef.current;
     setInsightLoading(true);
     setInsightError(null);
     setInsightData(null);
     try {
       const data = await api.services.getServiceInsights(serviceName);
+      if (seq !== insightSeqRef.current) return;
       setInsightData(data);
     } catch (err) {
+      if (seq !== insightSeqRef.current) return;
       setInsightError(String(err));
     } finally {
-      setInsightLoading(false);
+      if (seq === insightSeqRef.current) {
+        setInsightLoading(false);
+      }
     }
   }, []);
 
   const handleRowClick = (svc: ServiceInfo) => {
     if (selectedService === svc.name) {
       // Toggle off
+      insightSeqRef.current++;
       setSelectedService(null);
       setInsightData(null);
       setInsightError(null);
+      setInsightLoading(false);
     } else {
       setSelectedService(svc.name);
       fetchInsight(svc.name);

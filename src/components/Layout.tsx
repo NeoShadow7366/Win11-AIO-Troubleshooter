@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo, useRef, useId, createContext, useContext, Suspense } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef, useId, Suspense } from "react";
 import { api } from "../api";
 import { open } from "@tauri-apps/plugin-shell";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -16,7 +16,6 @@ import { PlaybookProvider, PlaybookDrawer, usePlaybook } from "./PlaybookDrawer"
 import {
   NavigationIntentContext,
   useNavigationIntentController,
-  type NavigationIntentInput,
 } from "../hooks/useNavigationIntent";
 import { loadSettings } from "../hooks/useSettings";
 import {
@@ -26,7 +25,36 @@ import {
   isStandalonePage,
   formatHeaderTitle,
 } from "../config/navigation";
+import {
+  AdminContext,
+  NavigateContext,
+  PageVisibilityContext,
+  PageActiveContext,
+  ActiveSubTabContext,
+  ThemeContext,
+  useAdmin,
+  useNavigate,
+  useIsPageActive,
+  usePageVisible,
+  useTheme,
+  type Theme,
+  type NavigateFn,
+  type ActiveSubTabContextType,
+} from "../contexts/AppContexts";
 import type { AlertRule, FiredAlert } from "../types";
+
+export {
+  useAdmin,
+  useNavigate,
+  PageActiveContext,
+  useIsPageActive,
+  usePageVisible,
+  ActiveSubTabContext,
+  useTheme,
+  type Theme,
+  type NavigateFn,
+  type ActiveSubTabContextType,
+};
 
 /* ─── Lazy-loaded Fluent Pivot Hub components (15-Hub IA) ─── */
 const ProcessesHub = React.lazy(() => import("./hubs/ProcessesHub"));
@@ -41,22 +69,15 @@ const ProgramsUpdatesHub = React.lazy(() => import("./hubs/ProgramsUpdatesHub"))
 const RegistryEnvHub = React.lazy(() => import("./hubs/RegistryEnvHub"));
 const RecoverySnapshotsHub = React.lazy(() => import("./hubs/RecoverySnapshotsHub"));
 
-/* ─── Lazy-loaded standalone & legacy direct-route page components ─── */
-const ProcessManager = React.lazy(() => import("./ProcessManager"));
-const ServicesManager = React.lazy(() => import("./ServicesManager"));
+/* ─── Lazy-loaded standalone & direct-route page components ─── */
 const EventViewer = React.lazy(() => import("./EventViewer"));
 const AppInsights = React.lazy(() => import("./AppInsights"));
 const ServiceInsights = React.lazy(() => import("./ServiceInsights"));
-const QuickTools = React.lazy(() => import("./QuickTools"));
-const BsodAnalyzer = React.lazy(() => import("./BsodAnalyzer"));
 const HardwareHealth = React.lazy(() => import("./HardwareHealth"));
-const StartupManager = React.lazy(() => import("./StartupManager"));
-const NetworkDiagnostics = React.lazy(() => import("./NetworkDiagnostics"));
 const SettingsPage = React.lazy(() => import("./SettingsPage"));
 const RestorePoints = React.lazy(() => import("./RestorePoints"));
 const DriverManager = React.lazy(() => import("./DriverManager"));
 const TaskScheduler = React.lazy(() => import("./TaskScheduler"));
-const InstalledPrograms = React.lazy(() => import("./InstalledPrograms"));
 const DiskAnalyzer = React.lazy(() => import("./DiskAnalyzer"));
 const FirewallViewer = React.lazy(() => import("./FirewallViewer"));
 const WindowsUpdate = React.lazy(() => import("./WindowsUpdate"));
@@ -65,83 +86,12 @@ const AppHistory = React.lazy(() => import("./AppHistory"));
 const EnvironmentVars = React.lazy(() => import("./EnvironmentVars"));
 const HostsFileEditor = React.lazy(() => import("./HostsFileEditor"));
 const PowerPlanManager = React.lazy(() => import("./PowerPlanManager"));
-const PerformanceMonitor = React.lazy(() => import("./PerformanceMonitor"));
-const RegistryBrowser = React.lazy(() => import("./RegistryBrowser"));
 const ReliabilityHistory = React.lazy(() => import("./ReliabilityHistory"));
 const OsTools = React.lazy(() => import("./OsTools"));
-const SystemSnapshots = React.lazy(() => import("./SystemSnapshots"));
-const SecurityDashboard = React.lazy(() => import("./SecurityDashboard"));
 const SmartAlerts = React.lazy(() => import("./SmartAlerts"));
 const CrashTimeline = React.lazy(() => import("./CrashTimeline"));
 
-/* ─── Admin Context ─── */
-interface AdminContextType {
-  isAdmin: boolean;
-  promptAdmin: () => void;
-}
-
-const AdminContext = createContext<AdminContextType>({
-  isAdmin: false,
-  promptAdmin: () => {},
-});
-
-export function useAdmin() {
-  return useContext(AdminContext);
-}
-
-/* ─── Navigation Context ─── */
-export type NavigateFn = (page: string, intent?: NavigationIntentInput) => void;
-const NavigateContext = createContext<NavigateFn>(() => {});
-
-export function useNavigate() {
-  return useContext(NavigateContext);
-}
-
-/* ─── Page Visibility Context ─── */
-const PageVisibilityContext = createContext<string>("dashboard");
-export const PageActiveContext = createContext<boolean | null>(null);
-
-export function useIsPageActive(): boolean {
-  const slotActive = useContext(PageActiveContext);
-  return slotActive ?? true;
-}
-
-export function usePageVisible(pageId: PageId): boolean {
-  const slotActive = useContext(PageActiveContext);
-  const activePage = useContext(PageVisibilityContext);
-  if (slotActive !== null) return slotActive;
-  return activePage === pageId;
-}
-
-/* ─── Active Sub-Tab Context (Pivot Hubs -> Dynamic Header & Help) ─── */
-export interface ActiveSubTabContextType {
-  activeSubTab: string | null;
-  setActiveSubTab: (tabId: string | null, hubId?: string) => void;
-}
-
-export const ActiveSubTabContext = createContext<ActiveSubTabContextType>({
-  activeSubTab: null,
-  setActiveSubTab: () => {},
-});
-
-/* ─── Theme Context ─── */
-export type Theme = "dark" | "light";
-
-interface ThemeContextType {
-  theme: Theme;
-  toggleTheme: () => void;
-}
-
 const THEME_STORAGE_KEY = "aio-theme";
-
-const ThemeContext = createContext<ThemeContextType>({
-  theme: "dark",
-  toggleTheme: () => {},
-});
-
-export function useTheme() {
-  return useContext(ThemeContext);
-}
 
 function getInitialTheme(): Theme {
   try {
@@ -219,7 +169,7 @@ function AdminPrompt({ activePage, onClose }: { activePage: string; onClose: () 
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="glass-panel-strong w-[420px] p-6 flex flex-col gap-4 animate-slide-up"
+        className="glass-panel-strong w-[420px] max-w-[92vw] p-6 flex flex-col gap-4 animate-slide-up"
       >
         {launched ? (
           <>
@@ -338,18 +288,6 @@ const PAGE_COMPONENTS = {
   security:   SecurityHub,
   smartalerts: SmartAlerts,
   crashtimeline: CrashTimeline,
-  // Preserve reference to ProcessManager/ServicesManager/QuickTools/BsodAnalyzer/StartupManager/NetworkDiagnostics/InstalledPrograms/PerformanceMonitor/RegistryBrowser/SystemSnapshots/SecurityDashboard for legacy type safety
-  _legacy_processes: ProcessManager,
-  _legacy_services: ServicesManager,
-  _legacy_quicktools: QuickTools,
-  _legacy_bsod: BsodAnalyzer,
-  _legacy_startup: StartupManager,
-  _legacy_network: NetworkDiagnostics,
-  _legacy_programs: InstalledPrograms,
-  _legacy_perfmon: PerformanceMonitor,
-  _legacy_registry: RegistryBrowser,
-  _legacy_snapshots: SystemSnapshots,
-  _legacy_security: SecurityDashboard,
 } as const satisfies Record<string, React.ComponentType>;
 
 export type PageId = keyof typeof PAGE_COMPONENTS;
@@ -385,7 +323,7 @@ function KeepAlivePages({
   isDocVisible: boolean;
 }) {
   // Ordered list of visited pages — most recent last
-  const [pageOrder, setPageOrder] = useState<string[]>(["dashboard"]);
+  const [pageOrder, setPageOrder] = useState<string[]>(() => [activePage]);
 
   useEffect(() => {
     setPageOrder((prev) => {
@@ -615,6 +553,10 @@ export default function Layout({
 
   useEffect(() => {
     let cancelled = false;
+    const savedSettings = loadSettings();
+    api.system.setCloseToTray?.(savedSettings.closeToTray)?.catch(() => {});
+    api.system.setExternalIpEnabled?.(savedSettings.externalIpLookup)?.catch(() => {});
+
     api.system.isAdmin()
       .then(async (adminStatus) => {
         if (cancelled) return;
@@ -779,10 +721,22 @@ export default function Layout({
     }
   }, [isAdmin]);
 
-  // Close info popover when navigating
+  // Close info popover when navigating or clicking outside
+  const pageInfoRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setShowPageInfo(false);
   }, [activePage]);
+
+  useEffect(() => {
+    if (!showPageInfo) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (pageInfoRef.current && !pageInfoRef.current.contains(e.target as Node)) {
+        setShowPageInfo(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [showPageInfo]);
 
   const navIntentController = useNavigationIntentController(onNavigate);
   const handleNavigate = navIntentController.navigateWithIntent;
@@ -928,6 +882,7 @@ export default function Layout({
                 Running without administrator privileges — some features may be limited.
               </span>
               <button
+                type="button"
                 onClick={() => setShowAdminPrompt(true)}
                 className="text-[12px] text-accent font-semibold hover:underline ml-1"
               >
@@ -935,6 +890,7 @@ export default function Layout({
               </button>
             </div>
             <button
+              type="button"
               onClick={() => setBannerDismissed(true)}
               aria-label="Dismiss banner"
               className="flex items-center justify-center w-6 h-6 rounded text-warning hover:bg-warning/15 transition-all"
@@ -954,21 +910,23 @@ export default function Layout({
             {/* Page Header */}
             <header className="flex items-center justify-between px-6 h-12 shrink-0 border-b border-border">
               <div className="flex items-center gap-2 min-w-0">
-                {canGoBack && previousPage && (
+                {((canGoBack && previousPage) || (canGoForward && onGoForward)) && (
                   <div className="flex items-center gap-1 mr-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onGoBack?.()}
-                      title={`Back to ${PAGE_TITLES[previousPage] || previousPage} (Alt+Left)`}
-                      className="flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11.5px] font-medium
-                                 bg-surface border border-border text-text-secondary
-                                 hover:bg-surface-hover hover:text-text-primary hover:border-accent/35
-                                 transition-all duration-150"
-                    >
-                      <span className="truncate max-w-[180px]">
-                        ← Back to {PAGE_TITLES[previousPage] || previousPage}
-                      </span>
-                    </button>
+                    {canGoBack && previousPage && (
+                      <button
+                        type="button"
+                        onClick={() => onGoBack?.()}
+                        title={`Back to ${PAGE_TITLES[previousPage] || previousPage} (Alt+Left)`}
+                        className="flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11.5px] font-medium
+                                   bg-surface border border-border text-text-secondary
+                                   hover:bg-surface-hover hover:text-text-primary hover:border-accent/35
+                                   transition-all duration-150"
+                      >
+                        <span className="truncate max-w-[180px]">
+                          ← Back to {PAGE_TITLES[previousPage] || previousPage}
+                        </span>
+                      </button>
+                    )}
                     {canGoForward && onGoForward && (
                       <button
                         type="button"
@@ -989,7 +947,7 @@ export default function Layout({
                   {headerTitle}
                 </h1>
                 {helpDescription && (
-                  <div className="relative">
+                  <div className="relative" ref={pageInfoRef}>
                     <button
                       id="page-info-btn"
                       type="button"
@@ -1042,7 +1000,7 @@ export default function Layout({
                 <button
                   type="button"
                   onClick={() => setCommandPaletteOpen(true)}
-                  className="flex items-center justify-between gap-3 h-8 px-3 sm:min-w-[260px] rounded-full text-[12px]
+                  className="flex items-center justify-between gap-2.5 h-8 px-3 lg:min-w-[240px] rounded-full text-[12px]
                              bg-surface border border-border text-text-secondary shadow-inner
                              hover:bg-surface-hover hover:border-accent/35 hover:text-text-primary
                              transition-all duration-150"
@@ -1051,7 +1009,7 @@ export default function Layout({
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <Search className="w-3.5 h-3.5 text-accent/80 shrink-0" />
-                    <span className="hidden sm:inline truncate">Search tools, processes, or &gt; actions...</span>
+                    <span className="hidden lg:inline truncate">Search tools, processes, or &gt; actions...</span>
                   </span>
                   <kbd className="text-[10.5px] font-mono text-text-tertiary bg-bg-card px-1.5 py-0.5 rounded border border-border shrink-0">
                     Ctrl+K
@@ -1061,6 +1019,7 @@ export default function Layout({
                 {/* Update badge */}
                 {updateInfo && (
                   <button
+                    type="button"
                     onClick={() => open(updateInfo.downloadUrl).catch(() => {})}
                     className="flex items-center gap-1.5 h-7 px-3 rounded-lg text-[11px] font-medium
                                bg-accent/10 text-accent border border-accent/20
@@ -1081,6 +1040,7 @@ export default function Layout({
                       </>
                     ) : (
                       <button
+                        type="button"
                         onClick={() => setShowAdminPrompt(true)}
                         className="flex items-center gap-1.5 text-warning hover:underline transition-colors"
                       >
@@ -1117,6 +1077,7 @@ export default function Layout({
           onClose={() => setCommandPaletteOpen(false)}
           onNavigate={handleNavigate}
           activePage={activePage}
+          activeSubTab={activeSubTab}
         />
 
         {/* Zoom level indicator */}
@@ -1125,7 +1086,7 @@ export default function Layout({
             role="status"
             aria-live="polite"
             aria-label={`Zoom ${Math.round(zoomLevel * 100)}%`}
-            className="fixed bottom-4 right-4 z-50 px-3 py-1.5 rounded-lg bg-surface border border-border text-text-secondary text-xs font-mono animate-fade-in"
+            className="fixed bottom-4 left-4 z-50 px-3 py-1.5 rounded-lg bg-surface border border-border text-text-secondary text-xs font-mono animate-fade-in"
             style={{ transition: 'opacity 0.3s ease' }}
           >
             {Math.round(zoomLevel * 100)}%

@@ -10,7 +10,7 @@ import {
   Lock,
 } from "lucide-react";
 import { api } from "../api";
-import { useAdmin, useNavigate } from "./Layout";
+import { useAdmin, useNavigate } from "../contexts/AppContexts";
 import { useToast } from "./ToastProvider";
 import type { ErrorInsight, RecommendedSolution } from "../types";
 

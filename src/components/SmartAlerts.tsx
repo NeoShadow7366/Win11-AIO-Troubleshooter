@@ -220,7 +220,7 @@ export default function SmartAlerts() {
   const [checking, setChecking] = useState(false);
   const [lastResult, setLastResult] = useState<AlertCheckResult | null>(null);
   const [activeAlerts, setActiveAlerts] = useState<FiredAlert[]>([]);
-  const [history, setHistory] = useState<FiredAlert[]>(loadHistory());
+  const [history, setHistory] = useState<FiredAlert[]>(loadHistory);
   const [tab, setTab] = useState<"alerts" | "rules" | "history">("alerts");
   const [pollingInterval, setPollingInterval] = useState(() => {
     const saved = Number(localStorage.getItem(INTERVAL_KEY) || "60");
@@ -292,13 +292,14 @@ export default function SmartAlerts() {
   }, []);
 
   // Countdown timer for automatic re-check
+  const isCountingDown = countdown > 0;
   useEffect(() => {
-    if (!isVisible || countdown <= 0) return;
+    if (!isVisible || !isCountingDown) return;
     const timer = setInterval(() => {
       setCountdown(prev => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => clearInterval(timer);
-  }, [isVisible, countdown]);
+  }, [isVisible, isCountingDown]);
 
   // Trigger check when countdown reaches 0
   useEffect(() => {

@@ -40,6 +40,7 @@ import type {
 } from "../types";
 import { useToast } from "./ToastProvider";
 import { useVirtualList } from "../hooks/useVirtualList";
+import { formatBytes } from "../utils/formatBytes";
 
 /* ─── Lazy-loaded new tabs ─── */
 const DiskPartitionsTab = lazy(() => import("./DiskPartitionsTab"));
@@ -47,14 +48,6 @@ const DiskMaintenanceTab = lazy(() => import("./DiskMaintenanceTab"));
 const DiskVolumesTab = lazy(() => import("./DiskVolumesTab"));
 
 /* ─── Format Helpers ─── */
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const exp = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  const value = bytes / Math.pow(1024, exp);
-  return `${value.toFixed(exp > 1 ? 1 : 0)} ${units[exp]}`;
-}
-
 function sizePercent(bytes: number, total: number): number {
   if (total <= 0) return 0;
   return Math.min((bytes / total) * 100, 100);
@@ -132,16 +125,26 @@ export default function DiskAnalyzer() {
   const [healthLoading, setHealthLoading] = useState(false);
   const [healthError, setHealthError] = useState<string | null>(null);
 
+  const scanSeqRef = useRef(0);
+  const largestSeqRef = useRef(0);
+  const fileTypesSeqRef = useRef(0);
+  const healthSeqRef = useRef(0);
+
   const loadOverview = async (drive: string) => {
+    const seq = ++scanSeqRef.current;
     setScanning(true);
     setBreadcrumbs([{ name: drive, path: drive }]);
     try {
       const data = await api.disks.getDiskOverview(drive);
+      if (seq !== scanSeqRef.current) return;
       setEntries(data);
     } catch (err) {
+      if (seq !== scanSeqRef.current) return;
       showToastRef.current(`Scan failed: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
-      setScanning(false);
+      if (seq === scanSeqRef.current) {
+        setScanning(false);
+      }
     }
   };
 
@@ -185,15 +188,20 @@ export default function DiskAnalyzer() {
 
   const drillDown = async (entry: DiskSpaceEntry) => {
     if (!entry.is_directory) return;
+    const seq = ++scanSeqRef.current;
     setScanning(true);
     try {
       const data = await api.disks.scanDirectorySizes(entry.path, 0);
+      if (seq !== scanSeqRef.current) return;
       setEntries(data);
       setBreadcrumbs((prev) => [...prev, { name: entry.name, path: entry.path }]);
     } catch (err) {
+      if (seq !== scanSeqRef.current) return;
       showToastRef.current(`Cannot scan: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
-      setScanning(false);
+      if (seq === scanSeqRef.current) {
+        setScanning(false);
+      }
     }
   };
 
@@ -202,53 +210,77 @@ export default function DiskAnalyzer() {
     if (index === 0) {
       loadOverview(target.path);
     } else {
+      const seq = ++scanSeqRef.current;
       setBreadcrumbs((prev) => prev.slice(0, index + 1));
       setScanning(true);
       api.disks.scanDirectorySizes(target.path, 0)
-        .then(setEntries)
-        .catch((err) => showToastRef.current(`Scan failed: ${err instanceof Error ? err.message : String(err)}`, "error"))
-        .finally(() => setScanning(false));
+        .then((data) => {
+          if (seq === scanSeqRef.current) setEntries(data);
+        })
+        .catch((err) => {
+          if (seq === scanSeqRef.current) {
+            showToastRef.current(`Scan failed: ${err instanceof Error ? err.message : String(err)}`, "error");
+          }
+        })
+        .finally(() => {
+          if (seq === scanSeqRef.current) setScanning(false);
+        });
     }
   };
 
   // Load largest files
   const loadLargestFiles = async (drive: string) => {
+    const seq = ++largestSeqRef.current;
     setLargestLoading(true);
     try {
       const data = await api.disks.getLargestFiles(drive, 50);
+      if (seq !== largestSeqRef.current) return;
       setLargestFiles(data);
     } catch (err) {
+      if (seq !== largestSeqRef.current) return;
       showToastRef.current(`Failed to scan largest files: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
-      setLargestLoading(false);
+      if (seq === largestSeqRef.current) {
+        setLargestLoading(false);
+      }
     }
   };
 
   // Load file type breakdown
   const loadFileTypes = async (drive: string) => {
+    const seq = ++fileTypesSeqRef.current;
     setFileTypesLoading(true);
     try {
       const data = await api.disks.getFileTypeBreakdown(drive);
+      if (seq !== fileTypesSeqRef.current) return;
       setFileTypes(data);
     } catch (err) {
+      if (seq !== fileTypesSeqRef.current) return;
       showToastRef.current(`Failed to scan file types: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
-      setFileTypesLoading(false);
+      if (seq === fileTypesSeqRef.current) {
+        setFileTypesLoading(false);
+      }
     }
   };
 
   // Load disk health
   const loadDiskHealth = async (driveLetter: string) => {
+    const seq = ++healthSeqRef.current;
     setHealthLoading(true);
     setHealthError(null);
     try {
       const data = await api.disks.getDiskHealth(driveLetter);
+      if (seq !== healthSeqRef.current) return;
       setHealth(data);
     } catch (err) {
+      if (seq !== healthSeqRef.current) return;
       setHealthError(err instanceof Error ? err.message : String(err));
       setHealth(null);
     } finally {
-      setHealthLoading(false);
+      if (seq === healthSeqRef.current) {
+        setHealthLoading(false);
+      }
     }
   };
 
@@ -795,24 +827,32 @@ function FileTypesTab({
   const [fullBreakdown, setFullBreakdown] = useState<StorageBreakdownCategory[]>([]);
   const [fullLoading, setFullLoading] = useState(false);
   const prevDriveRef = useRef(selectedDrive);
+  const fullBreakdownSeqRef = useRef(0);
   const { showToast } = useToast();
 
   const loadFullBreakdown = useCallback(async (driveToScan: string) => {
+    const seq = ++fullBreakdownSeqRef.current;
     setFullLoading(true);
     try {
       const data = await api.disks.getFullStorageBreakdown(driveToScan);
+      if (seq !== fullBreakdownSeqRef.current) return;
       setFullBreakdown(data);
     } catch (err) {
+      if (seq !== fullBreakdownSeqRef.current) return;
       showToast(`Failed to scan full drive: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
-      setFullLoading(false);
+      if (seq === fullBreakdownSeqRef.current) {
+        setFullLoading(false);
+      }
     }
   }, [showToast]);
 
   useEffect(() => {
     if (prevDriveRef.current !== selectedDrive) {
       prevDriveRef.current = selectedDrive;
+      fullBreakdownSeqRef.current++;
       setFullBreakdown([]);
+      setFullLoading(false);
       if (fullDriveMode) {
         loadFullBreakdown(selectedDrive);
       }

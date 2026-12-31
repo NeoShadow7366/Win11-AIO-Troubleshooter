@@ -894,10 +894,9 @@ export default function Dashboard() {
   }, [scanHealth]);
 
   useEffect(() => {
+    if (!isVisible) return;
     fetchStats();
-    if (isVisible) {
-      intervalRef.current = setInterval(fetchStats, dashboardRefreshMs);
-    }
+    intervalRef.current = setInterval(fetchStats, dashboardRefreshMs);
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };

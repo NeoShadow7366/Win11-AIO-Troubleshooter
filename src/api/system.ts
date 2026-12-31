@@ -58,6 +58,9 @@ export const systemApi = {
   getCloseToTray: (opts?: RequestOptions) =>
     invokeTyped<boolean>("get_close_to_tray", undefined, opts),
 
+  setExternalIpEnabled: (enabled: boolean, opts?: RequestOptions) =>
+    invokeTyped<void>("set_external_ip_enabled", { enabled }, opts),
+
   // Power Plans
   getPowerPlans: (opts?: RequestOptions) =>
     invokeTyped<PowerPlan[]>("get_power_plans", undefined, opts),

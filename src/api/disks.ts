@@ -1,5 +1,6 @@
 import {
   invokeTyped,
+  TIMEOUT_HEAVY_MS,
   TIMEOUT_EXTENDED_MS,
   TIMEOUT_UNBOUNDED_MS,
   type RequestOptions,
@@ -23,22 +24,42 @@ import type {
 export const disksApi = {
   // Analyzer
   scanDirectorySizes: (path: string, depth: number, opts?: RequestOptions) =>
-    invokeTyped<DiskSpaceEntry[]>("scan_directory_sizes", { path, depth }, opts),
+    invokeTyped<DiskSpaceEntry[]>(
+      "scan_directory_sizes",
+      { path, depth },
+      { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
+    ),
 
   getDiskOverview: (drive: string, opts?: RequestOptions) =>
-    invokeTyped<DiskSpaceEntry[]>("get_disk_overview", { drive }, opts),
+    invokeTyped<DiskSpaceEntry[]>(
+      "get_disk_overview",
+      { drive },
+      { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
+    ),
 
   getLargestFiles: (drive: string, count?: number, opts?: RequestOptions) =>
-    invokeTyped<LargeFileEntry[]>("get_largest_files", { drive, count }, opts),
+    invokeTyped<LargeFileEntry[]>(
+      "get_largest_files",
+      { drive, count },
+      { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
+    ),
 
   getFileTypeBreakdown: (drive: string, opts?: RequestOptions) =>
-    invokeTyped<FileTypeCategoryBreakdown[]>("get_file_type_breakdown", { drive }, opts),
+    invokeTyped<FileTypeCategoryBreakdown[]>(
+      "get_file_type_breakdown",
+      { drive },
+      { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
+    ),
 
   getDiskHealth: (driveLetter: string, opts?: RequestOptions) =>
     invokeTyped<DiskHealthInfo>("get_disk_health", { driveLetter }, opts),
 
   getFullStorageBreakdown: (drive: string, opts?: RequestOptions) =>
-    invokeTyped<StorageBreakdownCategory[]>("get_full_storage_breakdown", { drive }, opts),
+    invokeTyped<StorageBreakdownCategory[]>(
+      "get_full_storage_breakdown",
+      { drive },
+      { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
+    ),
 
   // Management & Maintenance
   getPhysicalDisks: (opts?: RequestOptions) =>

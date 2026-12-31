@@ -4,6 +4,7 @@ import type { HardwareHealth } from "../types";
 import { useToast } from "./ToastProvider";
 import { usePageVisible, useAdmin } from "./Layout";
 import { useSettings } from "../hooks/useSettings";
+import { formatBytes } from "../utils/formatBytes";
 import {
   Thermometer,
   Cpu,
@@ -58,12 +59,6 @@ function healthBadge(status: string) {
   if (s === "healthy") return { color: "bg-success/15 text-success", label: "Healthy" };
   if (s === "warning") return { color: "bg-warning/15 text-warning", label: "Warning" };
   return { color: "bg-danger/15 text-danger", label: status };
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes >= 1099511627776) return `${(bytes / 1099511627776).toFixed(1)} TB`;
-  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(1)} GB`;
-  return `${(bytes / 1048576).toFixed(0)} MB`;
 }
 
 function formatHours(hours: number): string {

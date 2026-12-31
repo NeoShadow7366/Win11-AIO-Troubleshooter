@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { api } from "../api";
 import { open } from "@tauri-apps/plugin-shell";
+import { formatBytes } from "../utils/formatBytes";
 import {
   Search,
   Trash2,
@@ -54,6 +55,27 @@ function normalizeAppName(name: string): string {
 type SortKey = "pid" | "name" | "cpu_usage" | "memory_mb" | "status" | "disk_io";
 type SortDir = "asc" | "desc";
 
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (typeof err === "string" && err.trim().length > 0) return err;
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}
+
+function ProcessSortIcon({
+  col,
+  sortKey,
+  sortDir,
+}: {
+  col: SortKey;
+  sortKey: SortKey;
+  sortDir: SortDir;
+}) {
+  if (sortKey !== col) return <ArrowUpDown className="w-3 h-3 text-text-tertiary" />;
+  return sortDir === "asc"
+    ? <ArrowUp className="w-3 h-3 text-accent" />
+    : <ArrowDown className="w-3 h-3 text-accent" />;
+}
+
 const ALL_COLUMNS: { key: SortKey; label: string; width: string; align?: string; required?: boolean }[] = [
   { key: "pid",       label: "PID",         width: "w-[72px]",  required: true },
   { key: "name",      label: "Name",        width: "flex-1",    required: true },
@@ -77,12 +99,6 @@ const PRIORITY_COLORS: Record<string, string> = {
   RealTime: "text-danger bg-danger/15",
 };
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 export default function ProcessManager() {
   const [processes, setProcesses] = useState<ProcessInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -100,6 +116,8 @@ export default function ProcessManager() {
   const [killTreeTarget, setKillTreeTarget] = useState<ProcessInfo | null>(null);
   const [killing, setKilling] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const detailsSeqRef = useRef(0);
+  const affinitySeqRef = useRef(0);
   const killTrapRef = useRef<HTMLDivElement>(null);
   const killTreeTrapRef = useRef<HTMLDivElement>(null);
   const killCancelRef = useRef<HTMLButtonElement>(null);
@@ -238,9 +256,8 @@ export default function ProcessManager() {
     try {
       const data = await api.processes.getProcesses();
       setProcesses(data);
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Failed to fetch processes";
-      showToast(msg, "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to fetch processes"), "error");
     } finally {
       setLoading(false);
     }
@@ -272,10 +289,17 @@ export default function ProcessManager() {
   // Load details when process is selected
   const handleRowClick = useCallback(async (proc: ProcessInfo) => {
     if (selectedPid === proc.pid) {
+      detailsSeqRef.current++;
+      affinitySeqRef.current++;
       setSelectedPid(null);
       setDetails(null);
+      setDetailsLoading(false);
+      setAffinityLoading(false);
       return;
     }
+    const seq = ++detailsSeqRef.current;
+    affinitySeqRef.current++;
+    setAffinityLoading(false);
     setSelectedPid(proc.pid);
     setDetailsLoading(true);
     setDetails(null);
@@ -284,11 +308,15 @@ export default function ProcessManager() {
     setConnections([]); setConnsExpanded(false);
     try {
       const d = await api.processes.getProcessDetails(proc.pid);
+      if (seq !== detailsSeqRef.current) return;
       setDetails(d);
     } catch (err) {
+      if (seq !== detailsSeqRef.current) return;
       console.error("Process details error:", err);
     } finally {
-      setDetailsLoading(false);
+      if (seq === detailsSeqRef.current) {
+        setDetailsLoading(false);
+      }
     }
   }, [selectedPid]);
 
@@ -312,9 +340,8 @@ export default function ProcessManager() {
         setDetails(null);
       }
       showToast(`Killed ${killTarget.name} (PID ${killTarget.pid})`, "success");
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Failed to kill process";
-      showToast(msg, "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to kill process"), "error");
     } finally {
       setKilling(false);
       setKillTarget(null);
@@ -354,7 +381,7 @@ export default function ProcessManager() {
     }
   };
 
-  const handleOpenFileLocation = async (proc: ProcessInfo) => {
+  const handleOpenFileLocation = async (proc: { path?: string | null }) => {
     if (!proc.path) {
       showToast("No file path available for this process", "info");
       return;
@@ -378,9 +405,8 @@ export default function ProcessManager() {
         setSelectedPid(null);
         setDetails(null);
       }
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Failed to kill process tree";
-      showToast(msg, "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to kill process tree"), "error");
     } finally {
       setKilling(false);
       setKillTreeTarget(null);
@@ -393,9 +419,8 @@ export default function ProcessManager() {
       await api.processes.suspendProcess(pid);
       showToast(`Process ${pid} suspended`, "success");
       fetchProcesses();
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Failed to suspend";
-      showToast(msg, "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to suspend"), "error");
     }
   };
 
@@ -404,24 +429,28 @@ export default function ProcessManager() {
       await api.processes.resumeProcess(pid);
       showToast(`Process ${pid} resumed`, "success");
       fetchProcesses();
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Failed to resume";
-      showToast(msg, "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to resume"), "error");
     }
   };
 
   // ─── CPU Affinity ───
   const loadAffinity = async (pid: number) => {
+    const seq = ++affinitySeqRef.current;
     setAffinityLoading(true);
     try {
       const info = await api.processes.getProcessAffinity(pid);
+      if (seq !== affinitySeqRef.current) return;
       setAffinity(info);
       setPendingAffinity(info.process_mask);
-    } catch (err: any) {
+    } catch (err: unknown) {
+      if (seq !== affinitySeqRef.current) return;
       setAffinity(null);
       showToast("Failed to load CPU affinity", "error");
     } finally {
-      setAffinityLoading(false);
+      if (seq === affinitySeqRef.current) {
+        setAffinityLoading(false);
+      }
     }
   };
 
@@ -431,9 +460,8 @@ export default function ProcessManager() {
       await api.processes.setProcessAffinity(details.pid, pendingAffinity);
       showToast("CPU affinity updated", "success");
       if (affinity) setAffinity({ ...affinity, process_mask: pendingAffinity });
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Failed to set affinity";
-      showToast(msg, "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to set affinity"), "error");
     }
   };
 
@@ -716,13 +744,6 @@ export default function ProcessManager() {
     }
   }, [loading, groupView, groupedData, expandedGroups, virtualProcessRows, displayRows, details?.path]);
 
-  const SortIcon = ({ col }: { col: SortKey }) => {
-    if (sortKey !== col) return <ArrowUpDown className="w-3 h-3 text-text-tertiary" />;
-    return sortDir === "asc"
-      ? <ArrowUp className="w-3 h-3 text-accent" />
-      : <ArrowDown className="w-3 h-3 text-accent" />;
-  };
-
   const columns = ALL_COLUMNS.filter((c) => visibleCols.has(c.key));
 
   const favoriteNames = useMemo(
@@ -901,7 +922,7 @@ export default function ProcessManager() {
                            hover:text-text-primary transition-colors select-none`}
               >
                 {col.label}
-                <SortIcon col={col.key} />
+                <ProcessSortIcon col={col.key} sortKey={sortKey} sortDir={sortDir} />
               </button>
             ))}
             <div className="w-[70px]" /> {/* Actions */}
@@ -1313,7 +1334,7 @@ export default function ProcessManager() {
                         <FileText className="w-3.5 h-3.5" />
                         <span className="text-[10px] font-semibold uppercase tracking-wider">Path</span>
                         <button
-                          onClick={() => handleOpenFileLocation(details as any)}
+                          onClick={() => handleOpenFileLocation(details)}
                           className="flex items-center justify-center w-5 h-5 rounded text-text-tertiary hover:text-accent hover:bg-surface-hover transition-all ml-auto"
                           title="Open containing folder"
                         >
@@ -1369,9 +1390,8 @@ export default function ProcessManager() {
                                   await api.processes.setProcessPriority(details.pid, level);
                                   setDetails({ ...details, priority: level });
                                   showToast(`Priority set to ${level}`, "success");
-                                } catch (err: any) {
-                                  const msg = typeof err === "string" ? err : err?.message || "Failed to set priority";
-                                  showToast(msg, "error");
+                                } catch (err: unknown) {
+                                  showToast(getErrorMessage(err, "Failed to set priority"), "error");
                                 }
                               }}
                               className={`w-full text-left px-3 py-1.5 text-[11px] font-medium
@@ -1582,18 +1602,17 @@ export default function ProcessManager() {
                               <Copy className="w-3 h-3" />
                             </button>
                           </div>
-                          <a
-                            href={`https://www.virustotal.com/gui/file/${fileHash}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-2 px-3 py-2 rounded-lg text-[11px] font-medium
+                          <button
+                            type="button"
+                            onClick={() => open(`https://www.virustotal.com/gui/file/${fileHash}`).catch(() => {})}
+                            className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-[11px] font-medium
                                        bg-accent/10 border border-accent/20 text-accent
                                        hover:bg-accent/15 transition-all cursor-pointer"
                           >
                             <Globe className="w-3.5 h-3.5" />
                             Check on VirusTotal
                             <ExternalLink className="w-3 h-3 ml-auto" />
-                          </a>
+                          </button>
                         </>
                       ) : (
                         <span className="text-[11px] text-text-tertiary">Unable to compute file hash</span>
@@ -1926,9 +1945,8 @@ export default function ProcessManager() {
                 await api.processes.setEfficiencyMode(proc.pid, true);
                 showToast(`Efficiency mode enabled for ${proc.name}`, "success");
                 fetchProcesses();
-              } catch (err: any) {
-                const msg = typeof err === "string" ? err : err?.message || "Failed to set efficiency mode";
-                showToast(msg, "error");
+              } catch (err: unknown) {
+                showToast(getErrorMessage(err, "Failed to set efficiency mode"), "error");
               }
             }}
             className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-[#2ed573]/80

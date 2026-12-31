@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
-import * as LayoutModule from "./Layout";
+import { useAdmin, usePageVisible } from "../contexts/AppContexts";
 import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import { open } from "@tauri-apps/plugin-shell";
 import {
@@ -24,25 +24,12 @@ import {
 } from "lucide-react";
 import type { CrashInvestigation, CrashHypothesis, CrashDumpConfig, UnexpectedShutdown, WerReport, DriverChange } from "../types";
 
-function useSafeAdmin(): { isAdmin: boolean; promptAdmin: () => void } {
-  let hook: (() => { isAdmin: boolean; promptAdmin: () => void }) | null = null;
-  try {
-    const candidate = (LayoutModule as unknown as Record<string, unknown>).useAdmin;
-    if (typeof candidate === "function") {
-      hook = candidate as () => { isAdmin: boolean; promptAdmin: () => void };
-    }
-  } catch {
-    hook = null;
-  }
-  return hook ? hook() : { isAdmin: true, promptAdmin: () => {} };
-}
-
 /* ─── Main Component ─── */
 export default function CrashInvestigationPanel() {
   const [data, setData] = useState<CrashInvestigation | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const isVisible = LayoutModule.usePageVisible("bsod");
+  const isVisible = usePageVisible("bsod");
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
@@ -338,7 +325,7 @@ function DumpConfigPanel({
   config: CrashDumpConfig;
   onRepairComplete: () => void;
 }) {
-  const { isAdmin, promptAdmin } = useSafeAdmin();
+  const { isAdmin, promptAdmin } = useAdmin();
   const { showToast } = useToast();
   const [repairing, setRepairing] = useState(false);
 

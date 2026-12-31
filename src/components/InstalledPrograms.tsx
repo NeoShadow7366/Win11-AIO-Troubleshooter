@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { open } from "@tauri-apps/plugin-shell";
 import { api } from "../api";
 import {
   Search,
@@ -105,7 +106,7 @@ export default function InstalledPrograms() {
 
   const handleWhatIsThis = (prog: InstalledProgram) => {
     const query = encodeURIComponent(`${prog.name} ${prog.publisher || ""} software`);
-    window.open(`https://www.google.com/search?q=${query}`, "_blank");
+    open(`https://www.google.com/search?q=${query}`).catch(() => {});
   };
 
   const fetchPrograms = useCallback(async () => {

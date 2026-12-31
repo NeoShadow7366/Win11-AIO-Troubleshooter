@@ -1,21 +1,13 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { open } from "@tauri-apps/plugin-shell";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
-import * as LayoutModule from "./Layout";
+import { usePageVisible } from "../contexts/AppContexts";
 import InputDialog from "./InputDialog";
 import EventViewerModals from "./EventViewerModals";
 import ErrorInsightCard from "./ErrorInsightCard";
 import { matchEventInsight } from "../utils/errorSignatures";
 import { useVirtualList } from "../hooks/useVirtualList";
-
-function canRenderInteractiveInsightCard(): boolean {
-  try {
-    const mod = LayoutModule as unknown as Record<string, unknown>;
-    return typeof mod.useNavigate === "function" && typeof mod.useAdmin === "function";
-  } catch {
-    return false;
-  }
-}
 import {
   Search,
   Loader2,
@@ -67,6 +59,21 @@ type SortField = "time_created" | "level" | "source" | "event_id" | "message";
 type SortDirection = "asc" | "desc";
 type DetailTab = "general" | "xml";
 type ExportFormat = "csv" | "json" | "txt" | "html";
+
+function EventSortIcon({
+  field,
+  sortField,
+  sortDirection,
+}: {
+  field: SortField;
+  sortField: SortField | null;
+  sortDirection: SortDirection;
+}) {
+  if (sortField !== field) return <ArrowUpDown className="w-3 h-3 text-text-tertiary" />;
+  return sortDirection === "asc"
+    ? <ArrowUp className="w-3 h-3 text-accent" />
+    : <ArrowDown className="w-3 h-3 text-accent" />;
+}
 
 function getPresetDates(preset: DatePreset): { start: string; end: string } {
   const now = new Date();
@@ -408,7 +415,7 @@ export default function EventViewer() {
   const [psCommand, setPsCommand] = useState("");
 
   const activeAdvancedCount = [userFilter, keywordFilter].filter(Boolean).length;
-  const isVisible = LayoutModule.usePageVisible("eventviewer");
+  const isVisible = usePageVisible("eventviewer");
   const isFetchingRef = useRef(false);
   const requestIdRef = useRef(0);
 
@@ -429,11 +436,13 @@ export default function EventViewer() {
       if (isBackgroundTick && isFetchingRef.current) return;
       const reqId = ++requestIdRef.current;
       isFetchingRef.current = true;
-      setLoading(true);
+      if (!isBackgroundTick) {
+        setLoading(true);
+        setExpandedRow(null);
+        setFullMessage(null);
+        setXmlContent(null);
+      }
       setSearched(true);
-      setExpandedRow(null);
-      setFullMessage(null);
-      setXmlContent(null);
 
       const sources = overrideSources ?? { system: showSystem, application: showApplication, security: showSecurity, setup: showSetup };
       const logSources: string[] = [];
@@ -471,12 +480,16 @@ export default function EventViewer() {
       } catch (err) {
         if (reqId !== requestIdRef.current) return;
         console.error("EventViewer fetch error:", err);
-        showToast(`Failed to load event logs: ${err}`, "error");
-        setResult({ entries: [], total_count: 0 });
+        if (!isBackgroundTick) {
+          showToast(`Failed to load event logs: ${err}`, "error");
+          setResult({ entries: [], total_count: 0 });
+        }
       } finally {
         if (reqId === requestIdRef.current) {
           isFetchingRef.current = false;
-          setLoading(false);
+          if (!isBackgroundTick) {
+            setLoading(false);
+          }
         }
       }
     },
@@ -1271,13 +1284,6 @@ export default function EventViewer() {
     }
   };
 
-  const SortIcon = ({ field }: { field: SortField }) => {
-    if (sortField !== field) return <ArrowUpDown className="w-3 h-3 text-text-tertiary" />;
-    return sortDirection === "asc"
-      ? <ArrowUp className="w-3 h-3 text-accent" />
-      : <ArrowDown className="w-3 h-3 text-accent" />;
-  };
-
   const pageSizeOptions = [25, 50, 100, 200];
 
   const presets: { key: DatePreset; label: string; icon: React.ReactNode }[] = [
@@ -1842,7 +1848,7 @@ export default function EventViewer() {
                 className="w-[160px] text-left uppercase tracking-wider cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
                 onClick={() => handleSort("time_created")}
               >
-                Time <SortIcon field="time_created" />
+                Time <EventSortIcon field="time_created" sortField={sortField} sortDirection={sortDirection} />
               </button>
             )}
             {visibleColumns.level && (
@@ -1851,7 +1857,7 @@ export default function EventViewer() {
                 className="w-[100px] text-left uppercase tracking-wider cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
                 onClick={() => handleSort("level")}
               >
-                Level <SortIcon field="level" />
+                Level <EventSortIcon field="level" sortField={sortField} sortDirection={sortDirection} />
               </button>
             )}
             {visibleColumns.source && (
@@ -1860,7 +1866,7 @@ export default function EventViewer() {
                 className="w-[180px] text-left uppercase tracking-wider cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
                 onClick={() => handleSort("source")}
               >
-                Source <SortIcon field="source" />
+                Source <EventSortIcon field="source" sortField={sortField} sortDirection={sortDirection} />
               </button>
             )}
             {visibleColumns.eventId && (
@@ -1869,7 +1875,7 @@ export default function EventViewer() {
                 className="w-[80px] text-left uppercase tracking-wider cursor-pointer hover:text-text-secondary transition-colors flex items-center gap-1 select-none"
                 onClick={() => handleSort("event_id")}
               >
-                Event ID <SortIcon field="event_id" />
+                Event ID <EventSortIcon field="event_id" sortField={sortField} sortDirection={sortDirection} />
               </button>
             )}
             {visibleColumns.message && <span className="flex-1">Message</span>}
@@ -2023,27 +2029,7 @@ export default function EventViewer() {
 
                         {rowInsight && (
                           <div className="mb-3" onClick={(e) => e.stopPropagation()}>
-                            {canRenderInteractiveInsightCard() ? (
-                              <ErrorInsightCard insight={rowInsight} compact />
-                            ) : (
-                              <div
-                                role="region"
-                                aria-label={`Diagnostic insight for ${rowInsight.code}`}
-                                className="rounded-xl border border-accent/25 bg-surface/80 p-3"
-                              >
-                                <div className="flex items-center gap-2 mb-1">
-                                  <span className="text-[11.5px] font-mono font-bold text-accent">
-                                    {rowInsight.code}
-                                  </span>
-                                  <span className="text-[12.5px] font-semibold text-text-primary">
-                                    {rowInsight.name}
-                                  </span>
-                                </div>
-                                <p className="text-[12px] text-text-secondary leading-relaxed">
-                                  {rowInsight.plain_explanation}
-                                </p>
-                              </div>
-                            )}
+                            <ErrorInsightCard insight={rowInsight} compact />
                           </div>
                         )}
 
@@ -2103,18 +2089,19 @@ export default function EventViewer() {
                               <Copy className="w-3 h-3" />
                               Copy Details
                             </button>
-                            <a
-                              href={kbLookupUrl(log.event_id, log.source)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={e => e.stopPropagation()}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                open(kbLookupUrl(log.event_id, log.source)).catch(() => {});
+                              }}
                               className="flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-medium
                                          border border-border bg-surface text-text-secondary
-                                         hover:bg-surface-hover hover:text-text-primary transition-all no-underline"
+                                         hover:bg-surface-hover hover:text-text-primary transition-all"
                             >
                               <Link className="w-3 h-3" />
                               KB Lookup
-                            </a>
+                            </button>
                             <button
                               onClick={(e) => { e.stopPropagation(); prefillTask(log); }}
                               className="flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-medium

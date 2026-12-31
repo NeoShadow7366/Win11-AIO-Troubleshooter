@@ -420,9 +420,18 @@ export default function QuickTools() {
   const [terminalHeight, setTerminalHeight] = useState(200);
   const [terminalCollapsed, setTerminalCollapsed] = useState(false);
   const dragRef = useRef<{ startY: number; startHeight: number } | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
 
   const handleResizeMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
+    dragCleanupRef.current?.();
     dragRef.current = { startY: e.clientY, startHeight: terminalHeight };
 
     const handleMouseMove = (e: MouseEvent) => {
@@ -433,14 +442,18 @@ export default function QuickTools() {
       setTerminalHeight(newHeight);
     };
 
-    const handleMouseUp = () => {
+    const cleanup = () => {
       dragRef.current = null;
       document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
+      document.removeEventListener("mouseup", cleanup);
+      if (dragCleanupRef.current === cleanup) {
+        dragCleanupRef.current = null;
+      }
     };
 
+    dragCleanupRef.current = cleanup;
     document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", handleMouseUp);
+    document.addEventListener("mouseup", cleanup);
   }, [terminalHeight]);
 
   // Confirmation dialog state

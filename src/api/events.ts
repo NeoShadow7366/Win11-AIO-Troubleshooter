@@ -1,4 +1,9 @@
-import { invokeTyped, type RequestOptions } from "./client";
+import {
+  invokeTyped,
+  TIMEOUT_HEAVY_MS,
+  TIMEOUT_UNBOUNDED_MS,
+  type RequestOptions,
+} from "./client";
 import type {
   EventLogEntry,
   CrashLogResult,
@@ -51,7 +56,7 @@ export const eventsApi = {
       useRegex?: boolean | null;
     },
     opts?: RequestOptions
-  ) => invokeTyped<CrashLogResult>("get_crash_logs", params, opts),
+  ) => invokeTyped<CrashLogResult>("get_crash_logs", params, { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }),
 
   exportAllCrashLogs: (
     params: {
@@ -65,7 +70,7 @@ export const eventsApi = {
       useRegex?: boolean | null;
     },
     opts?: RequestOptions
-  ) => invokeTyped<CrashLogResult>("export_all_crash_logs", params, opts),
+  ) => invokeTyped<CrashLogResult>("export_all_crash_logs", params, { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }),
 
   getEventFullMessage: (
     logSource: string,
@@ -85,7 +90,7 @@ export const eventsApi = {
   ) => invokeTyped<EventDetailResult>("get_event_detail", params, opts),
 
   openEvtxDialog: (opts?: RequestOptions) =>
-    invokeTyped<string>("open_evtx_dialog", undefined, opts),
+    invokeTyped<string>("open_evtx_dialog", undefined, { timeoutMs: TIMEOUT_UNBOUNDED_MS, ...opts }),
 
   getEvtxFileLogs: (
     params: {
@@ -106,7 +111,7 @@ export const eventsApi = {
       maxEvents?: number;
     },
     opts?: RequestOptions
-  ) => invokeTyped<CrashLogResult>("query_xpath", params, opts),
+  ) => invokeTyped<CrashLogResult>("query_xpath", params, { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }),
 
   getLogProperties: (logName: string, opts?: RequestOptions) =>
     invokeTyped<LogProperties>("get_log_properties", { logName }, opts),
@@ -122,7 +127,7 @@ export const eventsApi = {
       maxEvents?: number;
     },
     opts?: RequestOptions
-  ) => invokeTyped<CrashLogResult>("query_remote_events", params, opts),
+  ) => invokeTyped<CrashLogResult>("query_remote_events", params, { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }),
 
   attachTaskToEvent: (
     params: {
@@ -138,7 +143,11 @@ export const eventsApi = {
 
   // Reliability
   getReliabilityRecords: (_days?: number, opts?: RequestOptions) =>
-    invokeTyped<ReliabilityRecord[]>("get_reliability_records", undefined, opts),
+    invokeTyped<ReliabilityRecord[]>(
+      "get_reliability_records",
+      undefined,
+      { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
+    ),
 
   getStabilityIndex: (opts?: RequestOptions) =>
     invokeTyped<StabilityIndexEntry[]>("get_stability_index", undefined, opts),
@@ -151,7 +160,11 @@ export const eventsApi = {
     invokeTyped<BsodRecord[]>("get_bsod_history", undefined, opts),
 
   analyzeDump: (dumpFile: string, opts?: RequestOptions) =>
-    invokeTyped<DumpAnalysis>("analyze_dump", { dumpFile }, opts),
+    invokeTyped<DumpAnalysis>(
+      "analyze_dump",
+      { dumpFile },
+      { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
+    ),
 
   openDumpFile: (path: string, opts?: RequestOptions) =>
     invokeTyped<void>("open_dump_file", { path }, opts),
@@ -161,5 +174,9 @@ export const eventsApi = {
 
   // Crash Timeline
   getCrashTimeline: (days = 30, opts?: RequestOptions) =>
-    invokeTyped<CrashTimelineResult>("get_crash_timeline", { days }, opts),
+    invokeTyped<CrashTimelineResult>(
+      "get_crash_timeline",
+      { days },
+      { timeoutMs: TIMEOUT_HEAVY_MS, ...opts }
+    ),
 };

@@ -42,6 +42,9 @@ export async function invokeTyped<T>(
     }
   }
 
+  // Prevent unhandledrejection if timeoutPromise rejects first and invokePromise rejects later
+  invokePromise.catch(() => {});
+
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const timeoutPromise = new Promise<never>((_, reject) => {

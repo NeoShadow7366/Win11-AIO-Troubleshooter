@@ -1,4 +1,4 @@
-import { invokeTyped, type RequestOptions } from "./client";
+import { invokeTyped, TIMEOUT_UNBOUNDED_MS, type RequestOptions } from "./client";
 import type { Channel } from "@tauri-apps/api/core";
 import type {
   NetworkInterface,
@@ -34,10 +34,23 @@ export const networkApi = {
     invokeTyped<NetworkConnection[]>("get_active_connections", undefined, opts),
 
   pingHost: (host: string, count: number, onOutput: Channel<CliOutput>, opts?: RequestOptions) =>
-    invokeTyped<void>("ping_host", { host, count, onOutput }, opts),
+    invokeTyped<void>(
+      "ping_host",
+      { host, count, onOutput },
+      { timeoutMs: TIMEOUT_UNBOUNDED_MS, ...opts }
+    ),
 
-  tracerouteHost: (host: string, onOutput: Channel<CliOutput>, opts?: RequestOptions) =>
-    invokeTyped<void>("traceroute_host", { host, onOutput }, opts),
+  tracerouteHost: (
+    host: string,
+    onOutput: Channel<CliOutput>,
+    maxHops?: number,
+    opts?: RequestOptions
+  ) =>
+    invokeTyped<void>(
+      "traceroute_host",
+      { host, maxHops, onOutput },
+      { timeoutMs: TIMEOUT_UNBOUNDED_MS, ...opts }
+    ),
 
   dnsLookup: (domain: string, opts?: RequestOptions) =>
     invokeTyped<DnsLookupResult>("dns_lookup", { domain }, opts),

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, lazy, Suspense } from "react";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { open } from "@tauri-apps/plugin-shell";
@@ -24,7 +24,8 @@ import { useAdmin } from "./Layout";
 import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import { matchBugCheckInsight } from "../utils/errorSignatures";
 import ErrorInsightCard from "./ErrorInsightCard";
-import CrashInvestigation from "./CrashInvestigation";
+
+const CrashInvestigation = lazy(() => import("./CrashInvestigation"));
 
 type BsodTab = "analysis" | "investigation";
 
@@ -43,6 +44,7 @@ export default function BsodAnalyzer({ embeddedInHub = false }: { embeddedInHub?
   const [analysis, setAnalysis] = useState<DumpAnalysis | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [selectedBsod, setSelectedBsod] = useState<number | null>(null);
+  const dumpSeqRef = useRef(0);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -66,21 +68,28 @@ export default function BsodAnalyzer({ embeddedInHub = false }: { embeddedInHub?
 
   const handleSelectDump = async (dump: MinidumpInfo) => {
     if (selectedDump?.filename === dump.filename) {
+      dumpSeqRef.current++;
       setSelectedDump(null);
       setAnalysis(null);
+      setAnalyzing(false);
       return;
     }
+    const seq = ++dumpSeqRef.current;
     setSelectedDump(dump);
     setSelectedBsod(null);
     setAnalyzing(true);
     setAnalysis(null);
     try {
       const result = await api.events.analyzeDump(dump.full_path);
+      if (seq !== dumpSeqRef.current) return;
       setAnalysis(result);
     } catch (err) {
+      if (seq !== dumpSeqRef.current) return;
       showToast("Failed to analyze dump file", "error");
     } finally {
-      setAnalyzing(false);
+      if (seq === dumpSeqRef.current) {
+        setAnalyzing(false);
+      }
     }
   };
 
@@ -94,6 +103,8 @@ export default function BsodAnalyzer({ embeddedInHub = false }: { embeddedInHub?
   };
 
   const handleSelectBsod = (idx: number) => {
+    dumpSeqRef.current++;
+    setAnalyzing(false);
     if (selectedBsod === idx && !selectedDump) {
       setSelectedBsod(null);
       return;
@@ -157,7 +168,11 @@ export default function BsodAnalyzer({ embeddedInHub = false }: { embeddedInHub?
       )}
 
       {/* Crash Investigation Tab */}
-      {effectiveTab === "investigation" && <CrashInvestigation />}
+      {effectiveTab === "investigation" && (
+        <Suspense fallback={<div className="h-48 shimmer" />}>
+          <CrashInvestigation />
+        </Suspense>
+      )}
 
       {/* BSOD Analysis Tab */}
       {effectiveTab === "analysis" && <>

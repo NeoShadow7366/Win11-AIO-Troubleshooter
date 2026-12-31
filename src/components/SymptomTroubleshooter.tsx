@@ -296,7 +296,7 @@ function formatProbeStatusLabel(status: DiagnosticProbeSummary["status"]): strin
   }
 }
 
-export default function SymptomTroubleshooter() {
+function SymptomTroubleshooter() {
   const navigate = useNavigate();
   const { playbook, pinIssue, pinWorkflow } = usePlaybook();
   const { intent, clearIntent } = useNavigationIntent();
@@ -324,6 +324,8 @@ export default function SymptomTroubleshooter() {
   const [lookupAttempted, setLookupAttempted] = useState(false);
 
   const errorInputRef = useRef<HTMLInputElement>(null);
+  const scanSeqRef = useRef(0);
+  const lookupSeqRef = useRef(0);
 
   const expandStrip = useCallback(() => {
     setCollapsed((prev) => {
@@ -336,30 +338,33 @@ export default function SymptomTroubleshooter() {
   }, []);
 
   const toggleCollapsed = () => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(COLLAPSED_STORAGE_KEY, String(next));
-      } catch {}
-      if (next) setSelectedSymptomId(null);
-      return next;
-    });
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem(COLLAPSED_STORAGE_KEY, String(next));
+    } catch {}
+    if (next) setSelectedSymptomId(null);
   };
 
   const handleRunAnalysis = useCallback(
     async (scope = "full") => {
+      const seq = ++scanSeqRef.current;
       expandStrip();
       setScanningScope(scope);
       setScanError(null);
       try {
         const report = await api.diagnostics.runIssueAnalysis(scope);
+        if (seq !== scanSeqRef.current) return;
         setAnalysisReport(report);
       } catch (err) {
+        if (seq !== scanSeqRef.current) return;
         setScanError(
           err instanceof Error ? err.message : String(err || "Failed to scan PC")
         );
       } finally {
-        setScanningScope(null);
+        if (seq === scanSeqRef.current) {
+          setScanningScope(null);
+        }
       }
     },
     [expandStrip]
@@ -369,6 +374,7 @@ export default function SymptomTroubleshooter() {
     async (rawQuery: string) => {
       const trimmed = rawQuery.trim();
       if (!trimmed) return;
+      const seq = ++lookupSeqRef.current;
       expandStrip();
       setErrorQuery(rawQuery);
       setSubmittedErrorQuery(trimmed);
@@ -376,15 +382,19 @@ export default function SymptomTroubleshooter() {
       setLookupAttempted(true);
       try {
         const remote = await api.diagnostics.lookupErrorCode(trimmed);
+        if (seq !== lookupSeqRef.current) return;
         if (remote) {
           setDecodedInsight(remote);
         } else {
           setDecodedInsight(matchErrorQueryOffline(trimmed));
         }
       } catch {
+        if (seq !== lookupSeqRef.current) return;
         setDecodedInsight(matchErrorQueryOffline(trimmed));
       } finally {
-        setLookupLoading(false);
+        if (seq === lookupSeqRef.current) {
+          setLookupLoading(false);
+        }
       }
     },
     [expandStrip]
@@ -944,3 +954,5 @@ export default function SymptomTroubleshooter() {
     </section>
   );
 }
+
+export default React.memo(SymptomTroubleshooter);

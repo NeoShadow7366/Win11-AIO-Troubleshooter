@@ -16,8 +16,6 @@ const TIME_WINDOWS = [
   { label: "1h",  maxPoints: 1800, seconds: 3600 },
 ] as const;
 
-const POLL_INTERVAL = 2000;
-
 /* ─── Helpers ─── */
 function formatNetSpeed(kbps: number): string {
   if (kbps >= 1024) return `${(kbps / 1024).toFixed(1)} MB/s`;
@@ -435,14 +433,18 @@ export default function PerformanceMonitor() {
     if (history.diskWrite.length > 0) latestStatsRef.current.diskWrite = history.diskWrite[history.diskWrite.length - 1];
   }, [history]);
 
-  // Use a logging interval that appends rows
+  // Use a logging interval that appends rows (pauses when hidden/minimized and caps memory)
   useEffect(() => {
-    if (!logging) return;
+    if (!logging || !isVisible) return;
+    const MAX_CSV_ROWS = 10_000;
     const logInterval = setInterval(() => {
       const now = new Date();
       const ts = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
       const s = latestStatsRef.current;
       const net = latestNetRef.current;
+      if (csvDataRef.current.length >= MAX_CSV_ROWS) {
+        csvDataRef.current.shift();
+      }
       csvDataRef.current.push({
         timestamp: ts,
         cpu: s.cpu,
@@ -453,9 +455,9 @@ export default function PerformanceMonitor() {
         disk_read: s.diskRead,
         disk_write: s.diskWrite,
       });
-    }, POLL_INTERVAL);
+    }, dashboardRefreshMs);
     return () => clearInterval(logInterval);
-  }, [logging]);
+  }, [logging, isVisible, dashboardRefreshMs]);
 
   // Polling
   useEffect(() => {

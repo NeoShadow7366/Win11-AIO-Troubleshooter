@@ -1,7 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
+import { APP_FALLBACK_VERSION } from "../config/version";
 
 const GITHUB_REPO = "NeoShadow7366/Win11-AIO-Troubleshooter";
-const FALLBACK_VERSION = "2.5.0";
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const STORAGE_KEY = "aio-update-last-check";
 const CACHED_INFO_KEY = "aio-update-cached-info";
@@ -91,7 +91,7 @@ async function resolveCurrentVersion(): Promise<string> {
   } catch {
     // Running outside Tauri or in unit tests
   }
-  return FALLBACK_VERSION;
+  return APP_FALLBACK_VERSION;
 }
 
 /**
@@ -122,11 +122,15 @@ export async function checkForUpdates(force = false): Promise<UpdateInfo | null>
     }
   }
 
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 10_000) : null;
+
   try {
     const res = await fetch(
       `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
       {
         headers: { Accept: "application/vnd.github.v3+json" },
+        ...(controller ? { signal: controller.signal } : {}),
       }
     );
 
@@ -167,7 +171,9 @@ export async function checkForUpdates(force = false): Promise<UpdateInfo | null>
 
     return null;
   } catch {
-    // Network error — fail silently
+    // Network error or timeout — fail silently
     return null;
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 }

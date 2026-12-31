@@ -3,6 +3,8 @@ import { Channel } from "@tauri-apps/api/core";
 import { api } from "../api";
 import { usePageVisible } from "./Layout";
 import { useToast } from "./ToastProvider";
+import { useSettings } from "../hooks/useSettings";
+import { formatBytes } from "../utils/formatBytes";
 import {
   Globe,
   Search,
@@ -72,14 +74,6 @@ function dnsTypeLabel(typeNum: number | null): { label: string; color: string } 
   }
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 B";
-  const k = 1024;
-  const sizes = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
-}
-
 // ─── Tab Definitions ───
 
 const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
@@ -133,9 +127,14 @@ export default function NetworkDiagnostics() {
   const [adapterActionLoading, setAdapterActionLoading] = useState(false);
 
   // Ping/Traceroute state
+  const settings = useSettings();
   const [host, setHost] = useState("8.8.8.8");
-  const [pingCount, setPingCount] = useState(4);
+  const [pingCount, setPingCount] = useState(settings.defaultPingCount);
   const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    setPingCount(settings.defaultPingCount);
+  }, [settings.defaultPingCount]);
   const [output, setOutput] = useState<OutputLine[]>([]);
   const [copied, setCopied] = useState(false);
   const terminalRef = useRef<HTMLDivElement>(null);
@@ -152,7 +151,7 @@ export default function NetworkDiagnostics() {
   // Bandwidth state
   const [processBw, setProcessBw] = useState<ProcessBandwidth[]>([]);
   const [bwLoading, setBwLoading] = useState(true);
-  const [adapterThroughput, setAdapterThroughput] = useState<AdapterThroughput[]>([]);
+  const prevThroughputRef = useRef<AdapterThroughput[]>([]);
   const [dlRate, setDlRate] = useState(0);
   const [ulRate, setUlRate] = useState(0);
   const [dlHistory, setDlHistory] = useState<number[]>([]);
@@ -273,7 +272,7 @@ export default function NetworkDiagnostics() {
         api.network.getAdapterThroughput().catch(() => []),
       ]).then(([procs, adapters]) => {
         setProcessBw(procs);
-        setAdapterThroughput(adapters);
+        prevThroughputRef.current = adapters;
         setBwLoading(false);
       });
     }
@@ -282,19 +281,26 @@ export default function NetworkDiagnostics() {
   // Bandwidth polling
   useEffect(() => {
     if (!isVisible || activeTab !== "bandwidth") return;
+    let cancelled = false;
+    let inFlight = false;
+
     const interval = setInterval(async () => {
+      if (inFlight || cancelled) return;
+      inFlight = true;
       try {
         const [procs, adapters] = await Promise.all([
           api.network.getProcessBandwidth().catch(() => []),
           api.network.getAdapterThroughput().catch(() => []),
         ]);
+        if (cancelled) return;
         setProcessBw(procs);
 
         // Calculate rates from delta
-        if (adapterThroughput.length > 0 && adapters.length > 0) {
+        const prevAdapters = prevThroughputRef.current;
+        if (prevAdapters.length > 0 && adapters.length > 0) {
           let totalDl = 0, totalUl = 0;
           for (const curr of adapters) {
-            const prev = adapterThroughput.find(a => a.adapter_name === curr.adapter_name);
+            const prev = prevAdapters.find(a => a.adapter_name === curr.adapter_name);
             if (prev) {
               totalDl += Math.max(0, curr.received_bytes - prev.received_bytes);
               totalUl += Math.max(0, curr.sent_bytes - prev.sent_bytes);
@@ -307,11 +313,16 @@ export default function NetworkDiagnostics() {
           setDlHistory(h => [...h.slice(-29), dlPerSec]);
           setUlHistory(h => [...h.slice(-29), ulPerSec]);
         }
-        setAdapterThroughput(adapters);
-      } catch { /* ignore */ }
+        prevThroughputRef.current = adapters;
+      } catch { /* ignore */ } finally {
+        inFlight = false;
+      }
     }, 3000);
-    return () => clearInterval(interval);
-  }, [isVisible, activeTab, adapterThroughput]);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [isVisible, activeTab]);
 
   const runPing = async () => {
     if (running || !host.trim()) return;
@@ -367,7 +378,7 @@ export default function NetworkDiagnostics() {
     if (running || !host.trim()) return;
     setRunning(true);
     setOutput((prev) => {
-      const next = [...prev, { type: "info" as const, text: `\n▸ Tracing route to ${host}...` }];
+      const next = [...prev, { type: "info" as const, text: `\n▸ Tracing route to ${host} (max ${settings.defaultTracerouteHops} hops)...` }];
       return next.length > 1000 ? next.slice(-1000) : next;
     });
 
@@ -403,7 +414,7 @@ export default function NetworkDiagnostics() {
             break;
         }
       };
-      await api.network.tracerouteHost(host.trim(), onOutput);
+      await api.network.tracerouteHost(host.trim(), onOutput, settings.defaultTracerouteHops);
     } catch (err) {
       setOutput((prev) => {
         const next = [...prev, { type: "stderr" as const, text: `Failed: ${err}` }];

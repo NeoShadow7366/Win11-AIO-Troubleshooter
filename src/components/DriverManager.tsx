@@ -19,20 +19,11 @@ import {
 } from "lucide-react";
 import type { DriverInfo } from "../types";
 import { useToast } from "./ToastProvider";
-import * as LayoutModule from "./Layout";
+import { usePageVisible } from "../contexts/AppContexts";
 import { useNavigationIntent } from "../hooks/useNavigationIntent";
 import { useVirtualList } from "../hooks/useVirtualList";
 import { matchDriverProblemInsight } from "../utils/errorSignatures";
 import ErrorInsightCard from "./ErrorInsightCard";
-
-function canRenderInteractiveInsightCard(): boolean {
-  try {
-    const mod = LayoutModule as unknown as Record<string, unknown>;
-    return typeof mod.useNavigate === "function" && typeof mod.useAdmin === "function";
-  } catch {
-    return false;
-  }
-}
 
 /* ─── Device Class Icons ─── */
 const CLASS_ICONS: Record<string, React.ReactNode> = {
@@ -159,7 +150,7 @@ export default function DriverManager() {
   const [selectedDriver, setSelectedDriver] = useState<DriverInfo | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
-  const isVisible = LayoutModule.usePageVisible("drivers");
+  const isVisible = usePageVisible("drivers");
   const { intent, clearIntent } = useNavigationIntent();
   const lastIntentNonceRef = useRef<number | null>(null);
   const { showToast } = useToast();
@@ -523,27 +514,7 @@ export default function DriverManager() {
                     </button>
                     {inlineInsight && (
                       <div className="px-4 pb-3 pt-1">
-                        {canRenderInteractiveInsightCard() ? (
-                          <ErrorInsightCard insight={inlineInsight} compact />
-                        ) : (
-                          <div
-                            role="region"
-                            aria-label={`Diagnostic insight for ${inlineInsight.code}`}
-                            className="rounded-xl border border-accent/25 bg-surface/80 p-3"
-                          >
-                            <div className="flex items-center gap-2 mb-1">
-                              <span className="text-[11.5px] font-mono font-bold text-accent">
-                                {inlineInsight.code}
-                              </span>
-                              <span className="text-[12.5px] font-semibold text-text-primary">
-                                {inlineInsight.name}
-                              </span>
-                            </div>
-                            <p className="text-[12px] text-text-secondary leading-relaxed">
-                              {inlineInsight.plain_explanation}
-                            </p>
-                          </div>
-                        )}
+                        <ErrorInsightCard insight={inlineInsight} compact />
                       </div>
                     )}
                   </div>
@@ -619,27 +590,7 @@ export default function DriverManager() {
               )}
 
               {selectedInsight && (
-                canRenderInteractiveInsightCard() ? (
-                  <ErrorInsightCard insight={selectedInsight} compact />
-                ) : (
-                  <div
-                    role="region"
-                    aria-label={`Diagnostic insight for ${selectedInsight.code}`}
-                    className="rounded-xl border border-accent/25 bg-surface/80 p-3"
-                  >
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-[11.5px] font-mono font-bold text-accent">
-                        {selectedInsight.code}
-                      </span>
-                      <span className="text-[12.5px] font-semibold text-text-primary">
-                        {selectedInsight.name}
-                      </span>
-                    </div>
-                    <p className="text-[12px] text-text-secondary leading-relaxed">
-                      {selectedInsight.plain_explanation}
-                    </p>
-                  </div>
-                )
+                <ErrorInsightCard insight={selectedInsight} compact />
               )}
             </div>
           </div>

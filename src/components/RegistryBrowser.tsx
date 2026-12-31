@@ -252,6 +252,33 @@ interface TreeNodeData {
   loading: boolean;
 }
 
+function findTreeNode(nodes: TreeNodeData[], path: string): TreeNodeData | null {
+  for (const node of nodes) {
+    if (node.key.path === path) return node;
+    if (node.children) {
+      const found = findTreeNode(node.children, path);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function updateTreeNode(
+  nodes: TreeNodeData[],
+  path: string,
+  updater: (node: TreeNodeData) => TreeNodeData
+): TreeNodeData[] {
+  return nodes.map((node) => {
+    if (node.key.path === path) {
+      return updater(node);
+    }
+    if (node.children) {
+      return { ...node, children: updateTreeNode(node.children, path, updater) };
+    }
+    return node;
+  });
+}
+
 interface TreeNodeProps {
   node: TreeNodeData;
   depth: number;
@@ -492,8 +519,11 @@ function EditValueModal({ open, regValue, onSave, onCancel }: EditModalProps) {
 export default function RegistryBrowser() {
   // Tree state
   const [treeData, setTreeData] = useState<TreeNodeData[]>([]);
+  const treeDataRef = useRef<TreeNodeData[]>(treeData);
+  treeDataRef.current = treeData;
   const [treeLoading, setTreeLoading] = useState(true);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const selectSeqRef = useRef(0);
 
   // Values state
   const [values, setValues] = useState<RegistryValue[]>([]);
@@ -591,36 +621,26 @@ export default function RegistryBrowser() {
 
   const handleToggle = useCallback(
     async (path: string) => {
-      const toggleNode = async (nodes: TreeNodeData[]): Promise<TreeNodeData[]> => {
-        const result: TreeNodeData[] = [];
-        for (const node of nodes) {
-          if (node.key.path === path) {
-            if (node.expanded) {
-              result.push({ ...node, expanded: false });
-            } else {
-              if (node.children === null) {
-                result.push({ ...node, loading: true });
-                // We'll fetch children and update
-                const children = await fetchChildren(path);
-                result[result.length - 1] = { ...node, children, expanded: true, loading: false };
-              } else {
-                result.push({ ...node, expanded: true });
-              }
-            }
-          } else if (node.children) {
-            const updatedChildren = await toggleNode(node.children);
-            result.push({ ...node, children: updatedChildren });
-          } else {
-            result.push(node);
-          }
-        }
-        return result;
-      };
+      const target = findTreeNode(treeDataRef.current, path);
+      if (!target) return;
 
-      setTreeData((prev) => {
-        toggleNode(prev).then(setTreeData);
-        return prev;
-      });
+      if (target.expanded) {
+        setTreeData((prev) => updateTreeNode(prev, path, (n) => ({ ...n, expanded: false })));
+        return;
+      }
+
+      if (target.children !== null) {
+        setTreeData((prev) => updateTreeNode(prev, path, (n) => ({ ...n, expanded: true })));
+        return;
+      }
+
+      if (target.loading) return;
+
+      setTreeData((prev) => updateTreeNode(prev, path, (n) => ({ ...n, loading: true })));
+      const children = await fetchChildren(path);
+      setTreeData((prev) =>
+        updateTreeNode(prev, path, (n) => ({ ...n, children, expanded: true, loading: false }))
+      );
     },
     [fetchChildren]
   );
@@ -629,11 +649,13 @@ export default function RegistryBrowser() {
 
   const handleSelect = useCallback(
     async (path: string) => {
+      const seq = ++selectSeqRef.current;
       setSelectedPath(path);
       setPathInput(path);
       setValuesLoading(true);
       try {
         const vals = await api.config.getRegistryValues(path);
+        if (seq !== selectSeqRef.current) return;
         // Sort: (Default) first, then alphabetical
         vals.sort((a, b) => {
           if (a.name === "(Default)") return -1;
@@ -642,10 +664,13 @@ export default function RegistryBrowser() {
         });
         setValues(vals);
       } catch (err) {
+        if (seq !== selectSeqRef.current) return;
         showToastRef.current(`Failed to load values: ${err instanceof Error ? err.message : String(err)}`, "error");
         setValues([]);
       } finally {
-        setValuesLoading(false);
+        if (seq === selectSeqRef.current) {
+          setValuesLoading(false);
+        }
       }
     },
     []
