@@ -1,7 +1,8 @@
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useId, useState, useRef, useCallback } from "react";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import {
   LogOut, RefreshCw, Cpu, MemoryStick, Box,
   AlertTriangle, ChevronDown, ChevronUp, Shield, Search, Users, UserCheck,
@@ -9,6 +10,22 @@ import {
 import type { UserSession, LocalUserAccount } from "../types";
 
 type Tab = "sessions" | "accounts";
+type UserSortKey = "username" | "memory_mb" | "cpu_total" | "process_count";
+
+function UserSortIcon({
+  column,
+  sortKey,
+  sortDir,
+}: {
+  column: UserSortKey;
+  sortKey: UserSortKey;
+  sortDir: "asc" | "desc";
+}) {
+  if (sortKey !== column) return null;
+  return sortDir === "asc"
+    ? <ChevronUp className="w-3 h-3 text-accent" />
+    : <ChevronDown className="w-3 h-3 text-accent" />;
+}
 
 /* ─── Users Page ─── */
 export default function UsersPage() {
@@ -21,7 +38,14 @@ export default function UsersPage() {
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [signOutTarget, setSignOutTarget] = useState<UserSession | null>(null);
   const [signingOut, setSigningOut] = useState(false);
-  const [sortKey, setSortKey] = useState<"username" | "memory_mb" | "cpu_total" | "process_count">("memory_mb");
+  const signOutDialogRef = useRef<HTMLDivElement>(null);
+  const signOutTitleId = useId();
+  useDialogFocusTrap(signOutDialogRef, signOutTarget !== null, {
+    onClose: () => {
+      if (!signingOut) setSignOutTarget(null);
+    },
+  });
+  const [sortKey, setSortKey] = useState<UserSortKey>("memory_mb");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [accountSearch, setAccountSearch] = useState("");
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -99,13 +123,6 @@ export default function UsersPage() {
       : (aVal as number) - (bVal as number);
     return sortDir === "asc" ? cmp : -cmp;
   });
-
-  const SortIcon = ({ column }: { column: typeof sortKey }) => {
-    if (sortKey !== column) return null;
-    return sortDir === "asc"
-      ? <ChevronUp className="w-3 h-3 text-accent" />
-      : <ChevronDown className="w-3 h-3 text-accent" />;
-  };
 
   // Totals
   const totalCpu = users.reduce((sum, u) => sum + u.cpu_total, 0);
@@ -246,21 +263,21 @@ export default function UsersPage() {
               <div className="w-[36px]" />
               <button className="flex-1 flex items-center gap-1 text-left hover:text-text-secondary transition-colors"
                       onClick={() => handleSort("username")}>
-                User <SortIcon column="username" />
+                User <UserSortIcon column="username" sortKey={sortKey} sortDir={sortDir} />
               </button>
               <span className="w-[90px] text-center">Status</span>
               <span className="w-[140px] text-right">Logon Time</span>
               <button className="w-[100px] flex items-center justify-end gap-1 hover:text-text-secondary transition-colors"
                       onClick={() => handleSort("cpu_total")}>
-                CPU (s) <SortIcon column="cpu_total" />
+                CPU (s) <UserSortIcon column="cpu_total" sortKey={sortKey} sortDir={sortDir} />
               </button>
               <button className="w-[100px] flex items-center justify-end gap-1 hover:text-text-secondary transition-colors"
                       onClick={() => handleSort("memory_mb")}>
-                Memory <SortIcon column="memory_mb" />
+                Memory <UserSortIcon column="memory_mb" sortKey={sortKey} sortDir={sortDir} />
               </button>
               <button className="w-[80px] flex items-center justify-end gap-1 hover:text-text-secondary transition-colors"
                       onClick={() => handleSort("process_count")}>
-                Procs <SortIcon column="process_count" />
+                Procs <UserSortIcon column="process_count" sortKey={sortKey} sortDir={sortDir} />
               </button>
               <div className="w-[60px]" />
             </div>
@@ -527,14 +544,27 @@ export default function UsersPage() {
 
       {/* Sign Out Confirmation Modal */}
       {signOutTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="glass-panel-strong w-[380px] p-6 flex flex-col gap-4 animate-slide-up">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !signingOut) {
+              setSignOutTarget(null);
+            }
+          }}
+        >
+          <div
+            ref={signOutDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={signOutTitleId}
+            className="glass-panel-strong w-[380px] max-w-[92vw] p-6 flex flex-col gap-4 animate-slide-up"
+          >
             <div className="flex items-center gap-3">
               <div className="flex items-center justify-center w-10 h-10 rounded-full bg-danger/15">
                 <LogOut className="w-5 h-5 text-danger" />
               </div>
               <div>
-                <h3 className="text-[14px] font-semibold text-text-primary">Sign Out User</h3>
+                <h3 id={signOutTitleId} className="text-[14px] font-semibold text-text-primary">Sign Out User</h3>
                 <p className="text-[12px] text-text-secondary">This will end their session</p>
               </div>
             </div>
@@ -554,6 +584,7 @@ export default function UsersPage() {
 
             <div className="flex justify-end gap-2 pt-1">
               <button
+                type="button"
                 onClick={() => setSignOutTarget(null)}
                 className="h-8 px-4 rounded-lg text-[12.5px] font-medium
                            bg-surface-hover text-text-secondary hover:bg-surface-hover
@@ -562,6 +593,7 @@ export default function UsersPage() {
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleSignOut}
                 disabled={signingOut}
                 className="h-8 px-4 rounded-lg text-[12.5px] font-medium

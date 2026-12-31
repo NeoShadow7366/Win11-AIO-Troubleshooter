@@ -449,7 +449,8 @@ export function PlaybookDrawer() {
   return (
     <aside
       aria-label="Investigation Playbook"
-      className="w-[340px] max-w-[90vw] border-l border-border bg-surface/95 backdrop-blur-md shrink-0 flex flex-col min-h-0 animate-fade-in"
+      className="w-[340px] max-w-[90vw] border-l border-border bg-surface/95 backdrop-blur-md shrink-0 flex flex-col min-h-0 animate-fade-in
+                 max-xl:fixed max-xl:right-0 max-xl:top-[36px] max-xl:bottom-0 max-xl:z-40 max-xl:shadow-2xl max-xl:bg-bg-base/95"
     >
       {/* Drawer Header */}
       <div className="flex items-center justify-between gap-2 px-4 h-12 border-b border-border shrink-0">
@@ -574,7 +575,7 @@ export function PlaybookDrawer() {
                       checked={step.completed}
                       onChange={() => toggleStep(step.id)}
                       aria-label={`Mark step ${idx + 1} (${step.label}) completed`}
-                      className="mt-0.5 h-3.5 w-3.5 rounded border-border accent-[var(--accent)] cursor-pointer shrink-0"
+                      className="mt-0.5 h-3.5 w-3.5 rounded border-border accent-[var(--color-accent)] cursor-pointer shrink-0"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">

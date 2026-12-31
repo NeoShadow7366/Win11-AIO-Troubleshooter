@@ -199,7 +199,7 @@ body {
 }
 
 .glass-input::placeholder {
-  color: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.52);
 }
 
 /* ─── Select Dropdown Options ─── */
@@ -386,7 +386,7 @@ textarea.glass-input:focus-visible,
 }
 
 [data-theme="light"] .glass-input::placeholder {
-  color: rgba(0, 0, 0, 0.35);
+  color: rgba(0, 0, 0, 0.55);
 }
 
 [data-theme="light"] select.glass-input option,
@@ -418,9 +418,9 @@ textarea.glass-input:focus-visible,
   background: linear-gradient(90deg, rgba(0,0,0,0.04) 25%, rgba(0,0,0,0.08) 50%, rgba(0,0,0,0.04) 75%);
 }
 
-[data-theme="light"] .terminal-output .stdout { color: #16a34a; }
-[data-theme="light"] .terminal-output .stderr { color: #dc2626; }
-[data-theme="light"] .terminal-output .info   { color: rgba(0,0,0,0.5); }
+[data-theme="light"] .terminal-output .stdout { color: #15803d; }
+[data-theme="light"] .terminal-output .stderr { color: #b91c1c; }
+[data-theme="light"] .terminal-output .info   { color: rgba(0, 0, 0, 0.68); }
 
 [data-theme="light"] .terminal-resize-handle:hover {
   background: rgba(2, 132, 199, 0.06);
@@ -443,5 +443,34 @@ textarea.glass-input:focus-visible,
 
   .shimmer {
     animation: none !important;
+  }
+}
+
+/* ─── Windows High Contrast / Forced Colors ─── */
+@media (forced-colors: active) {
+  .glass-panel,
+  .glass-panel-strong,
+  .info-panel-opaque,
+  .glass-input {
+    border: 1px solid CanvasText !important;
+    forced-color-adjust: auto;
+  }
+
+  button,
+  [role="switch"],
+  [role="tab"],
+  [role="option"] {
+    border: 1px solid ButtonBorder;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [role="switch"]:focus-visible,
+  [role="tab"]:focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
   }
 }

@@ -5,7 +5,7 @@ import {
   PieChart, ShieldCheck, CloudDownload, Users, BarChart3, Activity,
   Terminal, FileEdit, Battery, BookKey, Command, Sun, Trash2,
   FileDown, Bell, MonitorCheck, Camera, Layers, HeartPulse, SlidersHorizontal,
-  Loader2, Sparkles, Check
+  Loader2, Sparkles, Check, AlertTriangle
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { api } from "../api";
@@ -454,18 +454,26 @@ function fuzzyMatch(query: string, target: string): { match: boolean; score: num
   return { match: qi === q.length, score };
 }
 
+const CONFIRMABLE_ACTIONS: Record<string, string> = {
+  "action-clean-temp": "Delete temporary files from your Windows %TEMP% folder?",
+  "action-flush-dns": "Flush the local Windows DNS resolver cache?",
+  "action-restore-point": "Create a new Windows System Restore Point now?",
+};
+
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
   onNavigate: (page: string, intent?: NavigationIntentInput) => void;
   activePage: string;
+  activeSubTab?: string | null;
 }
 
-export default function CommandPalette({ open, onClose, onNavigate, activePage }: CommandPaletteProps) {
+export default function CommandPalette({ open, onClose, onNavigate, activePage, activeSubTab }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [filterType, setFilterType] = useState<PaletteFilter>("all");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [runningAction, setRunningAction] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PaletteItem | null>(null);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -526,9 +534,10 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
       .map(r => r.item);
   }, [query, filterType]);
 
-  // Reset selection index on search update
+  // Reset selection index and pending confirmation on search update
   useEffect(() => {
     setSelectedIndex(0);
+    setPendingConfirm(null);
   }, [query, filterType]);
 
   // Reset palette state on open (initial focus is handled by useDialogFocusTrap)
@@ -538,6 +547,7 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
       setFilterType("all");
       setSelectedIndex(0);
       setRunningAction(null);
+      setPendingConfirm(null);
     }
   }, [open]);
 
@@ -550,7 +560,9 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
   }, [selectedIndex]);
 
   // Execute selected item
-  const handleExecute = useCallback(async (item: PaletteItem) => {
+  const handleExecute = useCallback(async (item: PaletteItem, confirmed = false) => {
+    if (runningAction !== null) return;
+
     if (item.type === "page") {
       const dest = item.targetPage ?? item.id;
       if (item.intent) {
@@ -574,12 +586,18 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
       return;
     }
 
-    // Gate privileged actions behind admin check before execution
+    // Gate privileged actions behind admin check before confirmation/execution
     if ((item.id === "action-flush-dns" || item.id === "action-restore-point") && !isAdmin) {
       onClose();
       promptAdmin();
       return;
     }
+
+    if (item.id in CONFIRMABLE_ACTIONS && !confirmed && pendingConfirm?.id !== item.id) {
+      setPendingConfirm(item);
+      return;
+    }
+    setPendingConfirm(null);
 
     // Action handling
     setRunningAction(item.id);
@@ -628,19 +646,27 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
       setRunningAction(null);
       onClose();
     }
-  }, [onNavigate, onClose, toggleTheme, isAdmin, promptAdmin]);
+  }, [runningAction, pendingConfirm, onNavigate, onClose, toggleTheme, isAdmin, promptAdmin]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     switch (e.key) {
       case "ArrowDown":
         e.preventDefault();
-        setSelectedIndex(i => Math.min(i + 1, filtered.length - 1));
+        setSelectedIndex(i => (filtered.length === 0 ? 0 : Math.min(i + 1, filtered.length - 1)));
         break;
       case "ArrowUp":
         e.preventDefault();
         setSelectedIndex(i => Math.max(i - 1, 0));
         break;
       case "Enter":
+        if (pendingConfirm) {
+          e.preventDefault();
+          handleExecute(pendingConfirm, true);
+          return;
+        }
+        if ((e.target as HTMLElement)?.tagName === "BUTTON" && (e.target as HTMLElement).getAttribute("role") !== "option") {
+          return;
+        }
         e.preventDefault();
         if (filtered[selectedIndex]) {
           handleExecute(filtered[selectedIndex]);
@@ -654,10 +680,14 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
         break;
       case "Escape":
         e.preventDefault();
-        onClose();
+        if (pendingConfirm) {
+          setPendingConfirm(null);
+        } else {
+          onClose();
+        }
         break;
     }
-  }, [filtered, selectedIndex, handleExecute, onClose]);
+  }, [filtered, selectedIndex, pendingConfirm, handleExecute, onClose]);
 
   if (!open) return null;
 
@@ -687,10 +717,10 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
         aria-label="Command Palette"
       >
         <div
-          className="w-full max-w-[560px] pointer-events-auto rounded-2xl overflow-hidden
-                     bg-bg-base/95 backdrop-blur-2xl border border-border-light shadow-2xl
+          onKeyDown={handleKeyDown}
+          className="w-full max-w-[560px] max-w-[94vw] pointer-events-auto rounded-2xl overflow-hidden
+                     bg-bg-base/95 backdrop-blur-2xl border border-border-light ring-1 ring-border-light shadow-2xl
                      animate-slide-up flex flex-col"
-          style={{ boxShadow: "0 25px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.08)" }}
         >
           {/* Search Header */}
           <div className="flex items-center gap-3 px-4 py-3.5 border-b border-border">
@@ -705,7 +735,6 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
               aria-activedescendant={filtered[selectedIndex] ? `palette-opt-${filtered[selectedIndex].id}` : undefined}
               value={query}
               onChange={e => setQuery(e.target.value)}
-              onKeyDown={handleKeyDown}
               placeholder="Search views, tools, or type > for actions..."
               className="flex-1 bg-transparent text-[14px] text-text-primary placeholder:text-text-tertiary outline-none"
               autoComplete="off"
@@ -741,17 +770,48 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
             ))}
           </div>
 
+          {/* Inline Confirmation Banner for Mutating Actions */}
+          {pendingConfirm && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 px-4 py-2.5 bg-warning/10 border-b border-warning/25"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
+                <span className="text-[12px] text-text-primary truncate">
+                  {CONFIRMABLE_ACTIONS[pendingConfirm.id]}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPendingConfirm(null)}
+                  className="h-7 px-2.5 rounded-md text-[11.5px] font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExecute(pendingConfirm, true)}
+                  className="h-7 px-3 rounded-md text-[11.5px] font-semibold bg-warning text-on-warning hover:opacity-90 transition-opacity"
+                >
+                  Confirm &amp; Run
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Results List */}
           <div id="command-palette-listbox" ref={listRef} className="max-h-[380px] overflow-y-auto py-2 divide-y divide-border/20" role="listbox">
             {filtered.length === 0 ? (
               <div className="flex flex-col items-center py-10 text-text-tertiary">
                 <Search className="w-8 h-8 mb-2 opacity-30" />
                 <span className="text-[13px]">No results found for "{query}"</span>
-                <span className="text-[11px] text-text-tertiary/70 mt-1">Try searching for "dns", "ram", "bsod", or "disk"</span>
+                <span className="text-[11px] text-text-tertiary mt-1">Try searching for "dns", "ram", "bsod", or "disk"</span>
               </div>
             ) : (
               sections.map((section, si) => (
-                <div key={si} className="py-1">
+                <div key={si} role="group" aria-label={section.title || "Results"} className="py-1">
                   {section.title && (
                     <div className="px-4 py-1.5 text-[10px] font-semibold text-text-tertiary uppercase tracking-[0.12em]">
                       {section.title}
@@ -760,7 +820,8 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
                   {section.items.map(item => {
                     const globalIdx = filtered.indexOf(item);
                     const isSelected = globalIdx === selectedIndex;
-                    const isActive = item.type === "page" && item.id === activePage;
+                    const currentActiveId = activeSubTab || activePage;
+                    const isActive = item.type === "page" && item.id === currentActiveId;
                     const isExecuting = runningAction === item.id;
 
                     return (
@@ -768,6 +829,7 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage }
                         key={item.id}
                         id={`palette-opt-${item.id}`}
                         type="button"
+                        tabIndex={-1}
                         data-palette-item
                         role="option"
                         aria-selected={isSelected}

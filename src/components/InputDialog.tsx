@@ -72,7 +72,7 @@ export default function InputDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={message ? messageId : undefined}
-        className="glass-panel-strong w-[420px] p-5 flex flex-col gap-4 animate-slide-up"
+        className="glass-panel-strong w-[420px] max-w-[92vw] p-5 flex flex-col gap-4 animate-slide-up"
       >
         {/* Header */}
         <div className="flex items-start justify-between">

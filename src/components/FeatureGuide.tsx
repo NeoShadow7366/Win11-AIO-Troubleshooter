@@ -909,17 +909,18 @@ export default function FeatureGuide({ open, onClose, onOpenFeature }: FeatureGu
                 <button
                   type="button"
                   onClick={() => {
+                    const targetRoute = selected.id === "admin" ? "settings" : selected.id;
                     if (onOpenFeature) {
-                      onOpenFeature(selected.id);
+                      onOpenFeature(targetRoute);
                     } else {
-                      navigateWithIntent(selected.id);
+                      navigateWithIntent(targetRoute);
                       onClose();
                     }
                   }}
                   className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
                              bg-accent/15 text-accent border border-accent/25 hover:bg-accent/25 transition-all shrink-0"
                 >
-                  <span>Open Tool</span>
+                  <span>{selected.id === "admin" ? "Open Admin Settings" : "Open Tool"}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>

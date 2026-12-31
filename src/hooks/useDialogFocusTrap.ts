@@ -18,12 +18,21 @@ const activeTrapStack: HTMLElement[] = [];
 
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   const nodes = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-  return nodes.filter(
-    (el) =>
-      !el.hasAttribute("disabled") &&
-      el.getAttribute("aria-hidden") !== "true" &&
-      el.tabIndex !== -1,
-  );
+  return nodes.filter((el) => {
+    if (el.hasAttribute("disabled") || el.getAttribute("aria-hidden") === "true" || el.tabIndex === -1) {
+      return false;
+    }
+    if (el.closest("[hidden], [inert]")) {
+      return false;
+    }
+    if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+      const style = window.getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden") {
+        return false;
+      }
+    }
+    return true;
+  });
 }
 
 export interface DialogFocusTrapOptions {

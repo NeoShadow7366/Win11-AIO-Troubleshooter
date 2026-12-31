@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { open } from "@tauri-apps/plugin-shell";
 import { api } from "../api";
 import {
   RefreshCw,
@@ -13,10 +14,16 @@ import {
   MonitorCog,
   ArrowRight,
   ShieldCheck,
+  FolderOpen,
+  ArrowUpCircle,
+  Loader2,
 } from "lucide-react";
 import { useTheme, useNavigate } from "./Layout";
 import { useToast } from "./ToastProvider";
 import FluentSwitch from "./FluentSwitch";
+import ConfirmDialog from "./ConfirmDialog";
+import { checkForUpdates, type UpdateInfo } from "../utils/updateChecker";
+import { APP_FALLBACK_VERSION } from "../config/version";
 import {
   type AppSettings,
   DEFAULT_SETTINGS,
@@ -30,8 +37,13 @@ export default function SettingsPage() {
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const didMountSettingsRef = useRef(false);
 
   useEffect(() => {
+    if (!didMountSettingsRef.current) {
+      didMountSettingsRef.current = true;
+      return;
+    }
     saveSettings(settings);
   }, [settings]);
 
@@ -39,9 +51,44 @@ export default function SettingsPage() {
     setSettings((prev) => ({ ...prev, [key]: value }));
   };
 
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateCheckInfo, setUpdateCheckInfo] = useState<UpdateInfo | null>(null);
+  const [upToDateChecked, setUpToDateChecked] = useState(false);
+
   const resetDefaults = () => {
     setSettings({ ...DEFAULT_SETTINGS });
+    setConfirmResetOpen(false);
     showToast("Settings reset to defaults", "success");
+  };
+
+  const handleCheckForUpdates = async () => {
+    setCheckingUpdate(true);
+    setUpToDateChecked(false);
+    try {
+      const info = await checkForUpdates(true);
+      if (info?.isNewer) {
+        setUpdateCheckInfo(info);
+        showToast(`Update available: v${info.latestVersion}`, "info");
+      } else {
+        setUpdateCheckInfo(null);
+        setUpToDateChecked(true);
+        showToast(`You're running the latest version (v${appVersion})`, "success");
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleOpenLogs = async () => {
+    try {
+      await api.system.openLogDirectory();
+    } catch (err) {
+      showToast(
+        `Failed to open log directory: ${err instanceof Error ? err.message : String(err)}`,
+        "error"
+      );
+    }
   };
 
   const [appVersion, setAppVersion] = useState("...");
@@ -50,13 +97,18 @@ export default function SettingsPage() {
   useEffect(() => {
     import("@tauri-apps/api/app")
       .then(({ getVersion }) => getVersion().then(setAppVersion))
-      .catch(() => setAppVersion("2.5.0"));
+      .catch(() => setAppVersion(APP_FALLBACK_VERSION));
   }, []);
 
   // Sync close-to-tray with Rust backend
   useEffect(() => {
     api.system.setCloseToTray(settings.closeToTray).catch(() => {});
   }, [settings.closeToTray]);
+
+  // Sync external IP lookup preference with Rust backend
+  useEffect(() => {
+    api.system.setExternalIpEnabled?.(settings.externalIpLookup)?.catch(() => {});
+  }, [settings.externalIpLookup]);
 
   return (
     <div className="flex flex-col gap-6 h-full animate-fade-in overflow-y-auto pb-8">
@@ -68,7 +120,7 @@ export default function SettingsPage() {
         </div>
         <button
           type="button"
-          onClick={resetDefaults}
+          onClick={() => setConfirmResetOpen(true)}
           className="flex items-center gap-2 h-9 px-4 rounded-lg text-[12.5px] font-medium
                      border border-border bg-surface text-text-secondary
                      hover:bg-surface-hover transition-all duration-200"
@@ -84,8 +136,14 @@ export default function SettingsPage() {
           label="Theme"
           description="Switch between dark and light mode"
         >
-          <div className="flex items-center gap-1 bg-surface rounded-lg p-0.5 border border-border">
+          <div
+            role="group"
+            aria-label="Theme"
+            className="flex items-center gap-1 bg-surface rounded-lg p-0.5 border border-border"
+          >
             <button
+              type="button"
+              aria-pressed={theme === "dark"}
               onClick={() => { if (theme === "light") toggleTheme(); }}
               className={`h-7 px-3.5 rounded-md text-[12px] font-medium transition-all duration-200
                 ${theme === "dark"
@@ -96,6 +154,8 @@ export default function SettingsPage() {
               Dark
             </button>
             <button
+              type="button"
+              aria-pressed={theme === "light"}
               onClick={() => { if (theme === "dark") toggleTheme(); }}
               className={`h-7 px-3.5 rounded-md text-[12px] font-medium transition-all duration-200
                 ${theme === "light"
@@ -116,6 +176,7 @@ export default function SettingsPage() {
           description="How often the dashboard fetches new system stats"
         >
           <IntervalSelect
+            label="Dashboard Refresh Interval"
             value={settings.dashboardRefreshMs}
             onChange={(v) => update("dashboardRefreshMs", v)}
             options={[
@@ -133,6 +194,7 @@ export default function SettingsPage() {
           description="Auto-refresh interval for hardware monitoring"
         >
           <IntervalSelect
+            label="Hardware Health Refresh"
             value={settings.hardwareRefreshMs}
             onChange={(v) => update("hardwareRefreshMs", v)}
             options={[
@@ -192,6 +254,7 @@ export default function SettingsPage() {
           description="Configure CPU, RAM, low disk space, event log error, and BSOD minidump thresholds plus background polling intervals in one place"
         >
           <button
+            type="button"
             onClick={() => navigate("smartalerts")}
             className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
                        bg-accent/15 text-accent border border-accent/25
@@ -210,6 +273,7 @@ export default function SettingsPage() {
           description="Number of ping requests to send"
         >
           <NumberInput
+            label="Default Ping Count"
             value={settings.defaultPingCount}
             onChange={(v) => update("defaultPingCount", v)}
             min={1}
@@ -222,17 +286,29 @@ export default function SettingsPage() {
           description="Maximum hop count for traceroute"
         >
           <NumberInput
+            label="Default Traceroute Hops"
             value={settings.defaultTracerouteHops}
             onChange={(v) => update("defaultTracerouteHops", v)}
             min={5}
             max={64}
           />
         </SettingsRow>
+
+        <SettingsRow
+          label="External IP Lookup"
+          description="Periodically query api.ipify.org to display your public IP on the Dashboard"
+        >
+          <FluentSwitch
+            checked={settings.externalIpLookup}
+            onChange={(v) => update("externalIpLookup", v)}
+            ariaLabel="External IP Lookup"
+          />
+        </SettingsRow>
       </SettingsSection>
 
       {/* About */}
       <SettingsSection title="About" icon={<Info className="w-4 h-4" />}>
-        <div className="flex items-center justify-between px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
             <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-accent/10">
               <Heart className="w-5 h-5 text-accent" />
@@ -242,19 +318,72 @@ export default function SettingsPage() {
               <span className="text-[11px] text-text-tertiary font-mono">v{appVersion}</span>
             </div>
           </div>
-          <a
-            href="https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
-                       bg-surface text-text-secondary hover:bg-surface-hover
-                       border border-border transition-all duration-200"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            GitHub
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCheckForUpdates}
+              disabled={checkingUpdate}
+              className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
+                         bg-accent/15 text-accent border border-accent/25
+                         hover:bg-accent/25 disabled:opacity-50 transition-all duration-200"
+            >
+              {checkingUpdate ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <ArrowUpCircle className="w-3.5 h-3.5" />
+              )}
+              {checkingUpdate ? "Checking..." : "Check for Updates"}
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenLogs}
+              className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
+                         bg-surface text-text-secondary hover:bg-surface-hover
+                         border border-border transition-all duration-200"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              Open Log Folder
+            </button>
+            <button
+              type="button"
+              onClick={() => open("https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter").catch(() => {})}
+              className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
+                         bg-surface text-text-secondary hover:bg-surface-hover
+                         border border-border transition-all duration-200"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              GitHub
+            </button>
+          </div>
         </div>
-        <div className="px-4 pb-3">
+        {updateCheckInfo && (
+          <div className="px-4 py-3 bg-accent/5 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12.5px] font-semibold text-accent">
+                Version v{updateCheckInfo.latestVersion} is available
+              </span>
+              <button
+                type="button"
+                onClick={() => open(updateCheckInfo.downloadUrl).catch(() => {})}
+                className="flex items-center gap-1.5 h-7 px-3 rounded-lg text-[11.5px] font-medium bg-accent text-on-accent hover:bg-accent-hover transition-colors"
+              >
+                <ExternalLink className="w-3 h-3" />
+                Download Release
+              </button>
+            </div>
+            {updateCheckInfo.releaseNotes && (
+              <p className="text-[11.5px] text-text-secondary whitespace-pre-line line-clamp-4">
+                {updateCheckInfo.releaseNotes}
+              </p>
+            )}
+          </div>
+        )}
+        {!updateCheckInfo && upToDateChecked && (
+          <div className="px-4 py-2 text-[11.5px] text-success">
+            You&apos;re up to date (v{appVersion}).
+          </div>
+        )}
+        <div className="px-4 pb-3 pt-2">
           <div className="flex items-center gap-2">
             <Clock className="w-3 h-3 text-text-tertiary" />
             <span className="text-[11px] text-text-tertiary">
@@ -263,6 +392,16 @@ export default function SettingsPage() {
           </div>
         </div>
       </SettingsSection>
+
+      <ConfirmDialog
+        open={confirmResetOpen}
+        title="Reset Settings to Defaults"
+        message="This will restore all refresh intervals, network defaults, tray behavior, and elevation preferences to their default values."
+        confirmLabel="Reset Defaults"
+        variant="warning"
+        onConfirm={resetDefaults}
+        onCancel={() => setConfirmResetOpen(false)}
+      />
     </div>
   );
 }
@@ -315,19 +454,27 @@ function SettingsRow({
 
 /* ─── Interval Select ─── */
 function IntervalSelect({
+  label,
   value,
   onChange,
   options,
 }: {
+  label: string;
   value: number;
   onChange: (value: number) => void;
   options: { value: number; label: string }[];
 }) {
   return (
-    <div className="flex items-center gap-1 bg-surface rounded-lg p-0.5 border border-border">
+    <div
+      role="group"
+      aria-label={label}
+      className="flex items-center gap-1 bg-surface rounded-lg p-0.5 border border-border"
+    >
       {options.map((opt) => (
         <button
           key={opt.value}
+          type="button"
+          aria-pressed={value === opt.value}
           onClick={() => onChange(opt.value)}
           className={`h-7 px-3 rounded-md text-[12px] font-medium transition-all duration-200
             ${value === opt.value
@@ -344,11 +491,13 @@ function IntervalSelect({
 
 /* ─── Number Input ─── */
 function NumberInput({
+  label,
   value,
   onChange,
   min,
   max,
 }: {
+  label: string;
   value: number;
   onChange: (value: number) => void;
   min: number;
@@ -358,25 +507,34 @@ function NumberInput({
     <div className="flex items-center gap-1.5">
       <button
         type="button"
-        aria-label="Decrease value"
+        disabled={value <= min}
+        aria-label={`Decrease ${label}`}
         onClick={() => onChange(Math.max(min, value - 1))}
         className="flex items-center justify-center w-7 h-7 rounded-md
                    bg-surface border border-border text-text-tertiary
-                   hover:bg-surface-hover hover:text-text-secondary
+                   hover:bg-surface-hover hover:text-text-secondary disabled:opacity-40
                    transition-all duration-200 text-[14px] font-bold"
       >
         −
       </button>
-      <span className="w-10 text-center text-[13px] font-mono text-text-primary/80 tabular-nums">
+      <span
+        role="spinbutton"
+        aria-label={label}
+        aria-valuenow={value}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        className="w-10 text-center text-[13px] font-mono text-text-primary/80 tabular-nums"
+      >
         {value}
       </span>
       <button
         type="button"
-        aria-label="Increase value"
+        disabled={value >= max}
+        aria-label={`Increase ${label}`}
         onClick={() => onChange(Math.min(max, value + 1))}
         className="flex items-center justify-center w-7 h-7 rounded-md
                    bg-surface border border-border text-text-tertiary
-                   hover:bg-surface-hover hover:text-text-secondary
+                   hover:bg-surface-hover hover:text-text-secondary disabled:opacity-40
                    transition-all duration-200 text-[14px] font-bold"
       >
         +

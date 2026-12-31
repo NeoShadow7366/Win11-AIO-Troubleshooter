@@ -61,6 +61,8 @@ export default function TitleBar() {
       <div className="flex items-center h-full">
         <button
           id="titlebar-minimize"
+          type="button"
+          title="Minimize"
           onClick={() => appWindow?.minimize()}
           className="inline-flex items-center justify-center w-[46px] h-full
                      text-text-secondary hover:bg-surface-hover hover:text-text-primary
@@ -72,6 +74,8 @@ export default function TitleBar() {
 
         <button
           id="titlebar-maximize"
+          type="button"
+          title={isMaximized ? "Restore" : "Maximize"}
           onClick={() => appWindow?.toggleMaximize()}
           className="inline-flex items-center justify-center w-[46px] h-full
                      text-text-secondary hover:bg-surface-hover hover:text-text-primary
@@ -87,6 +91,8 @@ export default function TitleBar() {
 
         <button
           id="titlebar-close"
+          type="button"
+          title="Close"
           onClick={() => appWindow?.close()}
           className="inline-flex items-center justify-center w-[46px] h-full
                      text-text-secondary hover:bg-[#c42b1c] hover:text-white

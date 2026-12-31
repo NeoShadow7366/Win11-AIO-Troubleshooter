@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   LayoutDashboard,
   Cpu,
@@ -31,6 +31,7 @@ import type { ReactNode } from "react";
 import FeatureGuide from "./FeatureGuide";
 import { useTheme } from "./Layout";
 import { HUB_ROUTE_ALIASES, type NavigationIntentInput } from "../hooks/useNavigationIntent";
+import { APP_FALLBACK_VERSION } from "../config/version";
 
 interface SidebarProps {
   activePage: string;
@@ -239,6 +240,7 @@ function normalizePinnedIds(rawIds: string[]): string[] {
 export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const userToggledCollapseRef = useRef(false);
   const [filterQuery, setFilterQuery] = useState("");
   const { theme, toggleTheme } = useTheme();
   const [appVersion, setAppVersion] = useState("...");
@@ -270,7 +272,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
   useEffect(() => {
     import("@tauri-apps/api/app")
       .then(({ getVersion }) => getVersion().then((v) => setAppVersion(v)))
-      .catch(() => setAppVersion("2.5.0"));
+      .catch(() => setAppVersion(APP_FALLBACK_VERSION));
   }, []);
 
   const togglePin = (id: string, e: React.MouseEvent) => {
@@ -306,12 +308,12 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
     eventviewer: "Ctrl+8",
   };
 
-  // Auto-collapse on narrow windows
+  // Auto-collapse on narrow windows without overriding manual user toggles
   useEffect(() => {
     const checkWidth = () => {
-      if (window.innerWidth < 900) {
+      if (window.innerWidth < 1000) {
         setCollapsed(true);
-      } else if (window.innerWidth >= 1000) {
+      } else if (window.innerWidth >= 1080 && !userToggledCollapseRef.current) {
         setCollapsed(false);
       }
     };
@@ -477,7 +479,10 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
             <button
               type="button"
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              onClick={() => setCollapsed(!collapsed)}
+              onClick={() => {
+                userToggledCollapseRef.current = true;
+                setCollapsed(!collapsed);
+              }}
               className="flex items-center justify-center w-7 h-7 rounded-md
                          text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
                          transition-all duration-200"

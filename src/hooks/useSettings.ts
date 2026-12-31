@@ -8,6 +8,7 @@ export interface AppSettings {
   processAutoRefresh: boolean;
   closeToTray: boolean;
   alwaysLaunchAsAdmin: boolean;
+  externalIpLookup: boolean;
   alertCpuThreshold: number;
   alertRamThreshold: number;
   alertsEnabled: boolean;
@@ -21,6 +22,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   processAutoRefresh: true,
   closeToTray: false,
   alwaysLaunchAsAdmin: false,
+  externalIpLookup: true,
   alertCpuThreshold: 90,
   alertRamThreshold: 90,
   alertsEnabled: false,

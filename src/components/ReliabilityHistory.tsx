@@ -1,6 +1,7 @@
-import { useState, useCallback, useEffect, useRef, useMemo } from "react";
+import { useState, useCallback, useEffect, useId, useRef, useMemo } from "react";
 import { api } from "../api";
 import { open } from "@tauri-apps/plugin-shell";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import {
   RefreshCw,
   Search,
@@ -408,6 +409,9 @@ function CategoryGrid({ stabilityData, records, viewMode, selectedPeriod, onSele
 
 function DetailPanel({ record, onClose }: { record: ReliabilityRecord; onClose: () => void }) {
   const meta = TYPE_META[record.record_type as RecordType] ?? TYPE_META["Information"];
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useDialogFocusTrap(panelRef, true, { onClose });
 
   const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(
     [record.source_name, record.product_name, `Event ${record.event_identifier}`, "Windows error"].join(" ")
@@ -421,15 +425,22 @@ function DetailPanel({ record, onClose }: { record: ReliabilityRecord; onClose: 
         onClick={onClose}
       />
       {/* Panel */}
-      <div className="w-[420px] shrink-0 flex flex-col h-full bg-[#0e0e1a] border-l border-border
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-[420px] max-w-[92vw] shrink-0 flex flex-col h-full bg-[#0e0e1a] border-l border-border
                       shadow-2xl shadow-black/50 pointer-events-auto animate-slide-in-right overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-5 h-12 border-b border-border shrink-0">
           <div className="flex items-center gap-2">
             <span className={`${meta.color}`}>{meta.icon()}</span>
-            <span className="text-[13px] font-semibold text-text-primary">Event Details</span>
+            <span id={titleId} className="text-[13px] font-semibold text-text-primary">Event Details</span>
           </div>
           <button
+            type="button"
+            aria-label="Close event details"
             onClick={onClose}
             className="flex items-center justify-center w-7 h-7 rounded-md text-text-tertiary
                        hover:text-text-secondary hover:bg-surface-hover transition-all"
@@ -521,33 +532,50 @@ export default function ReliabilityHistory() {
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
   const isVisible = usePageVisible("reliability");
+  const isFetchingRef = useRef(false);
+  const fetchSeqRef = useRef(0);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
+  const fetchData = useCallback(async (isBackgroundTick = false) => {
+    if (isBackgroundTick && isFetchingRef.current) return;
+    const seq = ++fetchSeqRef.current;
+    isFetchingRef.current = true;
+    if (!isBackgroundTick) {
+      setLoading(true);
+    }
     try {
       const [recs, stab] = await Promise.all([
         api.diagnostics.getReliabilityRecords(),
         api.diagnostics.getStabilityIndex(),
       ]);
+      if (seq !== fetchSeqRef.current) return;
       setRecords(recs);
       setStability(stab);
     } catch (e) {
-      showToastRef.current(`Failed to load reliability history: ${e instanceof Error ? e.message : String(e)}`, "error");
+      if (seq === fetchSeqRef.current && !isBackgroundTick) {
+        showToastRef.current(`Failed to load reliability history: ${e instanceof Error ? e.message : String(e)}`, "error");
+      }
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        isFetchingRef.current = false;
+        if (!isBackgroundTick) {
+          setLoading(false);
+        }
+      }
     }
   }, []);
 
   useEffect(() => {
     if (!isVisible) return;
-    fetchData();
+    void fetchData(false);
   }, [isVisible, fetchData]);
 
   // Auto-refresh every 60s when page is visible (reliability data updates daily,
   // but a periodic refresh ensures the page stays current in long sessions)
   useEffect(() => {
     if (!autoRefresh || !isVisible) return;
-    const interval = setInterval(fetchData, 60_000);
+    const interval = setInterval(() => {
+      void fetchData(true);
+    }, 60_000);
     return () => clearInterval(interval);
   }, [autoRefresh, isVisible, fetchData]);
 
@@ -711,7 +739,8 @@ export default function ReliabilityHistory() {
 
         {/* Refresh */}
         <button
-          onClick={fetchData}
+          type="button"
+          onClick={() => { void fetchData(false); }}
           disabled={loading}
           className="flex items-center justify-center w-8 h-8 rounded-lg bg-surface border border-border
                      text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-all shrink-0"

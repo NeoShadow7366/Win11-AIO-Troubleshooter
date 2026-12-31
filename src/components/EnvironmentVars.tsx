@@ -1,8 +1,9 @@
-import { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import { useEffect, useId, useState, useCallback, useRef, useMemo } from "react";
 import { api } from "../api";
 import { useToast } from "./ToastProvider";
 import { useAdmin, usePageVisible } from "./Layout";
 import { useNavigationIntent } from "../hooks/useNavigationIntent";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import ConfirmDialog from "./ConfirmDialog";
 import type { EnvVar, EnvVarsData } from "../types";
 import {
@@ -75,6 +76,8 @@ function VarModal({ open, editVar, isAdmin, onSave, onCancel }: VarModalProps) {
   const [varType, setVarType] = useState("REG_SZ");
   const [scope, setScope] = useState("User");
   const nameRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
 
   useEffect(() => {
     if (open && editVar) {
@@ -90,11 +93,7 @@ function VarModal({ open, editVar, isAdmin, onSave, onCancel }: VarModalProps) {
     }
   }, [open, editVar]);
 
-  useEffect(() => {
-    if (open) {
-      setTimeout(() => nameRef.current?.focus(), 100);
-    }
-  }, [open]);
+  useDialogFocusTrap(dialogRef, open, { onClose: onCancel, initialFocusRef: nameRef });
 
   if (!open) return null;
 
@@ -102,19 +101,32 @@ function VarModal({ open, editVar, isAdmin, onSave, onCancel }: VarModalProps) {
   const title = isEditing ? "Edit Variable" : "New Variable";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in">
-      <div className="glass-panel-strong w-[480px] p-5 flex flex-col gap-4 animate-slide-up">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="glass-panel-strong w-[480px] max-w-[92vw] p-5 flex flex-col gap-4 animate-slide-up"
+      >
         {/* Header */}
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
             <div className="flex items-center justify-center w-10 h-10 rounded-full bg-accent/15">
               <Variable className="w-5 h-5 text-accent" />
             </div>
-            <h3 className="text-[14px] font-semibold text-text-primary/90">
+            <h3 id={titleId} className="text-[14px] font-semibold text-text-primary/90">
               {title}
             </h3>
           </div>
           <button
+            type="button"
+            aria-label="Close variable dialog"
             onClick={onCancel}
             className="flex items-center justify-center w-6 h-6 rounded text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all"
           >
@@ -240,6 +252,10 @@ function PathEditor({ open, envVar, onSave, onCancel }: PathEditorProps) {
   const [newEntry, setNewEntry] = useState("");
   const dragItem = useRef<number | null>(null);
   const dragOverItem = useRef<number | null>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+
+  useDialogFocusTrap(drawerRef, open && Boolean(envVar), { onClose: onCancel });
 
   useEffect(() => {
     if (open && envVar) {
@@ -313,9 +329,18 @@ function PathEditor({ open, envVar, onSave, onCancel }: PathEditorProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-end bg-black/40 backdrop-blur-sm animate-fade-in">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-end bg-black/40 backdrop-blur-sm animate-fade-in"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
       <div
-        className="glass-panel-strong w-[520px] h-full flex flex-col border-l border-border"
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="glass-panel-strong w-[520px] max-w-[92vw] h-full flex flex-col border-l border-border"
         style={{ animation: "slideInRight 0.3s ease-out forwards" }}
       >
         {/* Header */}
@@ -325,7 +350,7 @@ function PathEditor({ open, envVar, onSave, onCancel }: PathEditorProps) {
               <Variable className="w-4 h-4 text-accent" />
             </div>
             <div>
-              <h3 className="text-[14px] font-semibold text-text-primary/90">
+              <h3 id={titleId} className="text-[14px] font-semibold text-text-primary/90">
                 Edit PATH
               </h3>
               <p className="text-[11px] text-text-tertiary">
@@ -334,6 +359,8 @@ function PathEditor({ open, envVar, onSave, onCancel }: PathEditorProps) {
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Close PATH editor"
             onClick={onCancel}
             className="flex items-center justify-center w-7 h-7 rounded text-text-tertiary hover:text-text-secondary hover:bg-surface-hover transition-all"
           >

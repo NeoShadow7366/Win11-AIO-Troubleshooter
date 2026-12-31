@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { X, CheckCircle2, AlertTriangle, AlertCircle, Info } from "lucide-react";
 
 /* ─── Types ─── */
@@ -157,13 +157,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [dismissToast]
   );
 
+  const contextValue = useMemo(() => ({ showToast }), [showToast]);
+
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={contextValue}>
       {children}
 
       {/* Toast Container */}
       <div
         id="toast-container"
+        role="region"
         aria-label="Notifications"
         className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"
         style={{ maxWidth: "380px" }}
@@ -185,27 +188,28 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                   resumeToast(toast.id);
                 }
               }}
-              className={`pointer-events-auto flex items-start gap-3 px-4 py-3 rounded-xl
-                         bg-bg-base/90 backdrop-blur-xl border shadow-lg shadow-black/20
-                         ${styles.bg} ${styles.border}
+              className={`pointer-events-auto rounded-xl bg-bg-base/95 backdrop-blur-xl border
+                         shadow-lg shadow-black/20 overflow-hidden ${styles.border}
                          ${toast.exiting ? "toast-exit" : "toast-enter"}`}
             >
-              <span aria-hidden="true" className={`${styles.icon} shrink-0 mt-0.5`}>
-                {TOAST_ICONS[toast.type]}
-              </span>
-              <p className={`text-[13px] leading-relaxed flex-1 ${styles.text}`}>
-                {toast.message}
-              </p>
-              <button
-                type="button"
-                aria-label="Dismiss notification"
-                onClick={() => dismissToast(toast.id)}
-                className="shrink-0 flex items-center justify-center w-5 h-5 rounded
-                           text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
-                           transition-all duration-150 mt-0.5"
-              >
-                <X className="w-3 h-3" />
-              </button>
+              <div className={`flex items-start gap-3 px-4 py-3 ${styles.bg}`}>
+                <span aria-hidden="true" className={`${styles.icon} shrink-0 mt-0.5`}>
+                  {TOAST_ICONS[toast.type]}
+                </span>
+                <p className={`text-[13px] leading-relaxed flex-1 ${styles.text}`}>
+                  {toast.message}
+                </p>
+                <button
+                  type="button"
+                  aria-label="Dismiss notification"
+                  onClick={() => dismissToast(toast.id)}
+                  className="shrink-0 flex items-center justify-center w-5 h-5 rounded
+                             text-text-tertiary hover:text-text-secondary hover:bg-surface-hover
+                             transition-all duration-150 mt-0.5"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
             </div>
           );
         })}
