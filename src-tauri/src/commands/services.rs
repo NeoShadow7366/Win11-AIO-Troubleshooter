@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::utils::powershell::{
-    escape_ps_single_quoted, run_powershell_env, run_powershell_json,
+    reject_ps_wildcards, run_powershell_env, run_powershell_json,
 };
 
 /// Critical system services that must NEVER be stopped, restarted, or reconfigured
@@ -108,14 +108,10 @@ fn is_critical_service(name: &str) -> bool {
         .any(|&s| s.eq_ignore_ascii_case(trimmed))
 }
 
-/// Escapes ASCII and Unicode smart single-quote characters recognized by Windows PowerShell 5.1.
-fn sanitize_ps_single_quoted(input: &str) -> String {
-    escape_ps_single_quoted(input)
-}
-
 /// Start a Windows service by name. Blocked for critical system services.
 #[tauri::command]
 pub async fn start_service(name: String) -> Result<String, String> {
+    reject_ps_wildcards(&name, "Service name")?;
     if is_critical_service(&name) {
         return Err(format!(
             "Service '{}' is a critical system service and cannot be modified through this tool.",
@@ -137,6 +133,7 @@ pub async fn start_service(name: String) -> Result<String, String> {
 /// Stop a Windows service by name. Blocked for critical system services.
 #[tauri::command]
 pub async fn stop_service(name: String) -> Result<String, String> {
+    reject_ps_wildcards(&name, "Service name")?;
     if is_critical_service(&name) {
         return Err(format!(
             "Service '{}' is a critical system service and cannot be stopped through this tool.",
@@ -158,6 +155,7 @@ pub async fn stop_service(name: String) -> Result<String, String> {
 /// Restart a Windows service by name (stop then start). Blocked for critical system services.
 #[tauri::command]
 pub async fn restart_service(name: String) -> Result<String, String> {
+    reject_ps_wildcards(&name, "Service name")?;
     if is_critical_service(&name) {
         return Err(format!(
             "Service '{}' is a critical system service and cannot be modified through this tool.",
@@ -179,6 +177,7 @@ pub async fn restart_service(name: String) -> Result<String, String> {
 /// Change a Windows service's startup type (Automatic, Manual, Disabled). Blocked for critical services.
 #[tauri::command]
 pub async fn set_service_start_type(name: String, start_type: String) -> Result<String, String> {
+    reject_ps_wildcards(&name, "Service name")?;
     if is_critical_service(&name) {
         return Err(format!(
             "Service '{}' is a critical system service and its startup type cannot be modified.",
@@ -216,25 +215,23 @@ pub async fn set_service_start_type(name: String, start_type: String) -> Result<
 /// Get detailed insights for a specific Windows service: executable path and description.
 #[tauri::command]
 pub async fn get_service_insights(service_id: String) -> Result<ServiceInsightResult, String> {
+    reject_ps_wildcards(&service_id, "Service ID")?;
     tokio::task::spawn_blocking(move || {
-        let sanitized = sanitize_ps_single_quoted(&service_id).replace('\\', "\\\\");
-        let script = format!(
-            r#"$svc = Get-CimInstance Win32_Service -Filter ('Name=''' + '{}' + '''') -ErrorAction SilentlyContinue
-if ($svc) {{
-    [PSCustomObject]@{{
+        let script = r#"$wql = $env:AIO_SVC_ID.Replace('\', '\\').Replace("'", "\'")
+$svc = Get-CimInstance Win32_Service -Filter ("Name='" + $wql + "'") -ErrorAction SilentlyContinue
+if ($svc) {
+    [PSCustomObject]@{
         PathName = $svc.PathName
         Description = $svc.Description
         StartMode = $svc.StartMode
         State = $svc.State
         ProcessId = $svc.ProcessId
-    }} | ConvertTo-Json -Depth 3
-}} else {{
-    Write-Output '{{}}'
-}}"#,
-            sanitized
-        );
+    } | ConvertTo-Json -Depth 3
+} else {
+    Write-Output '{}'
+}"#;
 
-        let raw = run_powershell_env(&script, &[])?;
+        let raw = run_powershell_env(script, &[("AIO_SVC_ID", &service_id)])?;
         if raw.is_empty() || raw == "{}" {
             return Ok(ServiceInsightResult {
                 executable_path: None,
@@ -281,11 +278,22 @@ pub struct ServiceInsightResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::powershell::escape_ps_single_quoted;
 
     #[test]
     fn escapes_ascii_and_unicode_single_quotes() {
         let raw = "Svc'A\u{2018}B\u{2019}C\u{201A}D\u{201B}E";
-        assert_eq!(sanitize_ps_single_quoted(raw), "Svc''A''B''C''D''E");
+        assert_eq!(escape_ps_single_quoted(raw), "Svc''A''B''C''D''E");
+    }
+
+    #[tokio::test]
+    async fn rejects_wildcard_service_names() {
+        for bad in ["*", "wuauserv?", "svc[1]", ""] {
+            assert!(start_service(bad.to_string()).await.is_err());
+            assert!(stop_service(bad.to_string()).await.is_err());
+            assert!(restart_service(bad.to_string()).await.is_err());
+            assert!(set_service_start_type(bad.to_string(), "Manual".to_string()).await.is_err());
+        }
     }
 
     #[tokio::test]

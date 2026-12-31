@@ -81,20 +81,28 @@ impl<T: Clone> Clone for TtlCache<T> {
     }
 }
 
-/// A generic keyed TTL cache (multiple independent entries by string key).
-/// Kept for future use by commands that need per-key caching.
+/// Default maximum number of entries in `KeyedTtlCache` to prevent unbounded memory growth.
+pub const DEFAULT_MAX_KEYED_CACHE_ENTRIES: usize = 512;
+
+/// A generic keyed TTL cache (multiple independent entries by string key) with capacity bounds.
 #[allow(dead_code)]
 pub struct KeyedTtlCache<T: Clone> {
     inner: Arc<Mutex<HashMap<String, CacheEntry<T>>>>,
     ttl: Duration,
+    max_entries: usize,
 }
 
 #[allow(dead_code)]
 impl<T: Clone> KeyedTtlCache<T> {
     pub fn new(ttl: Duration) -> Self {
+        Self::with_capacity(ttl, DEFAULT_MAX_KEYED_CACHE_ENTRIES)
+    }
+
+    pub fn with_capacity(ttl: Duration, max_entries: usize) -> Self {
         Self {
             inner: Arc::new(Mutex::new(HashMap::new())),
             ttl,
+            max_entries: max_entries.max(1),
         }
     }
 
@@ -113,9 +121,24 @@ impl<T: Clone> KeyedTtlCache<T> {
     }
 
     pub fn set(&self, key: impl Into<String>, value: T) {
+        let key = key.into();
         if let Ok(mut guard) = self.inner.lock() {
+            if !guard.contains_key(&key) && guard.len() >= self.max_entries {
+                guard.retain(|_, entry| entry.is_valid());
+                while guard.len() >= self.max_entries {
+                    if let Some(oldest_key) = guard
+                        .iter()
+                        .min_by_key(|(_, entry)| entry.cached_at)
+                        .map(|(k, _)| k.clone())
+                    {
+                        guard.remove(&oldest_key);
+                    } else {
+                        break;
+                    }
+                }
+            }
             guard.insert(
-                key.into(),
+                key,
                 CacheEntry {
                     value,
                     cached_at: Instant::now(),
@@ -185,5 +208,20 @@ mod tests {
         short_cache.set("ephemeral", "v");
         std::thread::sleep(Duration::from_millis(35));
         assert_eq!(short_cache.get("ephemeral"), None);
+    }
+
+    #[test]
+    fn test_keyed_ttl_cache_capacity_eviction() {
+        let cache = KeyedTtlCache::with_capacity(Duration::from_secs(60), 2);
+        cache.set("a", 1);
+        std::thread::sleep(Duration::from_millis(5));
+        cache.set("b", 2);
+        std::thread::sleep(Duration::from_millis(5));
+        cache.set("c", 3);
+
+        // Oldest entry "a" should have been evicted
+        assert_eq!(cache.get("a"), None);
+        assert_eq!(cache.get("b"), Some(2));
+        assert_eq!(cache.get("c"), Some(3));
     }
 }

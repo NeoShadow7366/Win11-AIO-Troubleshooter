@@ -3,6 +3,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
+use crate::utils::powershell::{powershell_exe, system32_exe};
+
 static RUNNING_CLI_PID: AtomicU32 = AtomicU32::new(0);
 
 const DISK_CLEANUP_SCRIPT: &str = r#"
@@ -116,7 +118,7 @@ fn get_tool_command(tool_id: &str) -> Option<(&str, Vec<&str>)> {
         "clear_temp" => Some((
             "powershell",
             vec!["-NoProfile", "-Command",
-                 "Write-Host 'Clearing temp files...'; $before = (Get-ChildItem $env:TEMP -Recurse -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum; Remove-Item \"$env:TEMP\\*\" -Recurse -Force -ErrorAction SilentlyContinue; $after = (Get-ChildItem $env:TEMP -Recurse -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum; $freed = [math]::Round(($before - $after) / 1MB, 2); Write-Host \"Freed $freed MB from temp folder.\""],
+                 "Write-Host 'Clearing temp files...'; $before = (Get-ChildItem -LiteralPath $env:TEMP -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum; Get-ChildItem -LiteralPath $env:TEMP -Force -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) } | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }; $after = (Get-ChildItem -LiteralPath $env:TEMP -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum; $freed = [math]::Round(($before - $after) / 1MB, 2); Write-Host \"Freed $freed MB from temp folder.\""],
         )),
         "defrag" => Some(("cmd", vec!["/C", "defrag", "C:", "/U", "/V"])),
         "power_report" => Some((
@@ -127,7 +129,7 @@ fn get_tool_command(tool_id: &str) -> Option<(&str, Vec<&str>)> {
         "clear_wucache" => Some((
             "powershell",
             vec!["-NoProfile", "-Command",
-                 "Stop-Service wuauserv -Force -ErrorAction SilentlyContinue; Stop-Service bits -Force -ErrorAction SilentlyContinue; Remove-Item 'C:\\Windows\\SoftwareDistribution\\Download\\*' -Recurse -Force -ErrorAction SilentlyContinue; Start-Service wuauserv; Start-Service bits; Write-Host 'Windows Update cache cleared and services restarted.'"],
+                 "Stop-Service wuauserv -Force -ErrorAction SilentlyContinue; Stop-Service bits -Force -ErrorAction SilentlyContinue; $wuDir = 'C:\\Windows\\SoftwareDistribution\\Download'; if (Test-Path -LiteralPath $wuDir) { Get-ChildItem -LiteralPath $wuDir -Force -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) } | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue } }; Start-Service wuauserv; Start-Service bits; Write-Host 'Windows Update cache cleared and services restarted.'"],
         )),
 
         // ─── Security & Policy ───
@@ -179,10 +181,17 @@ pub async fn run_cli_tool(
     let (program, args) = get_tool_command(&tool_id)
         .ok_or_else(|| format!("Unknown tool_id: '{}'. Valid IDs: sfc, dism, flush_dns, reset_network, chkdsk, gpupdate, disk_cleanup, reset_ip", tool_id))?;
 
-    let mut child = Command::new(program)
+    let resolved_program = match program {
+        "cmd" => system32_exe("cmd.exe"),
+        "powershell" => powershell_exe(),
+        other => std::path::PathBuf::from(other),
+    };
+
+    let mut child = Command::new(resolved_program)
         .args(&args)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
         .creation_flags(0x08000000) // CREATE_NO_WINDOW - prevent cmd window flashing
         .spawn()
         .map_err(|e| format!("Failed to spawn '{}': {}", tool_id, e))?;
@@ -260,7 +269,7 @@ pub async fn cancel_cli_tool() -> Result<String, String> {
         return Ok("No active CLI tool is running.".to_string());
     }
 
-    let status = Command::new("taskkill")
+    let status = Command::new(system32_exe("taskkill.exe"))
         .args(["/PID", &pid.to_string(), "/T", "/F"])
         .creation_flags(0x08000000)
         .status()

@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::utils::powershell::{run_powershell, run_powershell_env};
+use crate::utils::powershell::{reject_ps_wildcards, run_powershell, run_powershell_env};
 
 #[derive(Debug, Serialize, Clone)]
 pub struct FirewallRule {
@@ -308,9 +308,7 @@ pub async fn create_firewall_rule(
 /// Remove a Windows Firewall rule by its internal name.
 #[tauri::command]
 pub async fn remove_firewall_rule(name: String) -> Result<String, String> {
-    if name.trim().is_empty() {
-        return Err("Firewall rule name cannot be empty.".to_string());
-    }
+    reject_ps_wildcards(&name, "Firewall rule name")?;
     tokio::task::spawn_blocking(move || {
         run_powershell_env(
             "Remove-NetFirewallRule -Name $env:AIO_FW_NAME -ErrorAction Stop; 'OK'",
@@ -325,9 +323,7 @@ pub async fn remove_firewall_rule(name: String) -> Result<String, String> {
 /// Enable or disable a Windows Firewall rule by its internal name.
 #[tauri::command]
 pub async fn toggle_firewall_rule(name: String, enabled: bool) -> Result<String, String> {
-    if name.trim().is_empty() {
-        return Err("Firewall rule name cannot be empty.".to_string());
-    }
+    reject_ps_wildcards(&name, "Firewall rule name")?;
     tokio::task::spawn_blocking(move || {
         let script = if enabled {
             "Set-NetFirewallRule -Name $env:AIO_FW_NAME -Enabled True -ErrorAction Stop; 'OK'"
@@ -369,5 +365,13 @@ mod tests {
         assert!(validate_firewall_port("80; Start-Process calc").is_err());
         assert!(validate_firewall_port("9000-8000").is_err());
         assert!(validate_firewall_port("70000").is_err());
+    }
+
+    #[tokio::test]
+    async fn test_rejects_wildcard_firewall_rule_names() {
+        for bad in ["*", "Rule*", "Rule?", "Rule[1]", ""] {
+            assert!(remove_firewall_rule(bad.to_string()).await.is_err());
+            assert!(toggle_firewall_rule(bad.to_string(), false).await.is_err());
+        }
     }
 }

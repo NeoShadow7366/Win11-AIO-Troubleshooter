@@ -1,6 +1,8 @@
 use serde::Serialize;
 
-use crate::utils::powershell::{run_powershell, run_powershell_env};
+use crate::utils::powershell::{
+    parse_powershell_json, reject_ps_wildcards, run_powershell, run_powershell_env,
+};
 
 #[derive(Debug, Serialize, Clone)]
 pub struct ScheduledTaskInfo {
@@ -17,7 +19,10 @@ pub struct ScheduledTaskInfo {
 }
 
 fn is_protected_windows_task_path(task_path: &str) -> bool {
-    let normalized = task_path.trim().replace('/', "\\").to_ascii_lowercase();
+    let mut normalized = task_path.trim().replace('/', "\\").to_ascii_lowercase();
+    if !normalized.starts_with('\\') {
+        normalized.insert(0, '\\');
+    }
     normalized == r"\microsoft\windows" || normalized.starts_with(r"\microsoft\windows\")
 }
 
@@ -93,11 +98,7 @@ pub async fn get_all_scheduled_tasks() -> Result<Vec<ScheduledTaskInfo>, String>
             return Ok(Vec::new());
         }
 
-        let arr: Vec<serde_json::Value> = if trimmed.starts_with('{') {
-            vec![serde_json::from_str(trimmed).map_err(|e| format!("JSON parse error: {}", e))?]
-        } else {
-            serde_json::from_str(trimmed).map_err(|e| format!("JSON parse error: {}", e))?
-        };
+        let arr: Vec<serde_json::Value> = parse_powershell_json(trimmed)?;
 
         let mut tasks = Vec::new();
         for item in &arr {
@@ -128,12 +129,8 @@ pub async fn toggle_scheduled_task_state(
     task_path: String,
     enable: bool,
 ) -> Result<(), String> {
-    if task_name.trim().is_empty() {
-        return Err("Task name cannot be empty.".to_string());
-    }
-    if task_path.trim().is_empty() {
-        return Err("Task path cannot be empty.".to_string());
-    }
+    reject_ps_wildcards(&task_name, "Task name")?;
+    reject_ps_wildcards(&task_path, "Task path")?;
     if !enable && is_protected_windows_task_path(&task_path) {
         return Err(format!(
             "Refusing to disable protected Windows system scheduled task '{}{}'.",
@@ -161,12 +158,8 @@ pub async fn toggle_scheduled_task_state(
 /// Run a scheduled task immediately.
 #[tauri::command]
 pub async fn run_scheduled_task(task_name: String, task_path: String) -> Result<(), String> {
-    if task_name.trim().is_empty() {
-        return Err("Task name cannot be empty.".to_string());
-    }
-    if task_path.trim().is_empty() {
-        return Err("Task path cannot be empty.".to_string());
-    }
+    reject_ps_wildcards(&task_name, "Task name")?;
+    reject_ps_wildcards(&task_path, "Task path")?;
 
     tokio::task::spawn_blocking(move || {
         run_powershell_env(
@@ -186,6 +179,7 @@ mod tests {
     #[test]
     fn test_protected_windows_task_path_detection() {
         assert!(is_protected_windows_task_path(r"\Microsoft\Windows\Defrag\"));
+        assert!(is_protected_windows_task_path(r"Microsoft\Windows\Defrag\"));
         assert!(is_protected_windows_task_path(r"\microsoft\windows\WindowsUpdate\"));
         assert!(is_protected_windows_task_path(r"/Microsoft/Windows/Time Synchronization/"));
         assert!(!is_protected_windows_task_path(r"\"));
@@ -201,5 +195,17 @@ mod tests {
         )
         .await;
         assert!(err.is_err());
+
+        let err_no_leading = toggle_scheduled_task_state(
+            "ScheduledDefrag".to_string(),
+            r"Microsoft\Windows\Defrag\".to_string(),
+            false,
+        )
+        .await;
+        assert!(err_no_leading.is_err());
+
+        assert!(toggle_scheduled_task_state("*".to_string(), r"\".to_string(), false).await.is_err());
+        assert!(toggle_scheduled_task_state("Task".to_string(), r"\*".to_string(), false).await.is_err());
+        assert!(run_scheduled_task("Task?".to_string(), r"\".to_string()).await.is_err());
     }
 }

@@ -8,7 +8,7 @@ use winreg::enums::*;
 use winreg::{RegKey, RegValue, HKEY};
 
 use crate::utils::cache::TtlCache;
-use crate::utils::powershell::{run_powershell_env, run_powershell_json};
+use crate::utils::powershell::{reject_ps_wildcards, run_powershell_env, run_powershell_json};
 
 // Number of 100-nanosecond intervals between 1601-01-01T00:00:00Z and 1970-01-01T00:00:00Z
 const EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
@@ -1029,10 +1029,14 @@ fn toggle_folder_item(name: &str, location: &str, enabled: bool) -> Result<(), S
 }
 
 fn toggle_scheduled_task(name: &str, location: &str, enabled: bool) -> Result<(), String> {
-    if name.trim().is_empty() {
-        return Err("Scheduled task name cannot be empty.".to_string());
+    reject_ps_wildcards(name, "Scheduled task name")?;
+    if !location.trim().is_empty() {
+        reject_ps_wildcards(location, "Scheduled task path")?;
     }
-    let norm_loc = location.trim().replace('/', "\\").to_ascii_lowercase();
+    let mut norm_loc = location.trim().replace('/', "\\").to_ascii_lowercase();
+    if !norm_loc.is_empty() && !norm_loc.starts_with('\\') {
+        norm_loc.insert(0, '\\');
+    }
     if !enabled
         && (norm_loc == r"\microsoft\windows" || norm_loc.starts_with(r"\microsoft\windows\"))
     {

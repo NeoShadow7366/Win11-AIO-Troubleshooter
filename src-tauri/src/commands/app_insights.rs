@@ -5,7 +5,7 @@ use tauri::State;
 
 use crate::commands::event_logs::EventLogEntry;
 use crate::commands::processes::ProcessInfo;
-use crate::utils::powershell::run_powershell;
+use crate::utils::powershell::{parse_powershell_json, run_powershell_env};
 
 #[derive(Debug, Serialize, Clone)]
 pub struct AppInsightResult {
@@ -83,125 +83,128 @@ pub async fn get_app_insights(
         });
 
         // --- Find matching event log entries ---
-        let sanitized = name_clone.replace('\'', "''").replace('*', "");
+        // Build fuzzy search terms (raw, never interpolated into PowerShell syntax):
+        // the full name, individual words (3+ chars), and exe name / stem.
+        let mut search_terms: Vec<String> = Vec::new();
+        let trimmed_name = name_clone.trim().to_string();
+        if !trimmed_name.is_empty() {
+            search_terms.push(trimmed_name.clone());
+        }
+        for word in trimmed_name.split_whitespace() {
+            let w = word.trim().to_string();
+            if w.len() >= 3 && !search_terms.iter().any(|s| s.eq_ignore_ascii_case(&w)) {
+                search_terms.push(w);
+            }
+        }
 
-        // Extract exe name from path for additional matching (e.g. "chrome.exe" from the full path)
         let exe_name = exe_path
             .as_ref()
             .and_then(|p| {
                 std::path::Path::new(p)
                     .file_name()
-                    .map(|f| f.to_string_lossy().to_string())
+                    .map(|f| f.to_string_lossy().trim().to_string())
             })
-            .unwrap_or_default()
-            .replace('\'', "''")
-            .replace('*', "");
+            .unwrap_or_default();
 
-        // Build fuzzy search terms: the full name, individual words (3+ chars), and exe name
-        let mut search_terms: Vec<String> = vec![sanitized.clone()];
-        for word in sanitized.split_whitespace() {
-            let w = word.trim().to_string();
-            if w.len() >= 3 && w.to_lowercase() != sanitized.to_lowercase() {
-                search_terms.push(w);
-            }
-        }
         if !exe_name.is_empty() {
-            search_terms.push(exe_name.clone());
-            // Also add exe name without extension (e.g. "chrome" from "chrome.exe")
+            if !search_terms.iter().any(|s| s.eq_ignore_ascii_case(&exe_name)) {
+                search_terms.push(exe_name.clone());
+            }
             if let Some(stem) = std::path::Path::new(&exe_name).file_stem() {
-                let stem_str = stem.to_string_lossy().to_string();
+                let stem_str = stem.to_string_lossy().trim().to_string();
                 if stem_str.len() >= 3
-                    && !search_terms
-                        .iter()
-                        .any(|s| s.to_lowercase() == stem_str.to_lowercase())
+                    && !search_terms.iter().any(|s| s.eq_ignore_ascii_case(&stem_str))
                 {
                     search_terms.push(stem_str);
                 }
             }
         }
 
-        // Build PowerShell Where-Object condition that matches ANY search term
-        let where_conditions: Vec<String> = search_terms
-            .iter()
-            .flat_map(|term| {
-                vec![
-                    format!("$_.ProviderName -like '*{}*'", term),
-                    format!("$_.Message -like '*{}*'", term),
-                ]
-            })
-            .collect();
-        let where_clause = where_conditions.join(" -or ");
+        let event_logs: Vec<EventLogEntry> = if search_terms.is_empty() {
+            vec![]
+        } else {
+            let terms_json = serde_json::to_string(&search_terms).unwrap_or_else(|_| "[]".to_string());
 
-        // Query both Application and System logs; first try Error+Warning, then fallback to Info
-        let script = format!(
-            r#"
-            function Search-EventLog {{
-                param([string[]]$LogNames, [int[]]$Levels, [int]$MaxScan, [int]$MaxResults)
+            // Query both Application and System logs; first try Error+Warning, then fallback to Info
+            let script = r#"
+            $rawTerms = $env:AIO_SEARCH_TERMS | ConvertFrom-Json
+            $terms = @($rawTerms | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { [string]$_ })
+            if ($terms.Count -eq 0) {
+                Write-Output '[]'
+                return
+            }
+
+            function Test-EventMatchesTerms {
+                param($Event, [string[]]$Terms)
+                $prov = if ($Event.ProviderName) { [string]$Event.ProviderName } else { '' }
+                $msg = if ($Event.Message) { [string]$Event.Message } else { '' }
+                foreach ($t in $Terms) {
+                    if ($prov.IndexOf($t, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+                        $msg.IndexOf($t, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                        return $true
+                    }
+                }
+                return $false
+            }
+
+            function Search-EventLog {
+                param([string[]]$LogNames, [int[]]$Levels, [int]$MaxScan, [int]$MaxResults, [string[]]$Terms)
                 $results = @()
-                foreach ($log in $LogNames) {{
-                    try {{
-                        $events = Get-WinEvent -FilterHashtable @{{LogName=$log; Level=$Levels}} -MaxEvents $MaxScan -ErrorAction Stop |
-                            Where-Object {{ {where_clause} }} |
+                foreach ($log in $LogNames) {
+                    try {
+                        $events = Get-WinEvent -FilterHashtable @{LogName=$log; Level=$Levels} -MaxEvents $MaxScan -ErrorAction Stop |
+                            Where-Object { Test-EventMatchesTerms -Event $_ -Terms $Terms } |
                             Select-Object -First $MaxResults
                         $results += $events
-                    }} catch {{
-                        if ($_.Exception.Message -notlike '*No events were found*') {{
+                    } catch {
+                        if ($_.Exception.Message -notlike '*No events were found*') {
                             # silently skip log access errors
-                        }}
-                    }}
-                }}
+                        }
+                    }
+                }
                 return $results
-            }}
+            }
 
             $logs = @('Application','System')
 
             # First pass: Error (2) + Warning (3)
-            $collected = @(Search-EventLog -LogNames $logs -Levels @(2,3) -MaxScan 500 -MaxResults 30)
+            $collected = @(Search-EventLog -LogNames $logs -Levels @(2,3) -MaxScan 500 -MaxResults 30 -Terms $terms)
 
             # Fallback: if fewer than 5 results, also pull Informational (4) to fill up to 30
-            if ($collected.Count -lt 5) {{
+            if ($collected.Count -lt 5) {
                 $need = 30 - $collected.Count
-                $infoEvents = @(Search-EventLog -LogNames $logs -Levels @(4) -MaxScan 500 -MaxResults $need)
+                $infoEvents = @(Search-EventLog -LogNames $logs -Levels @(4) -MaxScan 500 -MaxResults $need -Terms $terms)
                 $collected = $collected + $infoEvents
-            }}
+            }
 
             $collected = $collected | Select-Object -First 30
 
-            if ($collected.Count -eq 0) {{
+            if ($collected.Count -eq 0) {
                 Write-Output '[]'
-            }} else {{
-                $collected | ForEach-Object {{
-                    [PSCustomObject]@{{
+            } else {
+                $collected | ForEach-Object {
+                    [PSCustomObject]@{
                         TimeCreated = $_.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss')
-                        Level = switch ($_.Level) {{
-                            2 {{ 'Error' }}
-                            3 {{ 'Warning' }}
-                            4 {{ 'Info' }}
-                            default {{ 'Info' }}
-                        }}
+                        Level = switch ($_.Level) {
+                            2 { 'Error' }
+                            3 { 'Warning' }
+                            4 { 'Info' }
+                            default { 'Info' }
+                        }
                         Source = $_.ProviderName
-                        Message = if ($_.Message.Length -gt 500) {{ $_.Message.Substring(0, 500) + '...' }} else {{ $_.Message }}
+                        Message = if ($_.Message -and $_.Message.Length -gt 500) { $_.Message.Substring(0, 500) + '...' } else { $_.Message }
                         EventId = $_.Id
-                    }}
-                }} | ConvertTo-Json -Depth 3
-            }}
-            "#,
-            where_clause = where_clause,
-        );
-
-        let event_logs: Vec<EventLogEntry> = match run_powershell(&script) {
-            Ok(raw) if !raw.is_empty() && raw != "[]" => {
-                serde_json::from_str(&raw)
-                    .or_else(|_| {
-                        serde_json::from_str::<serde_json::Value>(&raw)
-                            .map(|v| vec![v])
-                            .and_then(|arr| {
-                                serde_json::from_value(serde_json::Value::Array(arr))
-                            })
-                    })
-                    .unwrap_or_default()
+                    }
+                } | ConvertTo-Json -Depth 3
             }
-            _ => vec![],
+            "#;
+
+            match run_powershell_env(script, &[("AIO_SEARCH_TERMS", &terms_json)]) {
+                Ok(raw) if !raw.is_empty() && raw != "[]" => {
+                    parse_powershell_json::<Vec<EventLogEntry>>(&raw).unwrap_or_default()
+                }
+                _ => vec![],
+            }
         };
 
         // --- Find installation and appdata directories ---

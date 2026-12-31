@@ -45,7 +45,7 @@
   },
   "plugins": {
     "shell": {
-      "open": true
+      "open": "^https://"
     }
   }
 }

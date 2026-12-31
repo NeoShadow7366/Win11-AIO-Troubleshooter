@@ -61,72 +61,42 @@ pub struct CrashTimelineResult {
 // ─── Helpers ───
 
 fn iso_from_system_time(t: SystemTime) -> String {
-    let secs = t
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    // Minimal ISO-8601 from epoch seconds (UTC)
-    let epoch = chrono_from_secs(secs);
-    epoch
-}
-
-/// Simple epoch → ISO-8601 UTC string without chrono dependency.
-/// Uses the same approach as the rest of the codebase (PowerShell for heavy
-/// parsing; this is just file metadata).
-fn chrono_from_secs(secs: u64) -> String {
-    // Days since 1970-01-01
-    let days = secs / 86400;
-    let rem = secs % 86400;
-    let h = rem / 3600;
-    let m = (rem % 3600) / 60;
-    let s = rem % 60;
-
-    // Gregorian calendar calculation
-    let mut y = 1970u64;
-    let mut d = days;
-    loop {
-        let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-        let dy = if leap { 366 } else { 365 };
-        if d < dy { break; }
-        d -= dy;
-        y += 1;
-    }
-    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-    let month_days = [31u64, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    let mut mo = 1u64;
-    for &md in &month_days {
-        if d < md { break; }
-        d -= md;
-        mo += 1;
-    }
-    format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z", d = d + 1)
+    chrono::DateTime::<chrono::Utc>::from(t)
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 /// True if `ts` is within `window_secs` seconds of any timestamp in `anchors`.
 fn is_correlated(ts: &str, anchors: &[String], window_secs: i64) -> bool {
-    let t = parse_iso(ts);
+    let Some(t) = parse_iso_opt(ts) else {
+        return false;
+    };
     anchors.iter().any(|a| {
-        let diff = (parse_iso(a) - t).abs();
-        diff <= window_secs
+        parse_iso_opt(a)
+            .map(|at| (at - t).abs() <= window_secs)
+            .unwrap_or(false)
     })
 }
 
-/// Very simple ISO-8601 → epoch seconds (handles YYYY-MM-DDTHH:MM:SS).
+/// Parse ISO-8601 / RFC 3339 timestamp (with timezone offset or `Z`) into UTC epoch seconds.
+fn parse_iso_opt(s: &str) -> Option<i64> {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+        return Some(dt.timestamp());
+    }
+    let no_z = trimmed.trim_end_matches('Z');
+    for fmt in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"] {
+        if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(no_z, fmt) {
+            return Some(ndt.and_utc().timestamp());
+        }
+    }
+    None
+}
+
 fn parse_iso(s: &str) -> i64 {
-    // Try parsing "YYYY-MM-DDTHH:MM:SS"
-    let s = s.trim_end_matches('Z');
-    let parts: Vec<&str> = s.splitn(2, 'T').collect();
-    if parts.len() != 2 { return 0; }
-    let date: Vec<i64> = parts[0].split('-').filter_map(|p| p.parse().ok()).collect();
-    let time: Vec<i64> = parts[1].split(':').filter_map(|p| p.parse::<f64>().map(|v| v as i64).ok()).collect();
-    if date.len() < 3 || time.len() < 2 { return 0; }
-    // Days since epoch (rough)
-    let y = date[0]; let mo = date[1]; let d = date[2];
-    let days_approx = (y - 1970) * 365 + (y - 1969) / 4 - (y - 1901) / 100 + (y - 1601) / 400
-        + [0i64, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
-            .get((mo - 1) as usize).copied().unwrap_or(0)
-        + d - 1;
-    days_approx * 86400 + time[0] * 3600 + time[1] * 60 + time.get(2).copied().unwrap_or(0)
+    parse_iso_opt(s).unwrap_or(0)
 }
 
 // ─── Individual source fetchers (all blocking, called via spawn_blocking) ───
@@ -182,7 +152,7 @@ ForEach-Object {{
     [PSCustomObject]@{{
         Time    = $_.TimeCreated.ToString("o")
         Code    = $code
-        Message = ($msg | Select-Object -First 300)
+        Message = if ($msg) {{ $msg.Substring(0, [Math]::Min($msg.Length, 300)) }} else {{ '' }}
         Source  = $_.ProviderName
     }}
 }} | ConvertTo-Json -Compress
@@ -224,7 +194,7 @@ ForEach-Object {{
     $msg = $_.Message -replace "`r`n"," "
     [PSCustomObject]@{{
         Time    = $_.TimeCreated.ToString("o")
-        Message = ($msg | Select-Object -First 300)
+        Message = if ($msg) {{ $msg.Substring(0, [Math]::Min($msg.Length, 300)) }} else {{ '' }}
     }}
 }} | ConvertTo-Json -Compress
 "#);
@@ -266,7 +236,7 @@ ForEach-Object {{
     [PSCustomObject]@{{
         Time    = $_.TimeCreated.ToString("o")
         App     = $app
-        Message = ($msg | Select-Object -First 400)
+        Message = if ($msg) {{ $msg.Substring(0, [Math]::Min($msg.Length, 400)) }} else {{ '' }}
     }}
 }} | ConvertTo-Json -Compress
 "#);
@@ -308,12 +278,13 @@ ForEach-Object {{
         if ($dt -gt $since) {{ $ts = $dt.ToString("o") }}
     }} catch {{}}
     if ($ts) {{
+        $m = if ($_.Message) {{ $_.Message -replace "`r`n"," " }} else {{ '' }}
         [PSCustomObject]@{{
             Time        = $ts
             Source      = $_.SourceName
             RecordType  = [int]$_.RecordType
             Product     = $_.ProductName
-            Message     = ($_.Message -replace "`r`n"," " | Select-Object -First 300)
+            Message     = $m.Substring(0, [Math]::Min($m.Length, 300))
         }}
     }}
 }} | Where-Object {{ $_ -ne $null }} | ConvertTo-Json -Compress
@@ -370,12 +341,13 @@ Get-WinEvent -FilterHashtable @{{LogName='System'; Level=1,2; StartTime=$since}}
 Where-Object {{ $_.Id -notin @(41, 1001) }} |
 Select-Object -First 100 |
 ForEach-Object {{
+    $m = if ($_.Message) {{ $_.Message -replace "`r`n"," " }} else {{ '' }}
     [PSCustomObject]@{{
         Time     = $_.TimeCreated.ToString("o")
         Source   = $_.ProviderName
         EventId  = $_.Id
         Level    = $_.LevelDisplayName
-        Message  = ($_.Message -replace "`r`n"," " | Select-Object -First 200)
+        Message  = $m.Substring(0, [Math]::Min($m.Length, 200))
     }}
 }} | ConvertTo-Json -Compress
 "#);
@@ -418,11 +390,12 @@ fn fetch_driver_changes(days: u32) -> Vec<TimelineEvent> {
 $since = (Get-Date).AddDays(-{days})
 Get-WinEvent -FilterHashtable @{{LogName='System'; ProviderName='Microsoft-Windows-DriverFrameworks-UserMode','Microsoft-Windows-Kernel-PnP'; Level=1,2,3; StartTime=$since}} -MaxEvents 100 -ErrorAction SilentlyContinue |
 ForEach-Object {{
+    $m = if ($_.Message) {{ $_.Message -replace "`r`n"," " }} else {{ '' }}
     [PSCustomObject]@{{
         Time    = $_.TimeCreated.ToString("o")
         Source  = $_.ProviderName
         EventId = $_.Id
-        Message = ($_.Message -replace "`r`n"," " | Select-Object -First 250)
+        Message = $m.Substring(0, [Math]::Min($m.Length, 250))
     }}
 }} | ConvertTo-Json -Compress
 "#);
@@ -508,8 +481,12 @@ pub async fn get_crash_timeline(days: u32) -> Result<CrashTimelineResult, String
         ev.correlated = is_correlated(&ev.timestamp, &crash_timestamps, 300);
     }
 
-    // Sort newest first
-    all.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+    // Sort newest first by parsed UTC epoch seconds
+    all.sort_by(|a, b| {
+        parse_iso(&b.timestamp)
+            .cmp(&parse_iso(&a.timestamp))
+            .then_with(|| b.timestamp.cmp(&a.timestamp))
+    });
 
     // Cap at 500 to keep response manageable
     all.truncate(500);
@@ -521,4 +498,20 @@ pub async fn get_crash_timeline(days: u32) -> Result<CrashTimelineResult, String
         total_app_crashes,
         date_range_days: d,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_is_correlated_across_utc_and_local_offsets() {
+        let anchors = vec!["2026-04-01T19:02:00Z".to_string()];
+        // 14:00:00-05:00 == 19:00:00Z -> 2 minutes before 19:02:00Z (within 5 min window)
+        assert!(is_correlated("2026-04-01T14:00:00-05:00", &anchors, 300));
+        // 14:10:00-05:00 == 19:10:00Z -> 8 minutes after 19:02:00Z (outside 5 min window)
+        assert!(!is_correlated("2026-04-01T14:10:00-05:00", &anchors, 300));
+        // Malformed timestamps must never falsely correlate with each other
+        assert!(!is_correlated("invalid", &["also-invalid".to_string()], 300));
+    }
 }

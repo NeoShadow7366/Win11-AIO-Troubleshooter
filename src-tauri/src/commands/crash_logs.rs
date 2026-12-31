@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::commands::event_logs::EventLogEntry;
-use crate::utils::powershell::{escape_ps_single_quoted, run_powershell, run_powershell_env};
+use crate::utils::powershell::{
+    escape_ps_single_quoted, reject_unc_path, run_powershell, run_powershell_env,
+};
 
 #[derive(Debug, Serialize, Clone)]
 pub struct CrashLogResult {
@@ -579,6 +581,7 @@ pub async fn get_evtx_file_logs(
     page: u32,
     page_size: u32,
 ) -> Result<CrashLogResult, String> {
+    reject_unc_path(&file_path)?;
     tokio::task::spawn_blocking(move || {
         if !file_path.to_lowercase().ends_with(".evtx") {
             return Err("Invalid file type: only .evtx files are supported".to_string());

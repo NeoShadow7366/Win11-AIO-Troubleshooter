@@ -336,6 +336,7 @@ pub async fn ping_host(
         .args(["-n", &count.to_string(), &host])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
         .creation_flags(0x08000000)
         .spawn()
         .map_err(|e| format!("Failed to start ping: {}", e))?;
@@ -382,14 +383,17 @@ pub async fn ping_host(
 #[tauri::command]
 pub async fn traceroute_host(
     host: String,
+    max_hops: Option<u32>,
     on_output: tauri::ipc::Channel<CliOutput>,
 ) -> Result<(), String> {
     validate_cli_host(&host)?;
+    let hops = max_hops.unwrap_or(30).clamp(1, 64);
 
     let mut child = Command::new(system32_exe("tracert.exe"))
-        .args(["-d", "-w", "3000", &host])
+        .args(["-d", "-h", &hops.to_string(), "-w", "3000", &host])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
         .creation_flags(0x08000000)
         .spawn()
         .map_err(|e| format!("Failed to start tracert: {}", e))?;

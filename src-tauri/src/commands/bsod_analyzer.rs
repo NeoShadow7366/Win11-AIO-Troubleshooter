@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::commands::error_intelligence::{lookup_bugcheck_insight, ErrorInsight};
-use crate::utils::powershell::{run_powershell, run_powershell_env, system32_exe};
+use crate::utils::powershell::{reject_unc_path, run_powershell, run_powershell_env, system32_exe};
 
 const MAX_MINIDUMP_READ_BYTES: u64 = 64 * 1024 * 1024; // 64 MB safety cap
 const MAX_STACK_SCAN_BYTES: usize = 16 * 1024 * 1024; // 16 MB scan cap for sub-10ms latency
@@ -741,6 +741,16 @@ pub async fn get_minidumps() -> Result<Vec<MinidumpInfo>, String> {
 /// Windows Event Log fallback when needed, and attaching rich Error Intelligence insights.
 #[tauri::command]
 pub async fn analyze_dump(dump_file: String) -> Result<DumpAnalysis, String> {
+    reject_unc_path(&dump_file)?;
+    let is_dmp = Path::new(&dump_file)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("dmp"))
+        .unwrap_or(false);
+    if !is_dmp {
+        return Err("Invalid dump file path: must end with .dmp".to_string());
+    }
+
     tokio::task::spawn_blocking(move || {
         // 1. Native Rust Binary Minidump Parse (if <= 64 MB)
         let dump_path = Path::new(&dump_file);

@@ -1,6 +1,20 @@
 use chrono::Local;
 
-use crate::utils::powershell::run_powershell;
+use crate::utils::powershell::{parse_powershell_json, run_powershell};
+
+fn parse_ps_report_rows(script: &str) -> Vec<serde_json::Value> {
+    run_powershell(script)
+        .ok()
+        .and_then(|s| {
+            let trimmed = s.trim();
+            if trimmed.is_empty() || trimmed == "[]" {
+                Some(Vec::new())
+            } else {
+                parse_powershell_json::<Vec<serde_json::Value>>(trimmed).ok()
+            }
+        })
+        .unwrap_or_default()
+}
 
 /// Escape HTML special characters to prevent injection in the generated report.
 fn he(s: &str) -> String {
@@ -41,10 +55,6 @@ $ramTotal = [math]::Round($cs.TotalPhysicalMemory / 1GB, 2)
   RamTotal = $ramTotal
 } | ConvertTo-Json
 "#;
-        let sys_info: serde_json::Value = run_powershell(sys_script)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
 
         // Gather disk info
         let disk_script = r#"
@@ -58,19 +68,6 @@ Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object {
   }
 } | ConvertTo-Json
 "#;
-        let disk_info: Vec<serde_json::Value> = run_powershell(disk_script)
-            .ok()
-            .and_then(|s| {
-                // PowerShell may return object or array
-                if let Ok(arr) = serde_json::from_str::<Vec<serde_json::Value>>(&s) {
-                    Some(arr)
-                } else if let Ok(obj) = serde_json::from_str::<serde_json::Value>(&s) {
-                    Some(vec![obj])
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_default();
 
         // Gather BSOD history (last 10)
         let bsod_script = r#"
@@ -84,20 +81,6 @@ try {
   } | ConvertTo-Json
 } catch { '[]' }
 "#;
-        let bsod_entries: Vec<serde_json::Value> = run_powershell(bsod_script)
-            .ok()
-            .and_then(|s| {
-                let trimmed = s.trim();
-                if trimmed == "[]" || trimmed.is_empty() { return Some(vec![]); }
-                if let Ok(arr) = serde_json::from_str::<Vec<serde_json::Value>>(trimmed) {
-                    Some(arr)
-                } else if let Ok(obj) = serde_json::from_str::<serde_json::Value>(trimmed) {
-                    Some(vec![obj])
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_default();
 
         // Gather running services (top 30)
         let services_script = r#"
@@ -110,14 +93,6 @@ Get-Service | Where-Object { $_.Status -eq 'Running' } | Select-Object -First 30
   }
 } | ConvertTo-Json
 "#;
-        let services: Vec<serde_json::Value> = run_powershell(services_script)
-            .ok()
-            .and_then(|s| {
-                let t = s.trim();
-                serde_json::from_str::<Vec<serde_json::Value>>(t).ok()
-                    .or_else(|| serde_json::from_str::<serde_json::Value>(t).ok().map(|v| vec![v]))
-            })
-            .unwrap_or_default();
 
         // Gather startup items
         let startup_script = r#"
@@ -130,14 +105,6 @@ Get-CimInstance Win32_StartupCommand | ForEach-Object {
   }
 } | ConvertTo-Json
 "#;
-        let startup_items: Vec<serde_json::Value> = run_powershell(startup_script)
-            .ok()
-            .and_then(|s| {
-                let t = s.trim();
-                serde_json::from_str::<Vec<serde_json::Value>>(t).ok()
-                    .or_else(|| serde_json::from_str::<serde_json::Value>(t).ok().map(|v| vec![v]))
-            })
-            .unwrap_or_default();
 
         // Gather network adapters
         let net_script = r#"
@@ -154,14 +121,6 @@ Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | ForEach-Object {
   }
 } | ConvertTo-Json
 "#;
-        let net_adapters: Vec<serde_json::Value> = run_powershell(net_script)
-            .ok()
-            .and_then(|s| {
-                let t = s.trim();
-                serde_json::from_str::<Vec<serde_json::Value>>(t).ok()
-                    .or_else(|| serde_json::from_str::<serde_json::Value>(t).ok().map(|v| vec![v]))
-            })
-            .unwrap_or_default();
 
         // Gather recent critical/error events (last 10)
         let events_script = r#"
@@ -177,15 +136,40 @@ try {
   } | ConvertTo-Json
 } catch { '[]' }
 "#;
-        let recent_errors: Vec<serde_json::Value> = run_powershell(events_script)
-            .ok()
-            .and_then(|s| {
-                let t = s.trim();
-                if t == "[]" || t.is_empty() { return Some(vec![]); }
-                serde_json::from_str::<Vec<serde_json::Value>>(t).ok()
-                    .or_else(|| serde_json::from_str::<serde_json::Value>(t).ok().map(|v| vec![v]))
-            })
-            .unwrap_or_default();
+
+        // Execute all 7 PowerShell data collectors concurrently (bounded by acquire_ps_permit())
+        let (
+            sys_info,
+            disk_info,
+            bsod_entries,
+            services,
+            startup_items,
+            net_adapters,
+            recent_errors,
+        ) = std::thread::scope(|s| {
+            let h_sys = s.spawn(|| {
+                run_powershell(sys_script)
+                    .ok()
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                    .unwrap_or_default()
+            });
+            let h_disk = s.spawn(|| parse_ps_report_rows(disk_script));
+            let h_bsod = s.spawn(|| parse_ps_report_rows(bsod_script));
+            let h_svc = s.spawn(|| parse_ps_report_rows(services_script));
+            let h_startup = s.spawn(|| parse_ps_report_rows(startup_script));
+            let h_net = s.spawn(|| parse_ps_report_rows(net_script));
+            let h_events = s.spawn(|| parse_ps_report_rows(events_script));
+
+            (
+                h_sys.join().unwrap_or_default(),
+                h_disk.join().unwrap_or_default(),
+                h_bsod.join().unwrap_or_default(),
+                h_svc.join().unwrap_or_default(),
+                h_startup.join().unwrap_or_default(),
+                h_net.join().unwrap_or_default(),
+                h_events.join().unwrap_or_default(),
+            )
+        });
 
         // Build HTML report
         let hostname = sys_info.get("Hostname").and_then(|v| v.as_str()).unwrap_or("Unknown");

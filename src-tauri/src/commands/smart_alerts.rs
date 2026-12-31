@@ -33,6 +33,16 @@ fn get_dump_cache() -> &'static TtlCache<Option<String>> {
     DUMP_CACHE.get_or_init(|| TtlCache::new(Duration::from_secs(30)))
 }
 
+static ALERT_SYS: OnceLock<Mutex<System>> = OnceLock::new();
+fn get_alert_sys() -> &'static Mutex<System> {
+    ALERT_SYS.get_or_init(|| {
+        let mut sys = System::new();
+        sys.refresh_cpu_usage();
+        std::thread::sleep(Duration::from_millis(150));
+        Mutex::new(sys)
+    })
+}
+
 // ─── Types ───
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -180,7 +190,7 @@ fn get_recent_critical_events(window_minutes: u64) -> Vec<RecentCriticalEvent> {
         r#"
 $since = (Get-Date).AddMinutes(-{window_minutes})
 Get-WinEvent -FilterHashtable @{{LogName='System','Application'; Level=1,2; StartTime=$since}} -MaxEvents 100 -ErrorAction SilentlyContinue |
-Select-Object -First 50 ProviderName, @{{n='Msg';e={{$_.Message -replace "`r`n"," " | Select-Object -First 120}}}} |
+Select-Object -First 50 ProviderName, @{{n='Msg';e={{$m = ($_.Message -replace "`r`n"," "); if ($m) {{ $m.Substring(0, [Math]::Min($m.Length, 120)) }} else {{ '' }}}}}} |
 ConvertTo-Json -Compress
 "#
     );
@@ -282,11 +292,10 @@ fn check_new_minidump() -> Option<String> {
 #[tauri::command]
 pub async fn check_alerts(
     rules: Vec<AlertRule>,
-    sys_state: tauri::State<'_, Arc<Mutex<System>>>,
+    _sys_state: tauri::State<'_, Arc<Mutex<System>>>,
 ) -> Result<AlertCheckResult, String> {
-    let sys_arc = Arc::clone(&sys_state);
     let (cpu_pct, ram_used, ram_total) = tokio::task::spawn_blocking(move || {
-        let mut sys = sys_arc.lock().unwrap_or_else(|e| e.into_inner());
+        let mut sys = get_alert_sys().lock().unwrap_or_else(|e| e.into_inner());
         sys.refresh_cpu_usage();
         sys.refresh_memory();
         (

@@ -103,22 +103,19 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // Spawn background task to update tray tooltip with CPU/RAM stats using shared System state
+            // Spawn background task to update tray tooltip with CPU/RAM stats using a dedicated System instance
+            // so its 3s cadence never resets get_system_stats()'s CPU delta baseline.
             let app_handle = app.handle().clone();
-            let tray_sys = app.state::<Arc<Mutex<System>>>().inner().clone();
             std::thread::spawn(move || {
+                let mut sys = System::new();
+                sys.refresh_cpu_usage();
                 loop {
                     std::thread::sleep(std::time::Duration::from_secs(3));
-                    let (cpu, ram_used, ram_total) = {
-                        let mut sys = tray_sys.lock().unwrap_or_else(|e| e.into_inner());
-                        sys.refresh_cpu_usage();
-                        sys.refresh_memory();
-                        (
-                            sys.global_cpu_usage(),
-                            sys.used_memory() as f64 / (1024.0 * 1024.0 * 1024.0),
-                            sys.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0),
-                        )
-                    };
+                    sys.refresh_cpu_usage();
+                    sys.refresh_memory();
+                    let cpu = sys.global_cpu_usage();
+                    let ram_used = sys.used_memory() as f64 / (1024.0 * 1024.0 * 1024.0);
+                    let ram_total = sys.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0);
                     let ram_pct = if ram_total > 0.0 {
                         (ram_used / ram_total) * 100.0
                     } else {
@@ -163,6 +160,7 @@ pub fn run() {
             commands::system_info::get_system_stats,
             commands::system_info::get_system_specs,
             commands::system_info::get_last_bios_time,
+            commands::system_info::set_external_ip_enabled,
             // Processes
             commands::processes::get_processes,
             commands::processes::get_process_details,

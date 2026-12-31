@@ -30,6 +30,41 @@ pub fn powershell_exe() -> PathBuf {
     }
 }
 
+/// Rejects PowerShell wildcard metacharacters (`*`, `?`, `[`, `]`) and control characters
+/// so exact-match safety guardrails cannot be bypassed when passed to cmdlets like
+/// Stop-Service, Remove-ItemProperty, Remove-NetFirewallRule, or Disable-ScheduledTask.
+pub fn reject_ps_wildcards(value: &str, label: &str) -> Result<(), String> {
+    if value.trim().is_empty() {
+        return Err(format!("{} cannot be empty.", label));
+    }
+    if value
+        .chars()
+        .any(|c| matches!(c, '*' | '?' | '[' | ']') || c.is_control())
+    {
+        return Err(format!(
+            "{} contains disallowed wildcard or control characters.",
+            label
+        ));
+    }
+    Ok(())
+}
+
+/// Rejects UNC network paths (`\\server\share` or `//server/share`) and control characters
+/// to prevent unintended SMB connections / NTLM credential leaks on local file operations.
+pub fn reject_unc_path(path: &str) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("File path cannot be empty.".to_string());
+    }
+    if trimmed.chars().any(|c| c.is_control()) {
+        return Err("File path contains disallowed control characters.".to_string());
+    }
+    if trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return Err("Network UNC paths are not supported for this operation.".to_string());
+    }
+    Ok(())
+}
+
 /// Escape a string for safe inclusion inside a PowerShell single-quoted literal (`'...'`).
 /// Escapes ASCII `'` as well as Unicode smart/variant single-quote characters recognized by
 /// Windows PowerShell 5.1 (`\u{2018}`, `\u{2019}`, `\u{201A}`, `\u{201B}`, `\u{2032}`, `\u{FF07}`)
@@ -179,7 +214,7 @@ pub fn run_powershell_json<T: serde::de::DeserializeOwned>(script: &str) -> Resu
 /// Deserialize JSON output from PowerShell, automatically wrapping a single JSON object `{...}`
 /// into `[{...}]` when `T` expects a sequence (`Vec<Item>`), and safely truncating multi-byte
 /// UTF-8 previews by character count on error.
-fn parse_powershell_json<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, String> {
+pub fn parse_powershell_json<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, String> {
     if raw.is_empty() {
         return Err("PowerShell returned empty output".to_string());
     }
@@ -270,5 +305,20 @@ mod tests {
 
         let ps = powershell_exe();
         assert!(!ps.as_os_str().is_empty());
+    }
+
+    #[test]
+    fn test_reject_ps_wildcards_and_unc_paths() {
+        assert!(reject_ps_wildcards("Spooler", "Service name").is_ok());
+        assert!(reject_ps_wildcards("", "Service name").is_err());
+        assert!(reject_ps_wildcards("*", "Service name").is_err());
+        assert!(reject_ps_wildcards("wuauserv?", "Service name").is_err());
+        assert!(reject_ps_wildcards("svc[1]", "Service name").is_err());
+        assert!(reject_ps_wildcards("svc\nname", "Service name").is_err());
+
+        assert!(reject_unc_path(r"C:\Windows\Minidump\test.dmp").is_ok());
+        assert!(reject_unc_path(r"\\evil-server\share\test.dmp").is_err());
+        assert!(reject_unc_path("//evil-server/share/test.dmp").is_err());
+        assert!(reject_unc_path("").is_err());
     }
 }

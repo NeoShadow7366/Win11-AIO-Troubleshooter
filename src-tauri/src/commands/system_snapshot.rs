@@ -389,12 +389,22 @@ pub async fn take_snapshot(label: String) -> Result<SnapshotSummary, String> {
             $results | Sort-Object Scope, Name | ConvertTo-Json -Depth 2 -Compress
         "#;
 
-        // Execute all PS scripts
-        let raw_progs = run_powershell_with_timeout(prog_script, timeout).unwrap_or_default();
-        let raw_svcs = run_powershell_with_timeout(svc_script, timeout).unwrap_or_default();
-        let raw_startup = run_powershell_with_timeout(startup_script, timeout).unwrap_or_default();
-        let raw_drivers = run_powershell_with_timeout(driver_script, timeout).unwrap_or_default();
-        let raw_env = run_powershell_with_timeout(env_script, timeout).unwrap_or_default();
+        // Execute all 5 PowerShell scripts concurrently (bounded by acquire_ps_permit())
+        let (raw_progs, raw_svcs, raw_startup, raw_drivers, raw_env) = std::thread::scope(|s| {
+            let h_progs = s.spawn(|| run_powershell_with_timeout(prog_script, timeout).unwrap_or_default());
+            let h_svcs = s.spawn(|| run_powershell_with_timeout(svc_script, timeout).unwrap_or_default());
+            let h_startup = s.spawn(|| run_powershell_with_timeout(startup_script, timeout).unwrap_or_default());
+            let h_drivers = s.spawn(|| run_powershell_with_timeout(driver_script, timeout).unwrap_or_default());
+            let h_env = s.spawn(|| run_powershell_with_timeout(env_script, timeout).unwrap_or_default());
+
+            (
+                h_progs.join().unwrap_or_default(),
+                h_svcs.join().unwrap_or_default(),
+                h_startup.join().unwrap_or_default(),
+                h_drivers.join().unwrap_or_default(),
+                h_env.join().unwrap_or_default(),
+            )
+        });
 
         // Parse
         let raw_progs: Vec<RawProgram> = parse_json_array(&raw_progs);

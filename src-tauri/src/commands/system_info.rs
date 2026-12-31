@@ -167,6 +167,20 @@ fn get_cached_internal_ip() -> String {
 
 static EXTERNAL_IP_CACHE: OnceLock<Mutex<(String, Option<Instant>)>> = OnceLock::new();
 static EXTERNAL_IP_REFRESHING: AtomicBool = AtomicBool::new(false);
+static EXTERNAL_IP_ENABLED: AtomicBool = AtomicBool::new(true);
+
+#[tauri::command]
+pub fn set_external_ip_enabled(enabled: bool) {
+    EXTERNAL_IP_ENABLED.store(enabled, Ordering::Release);
+    if let Some(cache) = EXTERNAL_IP_CACHE.get() {
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if !enabled {
+            *guard = ("Disabled".to_string(), None);
+        } else if guard.0 == "Disabled" {
+            *guard = ("Fetching...".to_string(), None);
+        }
+    }
+}
 
 fn query_external_ip() -> String {
     Command::new(system32_exe("curl.exe"))
@@ -190,6 +204,10 @@ fn query_external_ip() -> String {
 }
 
 fn get_cached_external_ip() -> String {
+    if !EXTERNAL_IP_ENABLED.load(Ordering::Acquire) {
+        return "Disabled".to_string();
+    }
+
     let cache = EXTERNAL_IP_CACHE.get_or_init(|| Mutex::new(("Fetching...".to_string(), None)));
 
     let (current, needs_refresh) = {
@@ -641,10 +659,12 @@ pub async fn get_system_specs(
     let sys_arc = Arc::clone(&sys_state);
 
     tokio::task::spawn_blocking(move || {
-        // Lock, refresh CPU list for brand info, extract, drop lock
+        // Lock, ensure CPU brand list is populated without resetting CPU usage delta, extract, drop lock
         let cpu_name = {
             let mut sys = sys_arc.lock().unwrap_or_else(|e| e.into_inner());
-            sys.refresh_cpu_usage();
+            if sys.cpus().is_empty() {
+                sys.refresh_cpu_list(sysinfo::CpuRefreshKind::everything());
+            }
             sys.cpus()
                 .first()
                 .map(|cpu| cpu.brand().to_string())
@@ -756,5 +776,12 @@ mod tests {
         }
         let cached_ip = get_cached_internal_ip();
         assert!(!cached_ip.is_empty());
+    }
+
+    #[test]
+    fn test_external_ip_opt_out_toggle() {
+        set_external_ip_enabled(false);
+        assert_eq!(get_cached_external_ip(), "Disabled");
+        set_external_ip_enabled(true);
     }
 }
