@@ -48,7 +48,7 @@ jobs:
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
       - name: Rust Backend Clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
       - name: Rust Backend Unit & Doc Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --no-fail-fast

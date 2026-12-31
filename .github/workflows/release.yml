@@ -43,6 +43,8 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
@@ -50,6 +52,7 @@ jobs:
           workspaces: "./src-tauri -> target"
 
       - name: Verify Tag-to-Manifest Version Synchronization
+        id: version
         shell: pwsh
         env:
           GH_REF_NAME: ${{ github.ref_name }}
@@ -89,6 +92,7 @@ jobs:
           }
 
           Write-Host "Version synchronization check passed: all manifests match v$cleanVersion."
+          "tag=v$cleanVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Install Node dependencies
         run: npm ci
@@ -101,6 +105,9 @@ jobs:
 
       - name: Backend Rust Check
         run: cargo check --manifest-path src-tauri/Cargo.toml
+
+      - name: Backend Rust Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
       - name: Backend Rust Unit & Doc Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --no-fail-fast
@@ -176,7 +183,13 @@ jobs:
           New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
           Copy-Item -Path $releaseExe -Destination "$tempDir/aio-troubleshooter.exe"
           if (Test-Path "src-tauri/resources") {
-            Copy-Item -Path "src-tauri/resources" -Destination "$tempDir/resources" -Recurse
+            $resRoot = (Resolve-Path "src-tauri/resources").Path
+            Get-ChildItem -Path $resRoot -Recurse -File | Where-Object { $_.Extension -in @('.exe', '.dll', '.config') } | ForEach-Object {
+              $rel = $_.FullName.Substring($resRoot.Length).TrimStart('\', '/')
+              $destFile = Join-Path "$tempDir/resources" $rel
+              New-Item -ItemType Directory -Path (Split-Path $destFile -Parent) -Force | Out-Null
+              Copy-Item -Path $_.FullName -Destination $destFile
+            }
           }
           @(
             "Win11 AIO Troubleshooter $tag (Portable Edition)",
@@ -240,6 +253,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
           name: "Win11 AIO Troubleshooter ${{ github.ref_name }}"
           body_path: RELEASE_NOTES.md
           draft: ${{ github.event.inputs.draft || false }}

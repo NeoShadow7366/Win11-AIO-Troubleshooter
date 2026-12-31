@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Security & Stability
+- Hardened PowerShell command construction across service, firewall, scheduled task, startup, environment variable, and app-insights queries (`reject_ps_wildcards`, `reject_unc_path`, environment-passed search parameters, WQL escaping, and normalized `\microsoft\windows\` task paths).
+- Replaced PowerShell directory launches with direct `explorer.exe` invocation (`open_path_in_explorer` / `open_downloads_folder`), restricted external shell opens in Tauri capabilities (`shell:default`, `https://` regex), enforced `.dmp` extension validation and protected-process guards on priority/affinity/EcoQoS, and added `.kill_on_drop(true)` plus NTFS reparse-point skips in recursive cleanup.
+- Fixed shared `sysinfo::System` probe stalls/delta resets, RFC 3339 UTC timestamp sorting in crash timelines, `Select-Object -First N` string truncations, and bounded keyed-cache eviction (`DEFAULT_MAX_KEYED_CACHE_ENTRIES`).
+- Fixed frontend interval/timer leaks, KeepAlive hook initialization, tray-close synchronization, history navigation edge cases, visibility-gated CSV sampling, and bounded update-check fetches with a 10s `AbortController`.
+- Preserved expanded rows and table state during background auto-refresh ticks (`EventViewer`, `ReliabilityHistory`), eliminated async/setState calls inside React state updaters (`RegistryBrowser`, `SymptomTroubleshooter`), added monotonic request sequence guards across slow views, and fixed `AppInsights` badge loading under StrictMode.
+
+### Native APIs & Accessibility / UX
+- Migrated `is_admin`, UAC status, Storage Sense preferences, environment variables (`winreg` + `WM_SETTINGCHANGE`), process priority/affinity/suspend/resume (`kernel32`/`ntdll`), registry write/delete/recursive search (`winreg`), and installed programs enumeration to native Windows APIs and `winreg`.
+- Added an **External IP Lookup** opt-out toggle in Settings (`set_external_ip_enabled`) to control `api.ipify.org` polling.
+- Improved responsive sidebar/drawer behavior, WCAG AA contrast and `forced-colors` support, focus-trap visibility filtering, `CommandPalette` inline confirmations and keyboard semantics, external links via `@tauri-apps/plugin-shell`, and modal focus traps with `role="dialog"` / `aria-modal` across `UsersPage`, `EnvironmentVars`, and `ReliabilityHistory`.
+
+### Architecture, Tooling & Tests
+- Extracted frontend React contexts into `src/contexts/AppContexts.ts`, centralized fallback app version in `src/config/version.ts`, removed legacy `Layout.tsx` lazy stubs and unsafe module-reflection hooks, lazy-loaded `CrashInvestigation`, hoisted inline `SortIcon` components, memoized `SymptomTroubleshooter`, removed remaining `any` casts in `ProcessManager.tsx`, and unified duplicate `formatBytes` helpers.
+- Narrowed `tokio` crate features in `src-tauri/Cargo.toml`, consolidated PowerShell JSON array/object deserialization in `parse_powershell_json`, parallelized `export`, `system_snapshot`, and `error_intelligence` diagnostic probes via `std::thread::scope`, and split `error_intelligence` into `mod.rs`, `kb.rs`, and `probes.rs` submodules.
+- Tightened CI and release pipelines with `cargo clippy -- -D warnings`, Portable ZIP `.exe`/`.dll`/`.config` resource filtering, `action-gh-release` `tag_name` output wiring, `"typecheck"` npm script, relative release docs links, and expanded Vitest & Rust unit test coverage.
+
 ## [2.5.0] - 2026-10-28
 
 ### Added

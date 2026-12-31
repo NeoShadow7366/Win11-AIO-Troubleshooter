@@ -17,12 +17,12 @@ $$\text{MAJOR}.\text{MINOR}.\text{PATCH}$$
 ### Version Synchronization
 Whenever a version is bumped, the following three configuration files **must** stay synchronized to the exact same version string:
 
-1. [`package.json`](file:///g:/Windows%20tools/package.json) (`"version": "X.Y.Z"`)
-2. [`src-tauri/Cargo.toml`](file:///g:/Windows%20tools/src-tauri/Cargo.toml) (`version = "X.Y.Z"`)
-3. [`src-tauri/tauri.conf.json`](file:///g:/Windows%20tools/src-tauri/tauri.conf.json) (`"version": "X.Y.Z"`)
+1. [`package.json`](../package.json) (`"version": "X.Y.Z"`)
+2. [`src-tauri/Cargo.toml`](../src-tauri/Cargo.toml) (`version = "X.Y.Z"`)
+3. [`src-tauri/tauri.conf.json`](../src-tauri/tauri.conf.json) (`"version": "X.Y.Z"`)
 
 > [!TIP]
-> The automated local release script ([`scripts/release.ps1`](file:///g:/Windows%20tools/scripts/release.ps1)) handles this synchronization automatically across all three files.
+> The automated local release script ([`scripts/release.ps1`](../scripts/release.ps1)) handles this synchronization automatically across all three manifests plus the frontend fallback version module (`src/config/version.ts`).
 
 ---
 
@@ -46,8 +46,8 @@ Before any build is packaged or published, it must pass three non-negotiable ver
 ```mermaid
 flowchart LR
     A["1. npm run build"] -->|Typecheck & Vite Bundle| B["2. npm test"]
-    B -->|55 Vitest Suites / 176 Tests| C["3. cargo check"]
-    C -->|Rust Backend Compilation| D["Packaging / Release"]
+    B -->|Full Vitest Suite| C["3. cargo check & clippy"]
+    C -->|Rust Backend Verification| D["Packaging / Release"]
     style A fill:#1e293b,stroke:#3b82f6,color:#fff
     style B fill:#1e293b,stroke:#22c55e,color:#fff
     style C fill:#1e293b,stroke:#f59e0b,color:#fff
@@ -56,7 +56,7 @@ flowchart LR
 
 1. **Frontend Bundle & Typecheck**: `npm run build` (`tsc && vite build`) must exit with code 0.
 2. **Automated Unit Tests**: `npm test` (`npx vitest run`) must pass with 100% test file success.
-3. **Rust Backend Health**: `cargo check --manifest-path src-tauri/Cargo.toml` must compile without errors.
+3. **Rust Backend Health**: `cargo check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (`--manifest-path src-tauri/Cargo.toml`) must pass cleanly.
 
 ---
 
@@ -106,8 +106,8 @@ sequenceDiagram
     Script->>Git: Check working tree cleanliness
     Script->>Script: Synchronize package.json, Cargo.toml, tauri.conf.json
     Script->>Build: Run npm run build (TypeScript check)
-    Script->>Build: Run npm test (176 Vitest tests)
-    Script->>Build: Run cargo check (Rust backend)
+    Script->>Build: Run npm test (Full Vitest suite)
+    Script->>Build: Run cargo check, clippy -D warnings, cargo test
     Script->>Build: Run npm run tauri build (NSIS, MSI, exe)
     Script->>Out: Copy Setup.exe, MSI, and create Portable.zip
     Script->>Out: Calculate SHA-256 -> SHA256SUMS.txt
@@ -120,7 +120,7 @@ sequenceDiagram
 
 ## 5. Automated GitHub Actions Release Workflow
 
-The project is equipped with [`.github/workflows/release.yml`](file:///g:/Windows%20tools/.github/workflows/release.yml).
+The project is equipped with [`.github/workflows/release.yml`](../.github/workflows/release.yml).
 
 ### Triggering a Release via Git Tag
 
@@ -144,7 +144,7 @@ git push origin v2.3.1
 3. Executes `npm run tauri build` to compile the optimized Windows binaries.
 4. Gathers NSIS installer, MSI installer, and bundles the portable ZIP with embedded hardware monitors.
 5. Computes SHA-256 hashes into `SHA256SUMS.txt`.
-6. Extracts matching notes from [`CHANGELOG.md`](file:///g:/Windows%20tools/CHANGELOG.md) for the tagged version.
+6. Extracts matching notes from [`CHANGELOG.md`](../CHANGELOG.md) for the tagged version.
 7. Publishes the formal GitHub Release with all assets attached.
 
 ---

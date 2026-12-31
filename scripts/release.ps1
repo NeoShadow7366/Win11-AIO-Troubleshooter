@@ -173,28 +173,15 @@ if ($NewVersion -ne $CurrentVersion) {
         [System.IO.File]::WriteAllText($tauriConfPath, $tauriContent, $utf8NoBom)
         Write-Success "Updated src-tauri/tauri.conf.json"
 
-        # 4. src/utils/updateChecker.ts (tolerant: only replace if CURRENT_VERSION or FALLBACK_VERSION exists)
-        $updateCheckerPath = Join-Path $ProjectRoot "src\utils\updateChecker.ts"
-        if (Test-Path $updateCheckerPath) {
-            $ucContent = Get-Content $updateCheckerPath -Raw
-            $ucPattern = '(\bconst\s+(?:CURRENT_VERSION|FALLBACK_VERSION)\s*=\s*)"[^"]+"'
-            if ($ucContent -match $ucPattern) {
-                $ucContent = $ucContent -replace $ucPattern, ('${1}"' + $NewVersion + '"')
-                [System.IO.File]::WriteAllText($updateCheckerPath, $ucContent, $utf8NoBom)
-                Write-Success "Updated version constant in src/utils/updateChecker.ts"
-            } else {
-                Write-Host "Skipped src/utils/updateChecker.ts (dynamic getVersion() in use; no hardcoded version constant found)."
-            }
-        }
-
-        # 5. src/components/Sidebar.tsx fallback version (tolerant)
-        $sidebarPath = Join-Path $ProjectRoot "src\components\Sidebar.tsx"
-        if (Test-Path $sidebarPath) {
-            $sbContent = Get-Content $sidebarPath -Raw
-            if ($sbContent -match 'setAppVersion\("[^"]+"\)') {
-                $sbContent = $sbContent -replace 'setAppVersion\("[^"]+"\)', ('setAppVersion("' + $NewVersion + '")')
-                [System.IO.File]::WriteAllText($sidebarPath, $sbContent, $utf8NoBom)
-                Write-Success "Updated src/components/Sidebar.tsx"
+        # 4. src/config/version.ts (single source of truth for frontend fallback version)
+        $versionConfigPath = Join-Path $ProjectRoot "src\config\version.ts"
+        if (Test-Path $versionConfigPath) {
+            $vcContent = Get-Content $versionConfigPath -Raw
+            $vcPattern = '(\bexport\s+const\s+APP_FALLBACK_VERSION\s*=\s*)"[^"]+"'
+            if ($vcContent -match $vcPattern) {
+                $vcContent = $vcContent -replace $vcPattern, ('${1}"' + $NewVersion + '"')
+                [System.IO.File]::WriteAllText($versionConfigPath, $vcContent, $utf8NoBom)
+                Write-Success "Updated APP_FALLBACK_VERSION in src/config/version.ts"
             }
         }
     }
@@ -204,7 +191,7 @@ if ($NewVersion -ne $CurrentVersion) {
 if (-not $SkipTests) {
     Write-Step "Executing Pre-flight Verification Gates"
 
-    Write-Host "1/4: Running Frontend Build & Typecheck (tsc && vite build)..."
+    Write-Host "1/5: Running Frontend Build & Typecheck (tsc && vite build)..."
     if (-not $DryRun) {
         node ".\node_modules\typescript\bin\tsc" --noEmit
         if ($LASTEXITCODE -ne 0) {
@@ -219,7 +206,7 @@ if (-not $SkipTests) {
     }
     Write-Success "Frontend build passed."
 
-    Write-Host "2/4: Running Full Automated Test Suite (Vitest)..."
+    Write-Host "2/5: Running Full Automated Test Suite (Vitest)..."
     if (-not $DryRun) {
         node ".\node_modules\vitest\vitest.mjs" run --pool=vmThreads --maxWorkers=1
         if ($LASTEXITCODE -ne 0) {
@@ -229,7 +216,7 @@ if (-not $SkipTests) {
     }
     Write-Success "Test suite passed (100% test files green)."
 
-    Write-Host "3/4: Running Rust Backend Check (cargo check)..."
+    Write-Host "3/5: Running Rust Backend Check (cargo check)..."
     if (-not $DryRun) {
         cargo check --manifest-path src-tauri/Cargo.toml
         if ($LASTEXITCODE -ne 0) {
@@ -239,7 +226,17 @@ if (-not $SkipTests) {
     }
     Write-Success "Rust backend check passed."
 
-    Write-Host "4/4: Running Rust Backend Unit & Doc Tests (cargo test)..."
+    Write-Host "4/5: Running Rust Backend Clippy (cargo clippy -- -D warnings)..."
+    if (-not $DryRun) {
+        cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+        if ($LASTEXITCODE -ne 0) {
+            Write-Err "Rust backend Clippy check failed. Aborting release."
+            exit $LASTEXITCODE
+        }
+    }
+    Write-Success "Rust backend Clippy passed."
+
+    Write-Host "5/5: Running Rust Backend Unit & Doc Tests (cargo test)..."
     if (-not $DryRun) {
         cargo test --manifest-path src-tauri/Cargo.toml
         if ($LASTEXITCODE -ne 0) {
@@ -311,10 +308,19 @@ if (-not $SkipBuild) {
         $releaseExe = Join-Path $ProjectRoot "src-tauri\target\release\aio-troubleshooter.exe"
         if (Test-Path $releaseExe) {
             Copy-Item -Path $releaseExe -Destination (Join-Path $tempPortableDir "aio-troubleshooter.exe")
-            # Include resources directory
+            # Include filtered resources directory (.exe, .dll, .config)
             $resourcesDir = Join-Path $ProjectRoot "src-tauri\resources"
             if (Test-Path $resourcesDir) {
-                Copy-Item -Path $resourcesDir -Destination (Join-Path $tempPortableDir "resources") -Recurse
+                $destResources = Join-Path $tempPortableDir "resources"
+                Get-ChildItem -Path $resourcesDir -Recurse -File | Where-Object { $_.Extension -in @('.exe', '.dll', '.config') } | ForEach-Object {
+                    $relPath = $_.FullName.Substring($resourcesDir.Length).TrimStart('\', '/')
+                    $destFile = Join-Path $destResources $relPath
+                    $destParent = Split-Path $destFile -Parent
+                    if (-not (Test-Path $destParent)) {
+                        New-Item -ItemType Directory -Path $destParent -Force | Out-Null
+                    }
+                    Copy-Item -Path $_.FullName -Destination $destFile
+                }
             }
             # Include basic readme
             $readmeText = @"
@@ -357,7 +363,7 @@ Administrator privileges recommended for hardware and repair tools.
 if ($CreateTag -and (-not $DryRun)) {
     Write-Step "Creating Git Release Commit and Tag"
 
-    git add package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json CHANGELOG.md README.md docs/RELEASE_PROCESS.md scripts/release.ps1 src/utils/updateChecker.ts src/utils/updateChecker.test.ts src/components/Sidebar.tsx src/components/Sidebar.test.tsx
+    git add package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json CHANGELOG.md README.md docs/RELEASE_PROCESS.md scripts/release.ps1 src/config/version.ts src/utils/updateChecker.ts src/utils/updateChecker.test.ts src/components/Sidebar.tsx src/components/Sidebar.test.tsx
     if (Test-Path "package-lock.json") { git add package-lock.json }
     if (Test-Path "src-tauri/Cargo.lock") { git add src-tauri/Cargo.lock }
 
