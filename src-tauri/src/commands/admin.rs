@@ -1,16 +1,103 @@
-use crate::utils::powershell::run_powershell;
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::Command;
 
-/// Check if the current process is running with administrator privileges.
+use crate::utils::powershell::{run_powershell, run_powershell_env};
+
+fn explorer_exe() -> PathBuf {
+    let sys_root = std::env::var("SystemRoot")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| r"C:\Windows".to_string());
+    let candidate = PathBuf::from(sys_root).join("explorer.exe");
+    if candidate.exists() {
+        candidate
+    } else {
+        PathBuf::from("explorer.exe")
+    }
+}
+
+fn validate_explorer_path(path: &str) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Path cannot be empty.".to_string());
+    }
+    if trimmed.contains('"') || trimmed.chars().any(|c| c.is_control()) {
+        return Err("Path contains disallowed characters.".to_string());
+    }
+    Ok(())
+}
+
+const TOKEN_QUERY: u32 = 0x0008;
+const TOKEN_ELEVATION_CLASS: i32 = 20;
+
+#[repr(C)]
+struct TokenElevation {
+    token_is_elevated: u32,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetCurrentProcess() -> isize;
+    fn CloseHandle(hObject: isize) -> i32;
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn OpenProcessToken(
+        ProcessHandle: isize,
+        DesiredAccess: u32,
+        TokenHandle: *mut isize,
+    ) -> i32;
+    fn GetTokenInformation(
+        TokenHandle: isize,
+        TokenInformationClass: i32,
+        TokenInformation: *mut core::ffi::c_void,
+        TokenInformationLength: u32,
+        ReturnLength: *mut u32,
+    ) -> i32;
+}
+
+struct TokenHandle(isize);
+
+impl Drop for TokenHandle {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+/// Check if the current process is running with administrator privileges via Win32 TokenElevation.
 #[tauri::command]
 pub async fn is_admin() -> Result<bool, String> {
     tokio::task::spawn_blocking(|| {
-        let script = r#"
-            $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-            $principal = New-Object Security.Principal.WindowsPrincipal($identity)
-            $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-        "#;
-        let result = run_powershell(script)?;
-        Ok(result.trim().eq_ignore_ascii_case("true"))
+        let mut raw_token: isize = 0;
+        let ok = unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw_token) };
+        if ok == 0 || raw_token == 0 {
+            return Err("Failed to open current process token.".to_string());
+        }
+        let token = TokenHandle(raw_token);
+
+        let mut elevation = TokenElevation {
+            token_is_elevated: 0,
+        };
+        let mut return_len: u32 = 0;
+        let info_ok = unsafe {
+            GetTokenInformation(
+                token.0,
+                TOKEN_ELEVATION_CLASS,
+                (&mut elevation as *mut TokenElevation).cast::<core::ffi::c_void>(),
+                std::mem::size_of::<TokenElevation>() as u32,
+                &mut return_len,
+            )
+        };
+        if info_ok == 0 {
+            return Err("Failed to query process token elevation.".to_string());
+        }
+        Ok(elevation.token_is_elevated != 0)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -24,21 +111,18 @@ pub async fn relaunch_as_admin(app: tauri::AppHandle) -> Result<(), String> {
     tokio::task::spawn_blocking(|| {
         let exe_path = std::env::current_exe()
             .map_err(|e| format!("Failed to get exe path: {}", e))?;
-        let exe_str = exe_path.to_string_lossy().replace('\'', "''");
+        let exe_str = exe_path.to_string_lossy().to_string();
 
         // Use Start-Process with -Verb RunAs to elevate via ShellExecuteEx (detached via UAC broker).
-        let script = format!(
-            r#"
-            $p = Start-Process -FilePath '{}' -Verb RunAs -PassThru -ErrorAction Stop
-            if ($p) {{
+        let script = r#"
+            $p = Start-Process -FilePath $env:AIO_EXE_PATH -Verb RunAs -PassThru -ErrorAction Stop
+            if ($p) {
                 Write-Host "Launched PID: $($p.Id)"
-            }} else {{
+            } else {
                 throw 'Failed to launch elevated process'
-            }}
-            "#,
-            exe_str
-        );
-        run_powershell(&script)?;
+            }
+        "#;
+        run_powershell_env(script, &[("AIO_EXE_PATH", &exe_str)])?;
         Ok::<(), String>(())
     })
     .await
@@ -57,16 +141,17 @@ pub async fn relaunch_as_admin(app: tauri::AppHandle) -> Result<(), String> {
 /// If the path is a directory, opens it. If it's a file, opens the containing folder and selects it.
 #[tauri::command]
 pub async fn open_path_in_explorer(path: String) -> Result<(), String> {
+    validate_explorer_path(&path)?;
     tokio::task::spawn_blocking(move || {
-        let sanitized = path.replace('\'', "''");
         let is_dir = std::path::Path::new(&path).is_dir();
-
-        let script = if is_dir {
-            format!(r#"explorer.exe '{}'"#, sanitized)
+        let mut cmd = Command::new(explorer_exe());
+        if is_dir {
+            cmd.arg(&path);
         } else {
-            format!(r#"explorer.exe /select,'{}'"#, sanitized)
-        };
-        run_powershell(&script)?;
+            cmd.raw_arg(format!("/select,\"{}\"", path));
+        }
+        cmd.spawn()
+            .map_err(|e| format!("Failed to launch Explorer: {}", e))?;
         Ok(())
     })
     .await
@@ -79,11 +164,12 @@ pub async fn open_downloads_folder() -> Result<(), String> {
     tokio::task::spawn_blocking(|| {
         let user_profile = std::env::var("USERPROFILE")
             .map_err(|_| "Could not determine user profile directory".to_string())?;
-        let downloads = std::path::PathBuf::from(user_profile).join("Downloads");
+        let downloads = PathBuf::from(user_profile).join("Downloads");
 
-        let sanitized = downloads.to_string_lossy().replace('\'', "''");
-        let script = format!(r#"explorer.exe '{}'"#, sanitized);
-        run_powershell(&script)?;
+        Command::new(explorer_exe())
+            .arg(&downloads)
+            .spawn()
+            .map_err(|e| format!("Failed to launch Explorer: {}", e))?;
         Ok(())
     })
     .await
@@ -176,4 +262,27 @@ pub async fn launch_os_tool(tool_id: String) -> Result<(), String> {
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_validate_explorer_path() {
+        assert!(validate_explorer_path(r"C:\Windows\System32\notepad.exe").is_ok());
+        assert!(validate_explorer_path(r"C:\Users\Alice\O’Reilly\file.txt").is_ok());
+        assert!(validate_explorer_path("").is_err());
+        assert!(validate_explorer_path("   ").is_err());
+        assert!(validate_explorer_path("C:\\test\"quote").is_err());
+        assert!(validate_explorer_path("C:\\test\nline").is_err());
+        assert!(validate_explorer_path("C:\\test\rline").is_err());
+        assert!(validate_explorer_path("C:\\test\0null").is_err());
+    }
+
+    #[tokio::test]
+    async fn test_is_admin_native_token_check() {
+        let res = is_admin().await;
+        assert!(res.is_ok(), "native is_admin failed: {:?}", res);
+    }
 }

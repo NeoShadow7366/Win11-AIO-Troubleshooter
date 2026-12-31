@@ -6,14 +6,21 @@ use sysinfo::{Pid, System};
 use tauri::State;
 
 use crate::utils::cache::KeyedTtlCache;
-use crate::utils::powershell::{run_powershell, run_powershell_env};
+use crate::utils::powershell::{reject_unc_path, run_powershell, run_powershell_env};
 
-// ─── Win32 FFI for EcoQoS (ProcessPowerThrottling + PriorityClass) ───
+// ─── Win32 FFI for EcoQoS, Priority, Affinity, Suspend/Resume ───
 
 const PROCESS_SET_INFORMATION: u32 = 0x0200;
+const PROCESS_QUERY_INFORMATION: u32 = 0x0400;
+const PROCESS_SUSPEND_RESUME: u32 = 0x0800;
+const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 const PROCESS_POWER_THROTTLING: i32 = 4;
 const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
+const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
 const NORMAL_PRIORITY_CLASS: u32 = 0x0000_0020;
+const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
+const HIGH_PRIORITY_CLASS: u32 = 0x0000_0080;
+const REALTIME_PRIORITY_CLASS: u32 = 0x0000_0100;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 
 #[repr(C)]
@@ -33,8 +40,20 @@ extern "system" {
         ProcessInformationSize: u32,
     ) -> i32;
     fn SetPriorityClass(hProcess: isize, dwPriorityClass: u32) -> i32;
+    fn GetProcessAffinityMask(
+        hProcess: isize,
+        lpProcessAffinityMask: *mut usize,
+        lpSystemAffinityMask: *mut usize,
+    ) -> i32;
+    fn SetProcessAffinityMask(hProcess: isize, dwProcessAffinityMask: usize) -> i32;
     fn CloseHandle(hObject: isize) -> i32;
     fn GetLastError() -> u32;
+}
+
+#[link(name = "ntdll")]
+extern "system" {
+    fn NtSuspendProcess(ProcessHandle: isize) -> i32;
+    fn NtResumeProcess(ProcessHandle: isize) -> i32;
 }
 
 struct ScopedHandle(isize);
@@ -100,6 +119,19 @@ fn validate_protected_process(pid: u32, name: Option<&str>) -> Result<(), String
                 proc_name, pid
             ));
         }
+    }
+    Ok(())
+}
+
+/// Validates PID and also checks the live process image name against `CRITICAL_PROCESS_NAMES`.
+fn validate_protected_process_by_pid(pid: u32) -> Result<(), String> {
+    validate_protected_process(pid, None)?;
+    let mut sys = System::new();
+    let target_pid = Pid::from_u32(pid);
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[target_pid]), false);
+    if let Some(proc_ref) = sys.process(target_pid) {
+        let name = proc_ref.name().to_string_lossy();
+        validate_protected_process(pid, Some(&name))?;
     }
     Ok(())
 }
@@ -478,34 +510,42 @@ pub async fn kill_process(
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
-/// Set process priority class.
+/// Set process priority class natively via Win32 SetPriorityClass.
 /// Valid levels: "Idle", "BelowNormal", "Normal", "AboveNormal", "High", "Realtime"
 #[tauri::command]
 pub async fn set_process_priority(pid: u32, priority: String) -> Result<String, String> {
+    validate_protected_process(pid, None)?;
+    let priority_class = match priority.as_str() {
+        "Idle" => IDLE_PRIORITY_CLASS,
+        "BelowNormal" => BELOW_NORMAL_PRIORITY_CLASS,
+        "Normal" => NORMAL_PRIORITY_CLASS,
+        "AboveNormal" => ABOVE_NORMAL_PRIORITY_CLASS,
+        "High" => HIGH_PRIORITY_CLASS,
+        "Realtime" => REALTIME_PRIORITY_CLASS,
+        _ => return Err(format!("Invalid priority: {}", priority)),
+    };
+
     tokio::task::spawn_blocking(move || {
-        // Map friendly names to .NET PriorityClass enum values
-        let ps_priority = match priority.as_str() {
-            "Idle" => "Idle",
-            "BelowNormal" => "BelowNormal",
-            "Normal" => "Normal",
-            "AboveNormal" => "AboveNormal",
-            "High" => "High",
-            "Realtime" => "RealTime",
-            _ => return Err(format!("Invalid priority: {}", priority)),
-        };
-
-        let script = format!(
-            r#"$p = Get-Process -Id {} -ErrorAction Stop; $p.PriorityClass = '{}'; 'OK'"#,
-            pid, ps_priority
-        );
-
-        match run_powershell(&script) {
-            Ok(output) if output.contains("OK") => {
-                Ok(format!("Set PID {} priority to {}", pid, priority))
-            }
-            Ok(output) => Err(format!("Unexpected output: {}", output)),
-            Err(e) => Err(format!("Failed to set priority: {}", e)),
+        validate_protected_process_by_pid(pid)?;
+        let raw_handle = unsafe { OpenProcess(PROCESS_SET_INFORMATION, 0, pid) };
+        if raw_handle == 0 {
+            let err = unsafe { GetLastError() };
+            return Err(format!(
+                "Failed to open process PID {} (Win32 error {})",
+                pid, err
+            ));
         }
+        let handle = ScopedHandle(raw_handle);
+
+        let ok = unsafe { SetPriorityClass(handle.0, priority_class) };
+        if ok == 0 {
+            let err = unsafe { GetLastError() };
+            return Err(format!(
+                "Failed to set priority for PID {} (Win32 error {})",
+                pid, err
+            ));
+        }
+        Ok(format!("Set PID {} priority to {}", pid, priority))
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -585,75 +625,62 @@ pub async fn kill_process_tree(
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
-/// Suspend (freeze) a process by PID.
-/// Uses PowerShell to invoke the Win32 NtSuspendProcess API via P/Invoke.
+/// Suspend (freeze) a process by PID natively via `ntdll!NtSuspendProcess`.
 #[tauri::command]
 pub async fn suspend_process(pid: u32) -> Result<String, String> {
     validate_protected_process(pid, None)?;
 
     tokio::task::spawn_blocking(move || {
-        let script = format!(
-            r#"
-$proc = Get-Process -Id {pid} -ErrorAction Stop
-$crit = @('csrss','smss','wininit','winlogon','services','lsass','fontdrvhost','dwm')
-if ($crit -contains $proc.ProcessName.ToLowerInvariant()) {{
-    throw "Refusing to suspend critical Windows process '$($proc.ProcessName)' (PID: {pid})."
-}}
+        validate_protected_process_by_pid(pid)?;
+        let raw_handle = unsafe { OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid) };
+        if raw_handle == 0 {
+            let err = unsafe { GetLastError() };
+            return Err(format!(
+                "Failed to open process PID {} for suspend (Win32 error {})",
+                pid, err
+            ));
+        }
+        let handle = ScopedHandle(raw_handle);
 
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public class ProcessControl {{
-    [DllImport("ntdll.dll", SetLastError = true)]
-    public static extern int NtSuspendProcess(IntPtr processHandle);
-}}
-"@ -ErrorAction SilentlyContinue
-
-$handle = $proc.Handle
-$result = [ProcessControl]::NtSuspendProcess($handle)
-if ($result -eq 0) {{ 'OK' }} else {{ "FAILED:$result" }}
-"#,
-            pid = pid
-        );
-
-        match run_powershell(&script) {
-            Ok(output) if output.contains("OK") => Ok(format!("Suspended process PID {}", pid)),
-            Ok(output) => Err(format!("Failed to suspend: {}", output)),
-            Err(e) => Err(format!("Failed to suspend process: {}", e)),
+        let status = unsafe { NtSuspendProcess(handle.0) };
+        if status == 0 {
+            Ok(format!("Suspended process PID {}", pid))
+        } else {
+            Err(format!(
+                "Failed to suspend process PID {} (NTSTATUS 0x{:08X})",
+                pid, status as u32
+            ))
         }
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
-/// Resume (unfreeze) a suspended process by PID.
-/// Uses PowerShell to invoke the Win32 NtResumeProcess API via P/Invoke.
+/// Resume (unfreeze) a suspended process by PID natively via `ntdll!NtResumeProcess`.
 #[tauri::command]
 pub async fn resume_process(pid: u32) -> Result<String, String> {
+    validate_protected_process(pid, None)?;
+
     tokio::task::spawn_blocking(move || {
-        let script = format!(
-            r#"
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public class ProcessControl {{
-    [DllImport("ntdll.dll", SetLastError = true)]
-    public static extern int NtResumeProcess(IntPtr processHandle);
-}}
-"@ -ErrorAction SilentlyContinue
+        validate_protected_process_by_pid(pid)?;
+        let raw_handle = unsafe { OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid) };
+        if raw_handle == 0 {
+            let err = unsafe { GetLastError() };
+            return Err(format!(
+                "Failed to open process PID {} for resume (Win32 error {})",
+                pid, err
+            ));
+        }
+        let handle = ScopedHandle(raw_handle);
 
-$proc = Get-Process -Id {} -ErrorAction Stop
-$handle = $proc.Handle
-$result = [ProcessControl]::NtResumeProcess($handle)
-if ($result -eq 0) {{ 'OK' }} else {{ "FAILED:$result" }}
-"#,
-            pid
-        );
-
-        match run_powershell(&script) {
-            Ok(output) if output.contains("OK") => Ok(format!("Resumed process PID {}", pid)),
-            Ok(output) => Err(format!("Failed to resume: {}", output)),
-            Err(e) => Err(format!("Failed to resume process: {}", e)),
+        let status = unsafe { NtResumeProcess(handle.0) };
+        if status == 0 {
+            Ok(format!("Resumed process PID {}", pid))
+        } else {
+            Err(format!(
+                "Failed to resume process PID {} (NTSTATUS 0x{:08X})",
+                pid, status as u32
+            ))
         }
     })
     .await
@@ -672,50 +699,49 @@ pub struct AffinityInfo {
 #[tauri::command]
 pub async fn get_process_affinity(pid: u32) -> Result<AffinityInfo, String> {
     tokio::task::spawn_blocking(move || {
-        let script = format!(
-            r#"
-$proc = Get-Process -Id {} -ErrorAction Stop
-$handle = $proc.Handle
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public class AffinityHelper {{
-    [DllImport("kernel32.dll", SetLastError = true)]
-    public static extern bool GetProcessAffinityMask(IntPtr hProcess, out UInt64 lpProcessAffinityMask, out UInt64 lpSystemAffinityMask);
-}}
-"@ -ErrorAction SilentlyContinue
-[UInt64]$procMask = 0
-[UInt64]$sysMask = 0
-$ok = [AffinityHelper]::GetProcessAffinityMask([IntPtr]$handle, [ref]$procMask, [ref]$sysMask)
-$cores = [Environment]::ProcessorCount
-[PSCustomObject]@{{ ProcessMask=$procMask; SystemMask=$sysMask; CoreCount=$cores }} | ConvertTo-Json
-"#,
-            pid
-        );
-
-        match run_powershell(&script) {
-            Ok(raw) if !raw.is_empty() => {
-                let parsed: serde_json::Value = serde_json::from_str(&raw)
-                    .map_err(|e| format!("Failed to parse affinity JSON: {}", e))?;
-                Ok(AffinityInfo {
-                    process_mask: parsed.get("ProcessMask").and_then(|v| v.as_u64()).unwrap_or(0),
-                    system_mask: parsed.get("SystemMask").and_then(|v| v.as_u64()).unwrap_or(0),
-                    core_count: parsed.get("CoreCount").and_then(|v| v.as_u64()).unwrap_or(0)
-                        as u32,
-                })
-            }
-            Ok(_) => Err("Empty response from affinity query".to_string()),
-            Err(e) => Err(format!("Failed to get affinity: {}", e)),
+        let mut raw_handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if raw_handle == 0 {
+            raw_handle = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION, 0, pid) };
         }
+        if raw_handle == 0 {
+            let err = unsafe { GetLastError() };
+            return Err(format!(
+                "Failed to open process PID {} for affinity query (Win32 error {})",
+                pid, err
+            ));
+        }
+        let handle = ScopedHandle(raw_handle);
+
+        let mut proc_mask: usize = 0;
+        let mut sys_mask: usize = 0;
+        let ok = unsafe { GetProcessAffinityMask(handle.0, &mut proc_mask, &mut sys_mask) };
+        if ok == 0 {
+            let err = unsafe { GetLastError() };
+            return Err(format!(
+                "Failed to query affinity for PID {} (Win32 error {})",
+                pid, err
+            ));
+        }
+
+        let core_count = std::thread::available_parallelism()
+            .map(|n| n.get() as u32)
+            .unwrap_or(1);
+
+        Ok(AffinityInfo {
+            process_mask: proc_mask as u64,
+            system_mask: sys_mask as u64,
+            core_count,
+        })
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
-/// Set the CPU affinity mask for a process.
+/// Set the CPU affinity mask for a process natively via Win32 SetProcessAffinityMask.
 /// The mask is a bitmask where bit N = core N (e.g., 0b1111 = cores 0-3).
 #[tauri::command]
 pub async fn set_process_affinity(pid: u32, mask: u64) -> Result<String, String> {
+    validate_protected_process(pid, None)?;
     if mask == 0 {
         return Err(
             "Affinity mask cannot be zero — at least one core must be selected".to_string(),
@@ -723,24 +749,33 @@ pub async fn set_process_affinity(pid: u32, mask: u64) -> Result<String, String>
     }
 
     tokio::task::spawn_blocking(move || {
-        let script = format!(
-            r#"$p = Get-Process -Id {} -ErrorAction Stop; $p.ProcessorAffinity = [IntPtr]{}; 'OK'"#,
-            pid, mask
-        );
-
-        match run_powershell(&script) {
-            Ok(output) if output.contains("OK") => {
-                let core_count = mask.count_ones();
-                Ok(format!(
-                    "Set PID {} affinity to {} core{}",
-                    pid,
-                    core_count,
-                    if core_count != 1 { "s" } else { "" }
-                ))
-            }
-            Ok(output) => Err(format!("Unexpected output: {}", output)),
-            Err(e) => Err(format!("Failed to set affinity: {}", e)),
+        validate_protected_process_by_pid(pid)?;
+        let raw_handle = unsafe { OpenProcess(PROCESS_SET_INFORMATION, 0, pid) };
+        if raw_handle == 0 {
+            let err = unsafe { GetLastError() };
+            return Err(format!(
+                "Failed to open process PID {} for affinity update (Win32 error {})",
+                pid, err
+            ));
         }
+        let handle = ScopedHandle(raw_handle);
+
+        let ok = unsafe { SetProcessAffinityMask(handle.0, mask as usize) };
+        if ok == 0 {
+            let err = unsafe { GetLastError() };
+            return Err(format!(
+                "Failed to set affinity for PID {} (Win32 error {})",
+                pid, err
+            ));
+        }
+
+        let core_count = mask.count_ones();
+        Ok(format!(
+            "Set PID {} affinity to {} core{}",
+            pid,
+            core_count,
+            if core_count != 1 { "s" } else { "" }
+        ))
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -753,6 +788,7 @@ pub async fn set_efficiency_mode(pid: u32, enabled: bool) -> Result<String, Stri
     validate_protected_process(pid, None)?;
 
     tokio::task::spawn_blocking(move || {
+        validate_protected_process_by_pid(pid)?;
         let raw_handle = unsafe { OpenProcess(PROCESS_SET_INFORMATION, 0, pid) };
         if raw_handle == 0 {
             let err = unsafe { GetLastError() };
@@ -869,6 +905,7 @@ pub async fn get_process_dlls(pid: u32) -> Result<Vec<ProcessDll>, String> {
 /// Compute SHA256 hash of a file (for VirusTotal lookup)
 #[tauri::command]
 pub async fn get_file_hash(path: String) -> Result<String, String> {
+    reject_unc_path(&path)?;
     tokio::task::spawn_blocking(move || {
         let script = r#"try { (Get-FileHash -LiteralPath $env:AIO_FILE_PATH -Algorithm SHA256 -ErrorAction Stop).Hash } catch { '' }"#;
         match run_powershell_env(script, &[("AIO_FILE_PATH", &path)]) {
@@ -1051,5 +1088,15 @@ mod tests {
             "EcoQoS disable should succeed on child PID: {:?}",
             disable_res
         );
+    }
+
+    #[tokio::test]
+    async fn test_get_process_affinity_native_win32() {
+        let info = get_process_affinity(std::process::id())
+            .await
+            .expect("native get_process_affinity should succeed");
+        assert!(info.process_mask > 0);
+        assert!(info.system_mask > 0);
+        assert!(info.core_count > 0);
     }
 }

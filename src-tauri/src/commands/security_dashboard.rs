@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
+use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ};
+use winreg::RegKey;
 use crate::utils::powershell::{run_powershell, run_powershell_with_timeout};
 use crate::utils::cache::TtlCache;
 use std::sync::OnceLock;
@@ -239,21 +241,29 @@ fn get_bitlocker() -> Vec<BitLockerVolume> {
 }
 
 fn get_uac() -> Option<UacInfo> {
-    let script = r#"
-        $level = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name ConsentPromptBehaviorAdmin -EA SilentlyContinue).ConsentPromptBehaviorAdmin
-        if ($null -eq $level) { $level = 2 }
-        $level
-    "#;
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let key = hklm
+        .open_subkey_with_flags(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System",
+            KEY_READ,
+        )
+        .ok()?;
 
-    let raw = run_powershell(script).ok()?;
-    let level: u32 = raw.trim().parse().unwrap_or(2);
+    let enable_lua: u32 = key.get_value("EnableLUA").unwrap_or(1);
+    let level: u32 = if enable_lua == 0 {
+        0
+    } else {
+        key.get_value("ConsentPromptBehaviorAdmin").unwrap_or(2)
+    };
+
     let description = match level {
         0 => "Disabled — never notify (dangerous)",
         1 => "Always notify (most secure)",
         2 => "Default — notify for app changes only",
         5 => "Notify for app changes (no dim)",
         _ => "Custom UAC configuration",
-    }.to_string();
+    }
+    .to_string();
 
     Some(UacInfo { level, description })
 }
@@ -263,9 +273,6 @@ fn get_open_ports() -> Vec<OpenPort> {
         $conns = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
             Where-Object { $_.LocalAddress -ne '::1' -and $_.LocalAddress -ne '127.0.0.1' } |
             Select-Object LocalPort, LocalAddress, State, OwningProcess
-        $udp = Get-NetUDPEndpoint -ErrorAction SilentlyContinue |
-            Where-Object { $_.LocalAddress -ne '::1' -and $_.LocalAddress -ne '127.0.0.1' } |
-            Select-Object LocalPort, LocalAddress, OwningProcess
 
         $results = @()
         foreach ($c in $conns) {
@@ -525,4 +532,15 @@ pub async fn get_security_dashboard() -> Result<SecurityDashboardData, String> {
 pub async fn refresh_security_dashboard() -> Result<SecurityDashboardData, String> {
     get_cache().invalidate();
     get_security_dashboard().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_get_uac_native_winreg() {
+        let uac = get_uac().expect("UAC Policies key should be readable on Windows");
+        assert!(!uac.description.is_empty());
+    }
 }

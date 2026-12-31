@@ -1,8 +1,12 @@
+use std::os::windows::process::CommandExt;
+use std::process::Command;
+
+use chrono::Local;
 use serde::Serialize;
 use winreg::enums::*;
 use winreg::{RegKey, RegValue};
 
-use crate::utils::powershell::run_powershell_env;
+use crate::utils::powershell::system32_exe;
 
 /// Validate that a registry path starts with a recognised hive prefix.
 fn validate_registry_path(path: &str) -> Result<(), String> {
@@ -94,52 +98,193 @@ pub struct RegistrySearchResult {
 }
 
 fn resolve_hive_and_subpath(path: &str) -> Result<(RegKey, String, &'static str), String> {
-    let lower = path.to_lowercase();
-    let (hive, prefix_len, prefix) =
-        if lower.starts_with("hklm:\\") || lower == "hklm:" || lower == "hklm" {
-            (
-                RegKey::predef(HKEY_LOCAL_MACHINE),
-                if lower.starts_with("hklm:\\") { 6 } else { 5 },
-                "HKLM:",
-            )
-        } else if lower.starts_with("hkcu:\\") || lower == "hkcu:" || lower == "hkcu" {
-            (
-                RegKey::predef(HKEY_CURRENT_USER),
-                if lower.starts_with("hkcu:\\") { 6 } else { 5 },
-                "HKCU:",
-            )
-        } else if lower.starts_with("hkcr:\\") || lower == "hkcr:" || lower == "hkcr" {
-            (
-                RegKey::predef(HKEY_CLASSES_ROOT),
-                if lower.starts_with("hkcr:\\") { 6 } else { 5 },
-                "HKCR:",
-            )
-        } else if lower.starts_with("hku:\\") || lower == "hku:" || lower == "hku" {
-            (
-                RegKey::predef(HKEY_USERS),
-                if lower.starts_with("hku:\\") { 5 } else { 4 },
-                "HKU:",
-            )
-        } else if lower.starts_with("hkcc:\\") || lower == "hkcc:" || lower == "hkcc" {
-            (
-                RegKey::predef(HKEY_CURRENT_CONFIG),
-                if lower.starts_with("hkcc:\\") { 6 } else { 5 },
-                "HKCC:",
-            )
+    let normalized = path.trim().replace('/', "\\");
+    let lower = normalized.to_ascii_lowercase();
+
+    const HIVE_SPECS: &[(&str, &str, winreg::HKEY, &str)] = &[
+        ("hklm", "hkey_local_machine", HKEY_LOCAL_MACHINE, "HKLM:"),
+        ("hkcu", "hkey_current_user", HKEY_CURRENT_USER, "HKCU:"),
+        ("hkcr", "hkey_classes_root", HKEY_CLASSES_ROOT, "HKCR:"),
+        ("hku", "hkey_users", HKEY_USERS, "HKU:"),
+        ("hkcc", "hkey_current_config", HKEY_CURRENT_CONFIG, "HKCC:"),
+    ];
+
+    for &(short_name, long_name, hkey, prefix) in HIVE_SPECS {
+        let short_colon_slash = format!("{}:\\", short_name);
+        let short_colon = format!("{}:", short_name);
+        let long_slash = format!("{}\\", long_name);
+
+        let prefix_len = if lower.starts_with(&short_colon_slash) {
+            Some(short_colon_slash.len())
+        } else if lower == short_colon || lower == short_name {
+            Some(lower.len())
+        } else if lower.starts_with(&long_slash) {
+            Some(long_slash.len())
+        } else if lower == long_name {
+            Some(long_name.len())
         } else {
-            return Err(format!(
-                "Invalid registry path '{}': must start with HKLM:\\, HKCU:\\, HKCR:\\, HKU:\\, or HKCC:\\",
-                path
-            ));
+            None
         };
 
-    let subpath = if path.len() > prefix_len {
-        path[prefix_len..].trim_matches('\\').to_string()
-    } else {
-        String::new()
-    };
+        if let Some(len) = prefix_len {
+            let subpath = if normalized.len() > len {
+                normalized[len..].trim_matches('\\').to_string()
+            } else {
+                String::new()
+            };
+            return Ok((RegKey::predef(hkey), subpath, prefix));
+        }
+    }
 
-    Ok((hive, subpath, prefix))
+    Err(format!(
+        "Invalid registry path '{}': must start with HKLM:\\, HKCU:\\, HKCR:\\, HKU:\\, or HKCC:\\",
+        path
+    ))
+}
+
+fn backup_registry_key(canonical_path: &str) -> Result<String, String> {
+    let appdata = std::env::var("APPDATA")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| "APPDATA environment variable is not set".to_string())?;
+    let backup_dir = std::path::PathBuf::from(appdata)
+        .join("com.tools.aiotroubleshooter")
+        .join("registry_backups");
+    std::fs::create_dir_all(&backup_dir)
+        .map_err(|e| format!("Failed to create registry backup directory: {}", e))?;
+
+    let timestamp = Local::now().format("%Y-%m-%d_%H%M%S");
+    let backup_file = backup_dir.join(format!("backup_{}.reg", timestamp));
+    let backup_str = backup_file.to_string_lossy().into_owned();
+
+    // Best-effort export (new keys that do not yet exist cannot be exported prior to creation).
+    let _ = Command::new(system32_exe("reg.exe"))
+        .args(["export", canonical_path, &backup_str, "/y"])
+        .creation_flags(0x0800_0000)
+        .output();
+
+    Ok(backup_str)
+}
+
+fn parse_dword_value(raw: &str) -> Result<u32, String> {
+    let trimmed = raw.trim();
+    if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+        u32::from_str_radix(hex, 16)
+            .map_err(|_| format!("Invalid hexadecimal DWord value '{}'", raw))
+    } else if let Ok(v) = trimmed.parse::<u32>() {
+        Ok(v)
+    } else if let Ok(v) = trimmed.parse::<i32>() {
+        Ok(v as u32)
+    } else {
+        Err(format!("Invalid DWord value '{}'", raw))
+    }
+}
+
+fn parse_qword_value(raw: &str) -> Result<u64, String> {
+    let trimmed = raw.trim();
+    if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16)
+            .map_err(|_| format!("Invalid hexadecimal QWord value '{}'", raw))
+    } else if let Ok(v) = trimmed.parse::<u64>() {
+        Ok(v)
+    } else if let Ok(v) = trimmed.parse::<i64>() {
+        Ok(v as u64)
+    } else {
+        Err(format!("Invalid QWord value '{}'", raw))
+    }
+}
+
+fn parse_binary_hex(raw: &str) -> Result<Vec<u8>, String> {
+    let mut hex_bytes = Vec::new();
+    for token in raw.split(|c: char| c.is_whitespace() || c == ',') {
+        let trimmed = token
+            .trim()
+            .trim_start_matches("0x")
+            .trim_start_matches("0X");
+        if trimmed.is_empty() {
+            continue;
+        }
+        let b = u8::from_str_radix(trimmed, 16)
+            .map_err(|_| format!("Invalid hex byte '{}' in Binary value", token))?;
+        hex_bytes.push(b);
+    }
+    Ok(hex_bytes)
+}
+
+fn encode_utf16_nul(s: &str) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity((s.len() + 1) * 2);
+    for unit in s.encode_utf16().chain(std::iter::once(0u16)) {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    bytes
+}
+
+const MAX_REGISTRY_SEARCH_DEPTH: usize = 64;
+
+fn search_registry_recursive(
+    key: &RegKey,
+    full_path: &str,
+    key_name: &str,
+    query_lower: &str,
+    max_results: usize,
+    depth: usize,
+    results: &mut Vec<RegistrySearchResult>,
+) {
+    if results.len() >= max_results || depth > MAX_REGISTRY_SEARCH_DEPTH {
+        return;
+    }
+
+    if !key_name.is_empty() && key_name.to_ascii_lowercase().contains(query_lower) {
+        results.push(RegistrySearchResult {
+            path: full_path.to_string(),
+            match_type: "key".to_string(),
+            name: key_name.to_string(),
+            value: None,
+        });
+        if results.len() >= max_results {
+            return;
+        }
+    }
+
+    for (vname, reg_val) in key.enum_values().flatten() {
+        if results.len() >= max_results {
+            return;
+        }
+        let display_name = if vname.is_empty() {
+            "(Default)".to_string()
+        } else {
+            vname
+        };
+        let (val_str, _) = format_native_reg_value(&reg_val);
+        if display_name.to_ascii_lowercase().contains(query_lower)
+            || val_str.to_ascii_lowercase().contains(query_lower)
+        {
+            results.push(RegistrySearchResult {
+                path: full_path.to_string(),
+                match_type: "value".to_string(),
+                name: display_name,
+                value: Some(val_str),
+            });
+        }
+    }
+
+    for sub_name in key.enum_keys().flatten() {
+        if results.len() >= max_results {
+            return;
+        }
+        if let Ok(sub_key) = key.open_subkey_with_flags(&sub_name, KEY_READ) {
+            let child_path = format!("{}\\{}", full_path, sub_name);
+            search_registry_recursive(
+                &sub_key,
+                &child_path,
+                &sub_name,
+                query_lower,
+                max_results,
+                depth + 1,
+                results,
+            );
+        }
+    }
 }
 
 fn format_native_reg_value(val: &RegValue) -> (String, String) {
@@ -309,7 +454,7 @@ pub async fn get_registry_values(path: String) -> Result<Vec<RegistryValue>, Str
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
-/// Sets a registry value. Creates a backup before modifying.
+/// Sets a registry value natively via `winreg`. Creates a backup before modifying.
 #[tauri::command]
 pub async fn set_registry_value(
     path: String,
@@ -320,122 +465,102 @@ pub async fn set_registry_value(
     tokio::task::spawn_blocking(move || {
         validate_registry_write_path(&path)?;
         let canonical_path = to_canonical_registry_path(&path)?;
+        let (hive, subpath, _) = resolve_hive_and_subpath(&path)?;
 
-        let actual_name = if name == "(Default)" {
-            "(Default)".to_string()
+        let winreg_name = if name == "(Default)" { "" } else { name.as_str() };
+        let backup_file = backup_registry_key(&canonical_path)?;
+
+        let (key, _) = if subpath.is_empty() {
+            let opened = hive
+                .open_subkey_with_flags("", KEY_SET_VALUE)
+                .map_err(|e| format!("Failed to open registry hive '{}': {}", path, e))?;
+            (opened, winreg::enums::RegDisposition::REG_OPENED_EXISTING_KEY)
         } else {
-            name.clone()
+            hive.create_subkey(&subpath)
+                .map_err(|e| format!("Failed to open or create registry key '{}': {}", path, e))?
         };
 
-        let ps_type = match reg_type.as_str() {
-            "DWord" => "DWord",
-            "QWord" => "QWord",
-            "Binary" => "Binary",
-            "MultiString" => "MultiString",
-            "ExpandString" => "ExpandString",
-            _ => "String",
-        };
-
-        // Pre-validate Binary hex bytes in Rust before launching PowerShell
-        let normalized_value = if ps_type == "Binary" {
-            let mut hex_bytes = Vec::new();
-            for token in value.split(|c: char| c.is_whitespace() || c == ',') {
-                let trimmed = token.trim().trim_start_matches("0x").trim_start_matches("0X");
-                if trimmed.is_empty() {
-                    continue;
-                }
-                let b = u8::from_str_radix(trimmed, 16)
-                    .map_err(|_| format!("Invalid hex byte '{}' in Binary value", token))?;
-                hex_bytes.push(format!("{:02X}", b));
+        match reg_type.as_str() {
+            "DWord" => {
+                let parsed = parse_dword_value(&value)?;
+                key.set_value(winreg_name, &parsed)
+                    .map_err(|e| format!("Failed to write DWord value: {}", e))?;
             }
-            hex_bytes.join(",")
-        } else {
-            value.clone()
-        };
+            "QWord" => {
+                let parsed = parse_qword_value(&value)?;
+                key.set_value(winreg_name, &parsed)
+                    .map_err(|e| format!("Failed to write QWord value: {}", e))?;
+            }
+            "Binary" => {
+                let bytes = parse_binary_hex(&value)?;
+                key.set_raw_value(
+                    winreg_name,
+                    &RegValue {
+                        bytes,
+                        vtype: REG_BINARY,
+                    },
+                )
+                .map_err(|e| format!("Failed to write Binary value: {}", e))?;
+            }
+            "MultiString" => {
+                let lines: Vec<String> = value.lines().map(|l| l.to_string()).collect();
+                key.set_value(winreg_name, &lines)
+                    .map_err(|e| format!("Failed to write MultiString value: {}", e))?;
+            }
+            "ExpandString" => {
+                let bytes = encode_utf16_nul(&value);
+                key.set_raw_value(
+                    winreg_name,
+                    &RegValue {
+                        bytes,
+                        vtype: REG_EXPAND_SZ,
+                    },
+                )
+                .map_err(|e| format!("Failed to write ExpandString value: {}", e))?;
+            }
+            _ => {
+                key.set_value(winreg_name, &value)
+                    .map_err(|e| format!("Failed to write String value: {}", e))?;
+            }
+        }
 
-        let script = r#"
-$ErrorActionPreference = 'Stop'
-$backupPath = Join-Path $env:APPDATA 'com.tools.aiotroubleshooter\registry_backups'
-$timestamp = Get-Date -Format 'yyyy-MM-dd_HHmmss'
-$backupFile = Join-Path $backupPath "backup_$timestamp.reg"
-New-Item -Path $backupPath -ItemType Directory -Force | Out-Null
-& "$env:SystemRoot\System32\reg.exe" export $env:AIO_REG_FULL $backupFile /y 2>$null | Out-Null
-
-$regPath = 'Registry::' + $env:AIO_REG_FULL
-if (-not (Test-Path -LiteralPath $regPath)) {
-    New-Item -Path $regPath -Force | Out-Null
-}
-
-$typedVal = switch ($env:AIO_REG_TYPE) {
-    'DWord'       { [int]$env:AIO_REG_VAL }
-    'QWord'       { [long]$env:AIO_REG_VAL }
-    'Binary'      {
-        if ([string]::IsNullOrWhiteSpace($env:AIO_REG_VAL)) { [byte[]]@() }
-        else { [byte[]]@($env:AIO_REG_VAL -split ',' | ForEach-Object { [Convert]::ToByte($_, 16) }) }
-    }
-    'MultiString' { [string[]]($env:AIO_REG_VAL -split "`r?`n") }
-    default       { $env:AIO_REG_VAL }
-}
-
-Set-ItemProperty -LiteralPath $regPath -Name $env:AIO_REG_NAME -Value $typedVal -Type $env:AIO_REG_TYPE -ErrorAction Stop
-Write-Output "Value set successfully. Backup saved to $backupFile"
-"#;
-
-        let result = run_powershell_env(
-            script,
-            &[
-                ("AIO_REG_FULL", &canonical_path),
-                ("AIO_REG_NAME", &actual_name),
-                ("AIO_REG_VAL", &normalized_value),
-                ("AIO_REG_TYPE", ps_type),
-            ],
-        )?;
-        Ok(result.trim().to_string())
+        Ok(format!(
+            "Value set successfully. Backup saved to {}",
+            backup_file
+        ))
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
-/// Deletes a registry value. Creates a backup before deleting.
+/// Deletes a registry value natively via `winreg`. Creates a backup before deleting.
 #[tauri::command]
 pub async fn delete_registry_value(path: String, name: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
         validate_registry_write_path(&path)?;
         let canonical_path = to_canonical_registry_path(&path)?;
+        let (hive, subpath, _) = resolve_hive_and_subpath(&path)?;
 
-        let actual_name = if name == "(Default)" {
-            "(Default)".to_string()
-        } else {
-            name.clone()
-        };
+        let winreg_name = if name == "(Default)" { "" } else { name.as_str() };
+        let backup_file = backup_registry_key(&canonical_path)?;
 
-        let script = r#"
-$ErrorActionPreference = 'Stop'
-$backupPath = Join-Path $env:APPDATA 'com.tools.aiotroubleshooter\registry_backups'
-$timestamp = Get-Date -Format 'yyyy-MM-dd_HHmmss'
-$backupFile = Join-Path $backupPath "backup_$timestamp.reg"
-New-Item -Path $backupPath -ItemType Directory -Force | Out-Null
-& "$env:SystemRoot\System32\reg.exe" export $env:AIO_REG_FULL $backupFile /y 2>$null | Out-Null
+        let key = hive
+            .open_subkey_with_flags(&subpath, KEY_SET_VALUE)
+            .map_err(|e| format!("Failed to open registry key '{}': {}", path, e))?;
 
-$regPath = 'Registry::' + $env:AIO_REG_FULL
-Remove-ItemProperty -LiteralPath $regPath -Name $env:AIO_REG_NAME -ErrorAction Stop
-Write-Output "Value deleted successfully. Backup saved to $backupFile"
-"#;
+        key.delete_value(winreg_name)
+            .map_err(|e| format!("Failed to delete registry value '{}': {}", name, e))?;
 
-        let result = run_powershell_env(
-            script,
-            &[
-                ("AIO_REG_FULL", &canonical_path),
-                ("AIO_REG_NAME", &actual_name),
-            ],
-        )?;
-        Ok(result.trim().to_string())
+        Ok(format!(
+            "Value deleted successfully. Backup saved to {}",
+            backup_file
+        ))
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
-/// Searches the registry recursively under a root key.
+/// Searches the registry recursively under a root key (Native `winreg` implementation).
 #[tauri::command]
 pub async fn search_registry(
     root: String,
@@ -443,79 +568,41 @@ pub async fn search_registry(
     max_results: Option<u32>,
 ) -> Result<Vec<RegistrySearchResult>, String> {
     tokio::task::spawn_blocking(move || {
-        let max = max_results.unwrap_or(50).min(1000);
-
-        let script = format!(
-            r#"
-$results = [System.Collections.ArrayList]@()
-$maxResults = {max}
-$query = $env:AIO_REG_QUERY
-$escapedQuery = [regex]::Escape($query)
-
-function Search-Key($path) {{
-    if ($results.Count -ge $maxResults) {{ return }}
-    try {{
-        $key = Get-Item -LiteralPath "Registry::$path" -ErrorAction Stop
-        if ($key.PSChildName -match $escapedQuery) {{
-            $shortPath = $path -replace '^HKEY_CURRENT_USER', 'HKCU:' -replace '^HKEY_LOCAL_MACHINE', 'HKLM:' -replace '^HKEY_CLASSES_ROOT', 'HKCR:' -replace '^HKEY_USERS', 'HKU:' -replace '^HKEY_CURRENT_CONFIG', 'HKCC:'
-            [void]$results.Add([PSCustomObject]@{{ path=$shortPath; match_type='key'; name=$key.PSChildName; value=$null }})
-        }}
-        foreach ($vname in $key.GetValueNames()) {{
-            if ($results.Count -ge $maxResults) {{ return }}
-            $displayName = if ($vname -eq '') {{ '(Default)' }} else {{ $vname }}
-            $val = try {{ [string]$key.GetValue($vname) }} catch {{ '' }}
-            if ($displayName -match $escapedQuery -or $val -match $escapedQuery) {{
-                $shortPath = $path -replace '^HKEY_CURRENT_USER', 'HKCU:' -replace '^HKEY_LOCAL_MACHINE', 'HKLM:' -replace '^HKEY_CLASSES_ROOT', 'HKCR:' -replace '^HKEY_USERS', 'HKU:' -replace '^HKEY_CURRENT_CONFIG', 'HKCC:'
-                [void]$results.Add([PSCustomObject]@{{ path=$shortPath; match_type='value'; name=$displayName; value=$val }})
-            }}
-        }}
-        Get-ChildItem -LiteralPath "Registry::$path" -ErrorAction SilentlyContinue | ForEach-Object {{
-            if ($results.Count -lt $maxResults) {{ Search-Key $_.Name }}
-        }}
-    }} catch {{}}
-}}
-
-Search-Key $env:AIO_REG_ROOT
-if ($results.Count -gt 0) {{ $results | ConvertTo-Json -Depth 3 -Compress }} else {{ '[]' }}
-"#,
-            max = max,
-        );
-
-        let raw = run_powershell_env(
-            &script,
-            &[("AIO_REG_ROOT", &root), ("AIO_REG_QUERY", &query)],
-        )?;
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed == "[]" {
+        let trimmed_query = query.trim();
+        if trimmed_query.is_empty() {
             return Ok(vec![]);
         }
 
-        let parsed: serde_json::Value =
-            serde_json::from_str(trimmed).map_err(|e| format!("JSON parse error: {}", e))?;
-
-        let items = match &parsed {
-            serde_json::Value::Array(arr) => arr.clone(),
-            serde_json::Value::Object(_) => vec![parsed],
-            _ => return Ok(vec![]),
+        let max = max_results.unwrap_or(50).min(1000) as usize;
+        let (hive, subpath, prefix) = resolve_hive_and_subpath(&root)?;
+        let root_key = if subpath.is_empty() {
+            hive
+        } else {
+            hive.open_subkey_with_flags(&subpath, KEY_READ)
+                .map_err(|e| format!("Failed to open registry search root '{}': {}", root, e))?
         };
 
-        let results: Vec<RegistrySearchResult> = items
-            .iter()
-            .filter_map(|v| {
-                Some(RegistrySearchResult {
-                    path: v.get("path")?.as_str()?.to_string(),
-                    match_type: v.get("match_type")?.as_str()?.to_string(),
-                    name: v.get("name")?.as_str()?.to_string(),
-                    value: v.get("value").and_then(|val| {
-                        if val.is_null() {
-                            None
-                        } else {
-                            Some(val.as_str().unwrap_or("").to_string())
-                        }
-                    }),
-                })
-            })
-            .collect();
+        let full_root_path = if subpath.is_empty() {
+            format!("{}\\", prefix)
+        } else {
+            format!("{}\\{}", prefix, subpath)
+        };
+        let leaf_name = subpath
+            .rsplit('\\')
+            .find(|s| !s.is_empty())
+            .unwrap_or("");
+
+        let mut results = Vec::new();
+        let query_lower = trimmed_query.to_ascii_lowercase();
+        search_registry_recursive(
+            &root_key,
+            &full_root_path,
+            leaf_name,
+            &query_lower,
+            max,
+            0,
+            &mut results,
+        );
 
         Ok(results)
     })
@@ -561,5 +648,42 @@ mod tests {
 
         assert!(validate_registry_write_path(r"HKCU:\Software\TestApp").is_ok());
         assert!(validate_registry_write_path(r"HKLM:\SOFTWARE\SampleVendor").is_ok());
+    }
+
+    #[test]
+    fn test_native_value_parsers_and_canonical_hive_resolution() {
+        assert_eq!(parse_dword_value("42").unwrap(), 42);
+        assert_eq!(parse_dword_value("0x10").unwrap(), 16);
+        assert_eq!(parse_dword_value("-1").unwrap(), u32::MAX);
+        assert!(parse_dword_value("not_a_num").is_err());
+
+        assert_eq!(parse_qword_value("0xdeadbeef").unwrap(), 0xdead_beef);
+        assert_eq!(parse_qword_value("-1").unwrap(), u64::MAX);
+
+        assert_eq!(parse_binary_hex("01, 0A 0xff").unwrap(), vec![0x01, 0x0A, 0xFF]);
+        assert!(parse_binary_hex("ZZ").is_err());
+
+        assert_eq!(encode_utf16_nul("AB"), vec![0x41, 0x00, 0x42, 0x00, 0x00, 0x00]);
+
+        let (_, sub, prefix) =
+            resolve_hive_and_subpath(r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft").unwrap();
+        assert_eq!(prefix, "HKLM:");
+        assert_eq!(sub, r"SOFTWARE\Microsoft");
+    }
+
+    #[tokio::test]
+    async fn test_search_registry_native_winreg() {
+        let results = search_registry(
+            r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion".to_string(),
+            "ProductName".to_string(),
+            Some(10),
+        )
+        .await;
+        assert!(results.is_ok(), "search_registry should succeed");
+        let hits = results.unwrap();
+        assert!(
+            !hits.is_empty(),
+            "Expected at least one ProductName match under CurrentVersion"
+        );
     }
 }

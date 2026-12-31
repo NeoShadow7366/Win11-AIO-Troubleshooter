@@ -1,6 +1,9 @@
 use serde::Serialize;
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use winreg::enums::{HKEY_CURRENT_USER, KEY_READ};
+use winreg::RegKey;
 
 use crate::utils::powershell::{
     run_powershell, run_powershell_env, run_powershell_env_with_timeout,
@@ -156,63 +159,46 @@ fn ensure_array(val: serde_json::Value) -> Vec<serde_json::Value> {
 }
 
 /// Calculate directory size recursively with a depth limit.
-fn calc_dir_size(path: &PathBuf, current_depth: u32, max_depth: u32) -> u64 {
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+
+/// Calculate recursive directory size and file count in a single pass with a depth limit,
+/// skipping NTFS junctions/reparse points to avoid loops or double-counting.
+fn calc_dir_size_and_count(path: &Path, current_depth: u32, max_depth: u32) -> (u64, u64) {
     if current_depth > max_depth {
-        return 0;
+        return (0, 0);
     }
 
     let read_dir = match std::fs::read_dir(path) {
         Ok(rd) => rd,
-        Err(_) => return 0,
+        Err(_) => return (0, 0),
     };
 
-    let mut total: u64 = 0;
+    let mut total_bytes: u64 = 0;
+    let mut total_files: u64 = 0;
     for entry in read_dir {
         let entry = match entry {
             Ok(e) => e,
             Err(_) => continue,
         };
-        let meta = match entry.metadata() {
+        let entry_path = entry.path();
+        let meta = match std::fs::symlink_metadata(&entry_path) {
             Ok(m) => m,
             Err(_) => continue,
         };
+        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            continue;
+        }
         if meta.is_dir() {
-            total += calc_dir_size(&entry.path(), current_depth + 1, max_depth);
+            let (sub_bytes, sub_files) =
+                calc_dir_size_and_count(&entry_path, current_depth + 1, max_depth);
+            total_bytes = total_bytes.saturating_add(sub_bytes);
+            total_files = total_files.saturating_add(sub_files);
         } else {
-            total += meta.len();
+            total_bytes = total_bytes.saturating_add(meta.len());
+            total_files = total_files.saturating_add(1);
         }
     }
-    total
-}
-
-/// Count files recursively with a depth limit.
-fn count_dir_files(path: &PathBuf, current_depth: u32, max_depth: u32) -> u64 {
-    if current_depth > max_depth {
-        return 0;
-    }
-
-    let read_dir = match std::fs::read_dir(path) {
-        Ok(rd) => rd,
-        Err(_) => return 0,
-    };
-
-    let mut count: u64 = 0;
-    for entry in read_dir {
-        let entry = match entry {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        let meta = match entry.metadata() {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
-        if meta.is_dir() {
-            count += count_dir_files(&entry.path(), current_depth + 1, max_depth);
-        } else {
-            count += 1;
-        }
-    }
-    count
+    (total_bytes, total_files)
 }
 
 /// Get total used bytes on a drive using sysinfo Disks API.
@@ -448,12 +434,12 @@ pub async fn run_cleanup(drive: String, targets: Vec<String>) -> Result<String, 
         match target.as_str() {
             "temp" => {
                 script_parts.push(
-                    "try { Remove-Item -Path \"$env:TEMP\\*\" -Recurse -Force -ErrorAction SilentlyContinue; $cleaned += 'Temporary Files' } catch {}".to_string()
+                    "try { if (Test-Path -LiteralPath $env:TEMP) { Get-ChildItem -LiteralPath $env:TEMP -Force -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) } | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue } }; $cleaned += 'Temporary Files' } catch {}".to_string()
                 );
             }
             "win_temp" => {
                 script_parts.push(format!(
-                    "try {{ Remove-Item -Path '{}:\\Windows\\Temp\\*' -Recurse -Force -ErrorAction SilentlyContinue; $cleaned += 'Windows Temp' }} catch {{}}",
+                    "try {{ $d = '{}:\\Windows\\Temp'; if (Test-Path -LiteralPath $d) {{ Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Where-Object {{ -not ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) }} | ForEach-Object {{ Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }} }}; $cleaned += 'Windows Temp' }} catch {{}}",
                     letter
                 ));
             }
@@ -469,7 +455,7 @@ pub async fn run_cleanup(drive: String, targets: Vec<String>) -> Result<String, 
             }
             "win_update" => {
                 script_parts.push(format!(
-                    "try {{ Stop-Service wuauserv -Force -ErrorAction SilentlyContinue; Remove-Item -Path '{}:\\Windows\\SoftwareDistribution\\Download\\*' -Recurse -Force -ErrorAction SilentlyContinue; Start-Service wuauserv -ErrorAction SilentlyContinue; $cleaned += 'Windows Update Cache' }} catch {{}}",
+                    "try {{ Stop-Service wuauserv -Force -ErrorAction SilentlyContinue; $d = '{}:\\Windows\\SoftwareDistribution\\Download'; if (Test-Path -LiteralPath $d) {{ Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Where-Object {{ -not ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) }} | ForEach-Object {{ Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }} }}; Start-Service wuauserv -ErrorAction SilentlyContinue; $cleaned += 'Windows Update Cache' }} catch {{}}",
                     letter
                 ));
             }
@@ -797,61 +783,58 @@ try {
     Ok(results)
 }
 
-/// Get Storage Sense configuration from the registry.
+/// Get Storage Sense configuration from the registry natively via `winreg`.
 #[tauri::command]
 pub async fn get_storage_sense_config() -> Result<StorageSenseConfig, String> {
-    let ps_script = r#"
-$base = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy'
-$enabled = $null; $freq = $null; $temp = $null; $recycle = $null; $downloads = $null
-try {
-    $enabled = (Get-ItemProperty -Path $base -Name '01' -ErrorAction SilentlyContinue).'01'
-    $freq = (Get-ItemProperty -Path $base -Name '2048' -ErrorAction SilentlyContinue).'2048'
-    $temp = (Get-ItemProperty -Path $base -Name '04' -ErrorAction SilentlyContinue).'04'
-    $recycle = (Get-ItemProperty -Path $base -Name '08' -ErrorAction SilentlyContinue).'08'
-    $downloads = (Get-ItemProperty -Path $base -Name '32' -ErrorAction SilentlyContinue).'32'
-} catch {}
-[PSCustomObject]@{
-    Enabled = [bool]$enabled
-    RunFrequencyDays = if ($freq) { [int]$freq } else { 0 }
-    DeleteTempFiles = [bool]$temp
-    DeleteRecycleBinDays = if ($recycle) { [int]$recycle } else { 0 }
-    DeleteDownloadsDays = if ($downloads) { [int]$downloads } else { 0 }
-} | ConvertTo-Json
-"#;
+    tokio::task::spawn_blocking(|| {
+        const SUBKEY: &str =
+            r"Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy";
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let Ok(key) = hkcu.open_subkey_with_flags(SUBKEY, KEY_READ) else {
+            return Ok(StorageSenseConfig {
+                enabled: false,
+                run_frequency_days: 0,
+                delete_temp_files: false,
+                delete_recycle_bin_days: 0,
+                delete_downloads_days: 0,
+            });
+        };
 
-    let stdout = tokio::task::spawn_blocking(move || run_powershell(ps_script))
-        .await
-        .map_err(|e| format!("Task join error: {}", e))??;
+        let enabled = key.get_value::<u32, _>("01").unwrap_or(0) != 0;
+        let run_frequency_days = key.get_value::<u32, _>("2048").unwrap_or(0);
+        let delete_temp_files = key.get_value::<u32, _>("04").unwrap_or(0) != 0;
+        let delete_recycle_bin_days = key.get_value::<u32, _>("08").unwrap_or(0);
+        let delete_downloads_days = key.get_value::<u32, _>("32").unwrap_or(0);
 
-    let json: serde_json::Value = serde_json::from_str(&stdout)
-        .map_err(|e| format!("Failed to parse Storage Sense config: {}. Output: {}", e, stdout))?;
-
-    Ok(StorageSenseConfig {
-        enabled: json["Enabled"].as_bool().unwrap_or(false),
-        run_frequency_days: json["RunFrequencyDays"].as_u64().unwrap_or(0) as u32,
-        delete_temp_files: json["DeleteTempFiles"].as_bool().unwrap_or(false),
-        delete_recycle_bin_days: json["DeleteRecycleBinDays"].as_u64().unwrap_or(0) as u32,
-        delete_downloads_days: json["DeleteDownloadsDays"].as_u64().unwrap_or(0) as u32,
+        Ok(StorageSenseConfig {
+            enabled,
+            run_frequency_days,
+            delete_temp_files,
+            delete_recycle_bin_days,
+            delete_downloads_days,
+        })
     })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
 }
 
-/// Enable or disable Storage Sense via the registry.
+/// Enable or disable Storage Sense via the registry natively via `winreg`.
 #[tauri::command]
 pub async fn set_storage_sense_enabled(enabled: bool) -> Result<String, String> {
-    let val = if enabled { 1 } else { 0 };
-    let ps_script = format!(
-        r#"
-$base = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy'
-if (-not (Test-Path $base)) {{ New-Item -Path $base -Force | Out-Null }}
-Set-ItemProperty -Path $base -Name '01' -Value {} -Type DWord
-'OK'
-"#,
-        val
-    );
-
-    tokio::task::spawn_blocking(move || run_powershell(&ps_script))
-        .await
-        .map_err(|e| format!("Task join error: {}", e))?
+    tokio::task::spawn_blocking(move || {
+        const SUBKEY: &str =
+            r"Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy";
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let (key, _) = hkcu
+            .create_subkey(SUBKEY)
+            .map_err(|e| format!("Failed to open Storage Sense registry key: {}", e))?;
+        let val: u32 = if enabled { 1 } else { 0 };
+        key.set_value("01", &val)
+            .map_err(|e| format!("Failed to update Storage Sense state: {}", e))?;
+        Ok("OK".to_string())
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 /// Get disk quota entries for a drive.
@@ -1064,8 +1047,9 @@ pub async fn get_full_storage_breakdown(
 
             for p in actual_paths {
                 if p.exists() && p.is_dir() {
-                    total_size += calc_dir_size(p, 0, 4);
-                    total_files += count_dir_files(p, 0, 4);
+                    let (bytes, files) = calc_dir_size_and_count(p, 0, 4);
+                    total_size = total_size.saturating_add(bytes);
+                    total_files = total_files.saturating_add(files);
                 }
             }
 

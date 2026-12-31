@@ -1,10 +1,11 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use serde::Serialize;
 use winreg::enums::*;
 use winreg::RegKey;
 
-use crate::utils::powershell::{run_powershell, run_powershell_env_with_timeout};
+use crate::utils::powershell::run_powershell_env_with_timeout;
 
 #[derive(Debug, Serialize, Clone)]
 pub struct InstalledProgram {
@@ -120,70 +121,102 @@ fn validate_registered_uninstall_string(target_uninstall: &str) -> Result<String
     })
 }
 
-/// List all installed programs from the registry Uninstall keys.
+/// List all installed programs natively from the registry Uninstall keys via `winreg`.
 #[tauri::command]
 pub async fn get_installed_programs() -> Result<Vec<InstalledProgram>, String> {
     tokio::task::spawn_blocking(|| {
-        let script = r#"
-            $paths = @(
-                'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
-                'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
-                'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
-            )
-            $seen = @{}
-            $programs = foreach ($path in $paths) {
-                Get-ItemProperty $path -ErrorAction SilentlyContinue | Where-Object {
-                    $_.DisplayName -and $_.DisplayName.Trim() -ne ''
-                } | ForEach-Object {
-                    $key = $_.DisplayName + '|' + $_.DisplayVersion
-                    if (-not $seen.ContainsKey($key)) {
-                        $seen[$key] = $true
-                        $isSys = $false
-                        if ($_.SystemComponent -eq 1 -or $_.ParentKeyName) { $isSys = $true }
-                        [PSCustomObject]@{
-                            Name            = $_.DisplayName
-                            Version         = if ($_.DisplayVersion) { $_.DisplayVersion } else { "" }
-                            Publisher       = if ($_.Publisher) { $_.Publisher } else { "" }
-                            InstallDate     = if ($_.InstallDate) { $_.InstallDate } else { "" }
-                            InstallLocation = if ($_.InstallLocation) { $_.InstallLocation } else { "" }
-                            EstimatedSizeKB = if ($_.EstimatedSize) { [uint64]$_.EstimatedSize } else { 0 }
-                            UninstallString = if ($_.UninstallString) { $_.UninstallString } else { "" }
-                            IsSystemComponent = $isSys
-                        }
-                    }
+        let roots = [
+            (
+                RegKey::predef(HKEY_LOCAL_MACHINE),
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                KEY_READ | KEY_WOW64_64KEY,
+            ),
+            (
+                RegKey::predef(HKEY_LOCAL_MACHINE),
+                r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+                KEY_READ,
+            ),
+            (
+                RegKey::predef(HKEY_CURRENT_USER),
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                KEY_READ,
+            ),
+        ];
+
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut programs: Vec<InstalledProgram> = Vec::new();
+
+        for (hive, subkey_path, flags) in roots {
+            let Ok(uninstall_root) = hive.open_subkey_with_flags(subkey_path, flags) else {
+                continue;
+            };
+
+            for entry_name in uninstall_root.enum_keys().flatten() {
+                let Ok(subkey) = uninstall_root.open_subkey_with_flags(&entry_name, flags) else {
+                    continue;
+                };
+
+                let Ok(display_name) = subkey.get_value::<String, _>("DisplayName") else {
+                    continue;
+                };
+                if display_name.trim().is_empty() {
+                    continue;
                 }
+
+                let version = subkey
+                    .get_value::<String, _>("DisplayVersion")
+                    .unwrap_or_default();
+                let dedup_key = format!("{}|{}", display_name, version);
+                if !seen.insert(dedup_key) {
+                    continue;
+                }
+
+                let sys_dword = subkey.get_value::<u32, _>("SystemComponent").ok() == Some(1);
+                let sys_str = subkey
+                    .get_value::<String, _>("SystemComponent")
+                    .ok()
+                    .map(|v| v.trim() == "1")
+                    .unwrap_or(false);
+                let has_parent = subkey
+                    .get_value::<String, _>("ParentKeyName")
+                    .ok()
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false);
+
+                let publisher = subkey
+                    .get_value::<String, _>("Publisher")
+                    .unwrap_or_default();
+                let install_date = subkey
+                    .get_value::<String, _>("InstallDate")
+                    .unwrap_or_default();
+                let install_location = subkey
+                    .get_value::<String, _>("InstallLocation")
+                    .map(|v| expand_percent_vars(&v))
+                    .unwrap_or_default();
+                let estimated_size_kb = subkey
+                    .get_value::<u32, _>("EstimatedSize")
+                    .map(u64::from)
+                    .or_else(|_| subkey.get_value::<u64, _>("EstimatedSize"))
+                    .unwrap_or(0);
+                let uninstall_string = subkey
+                    .get_value::<String, _>("UninstallString")
+                    .map(|v| expand_percent_vars(&v))
+                    .unwrap_or_default();
+
+                programs.push(InstalledProgram {
+                    name: display_name,
+                    version,
+                    publisher,
+                    install_date,
+                    install_location,
+                    estimated_size_kb,
+                    uninstall_string,
+                    is_system_component: sys_dword || sys_str || has_parent,
+                });
             }
-            $programs | Sort-Object Name | ConvertTo-Json -Depth 3 -Compress
-        "#;
-
-        let output = run_powershell(script)
-            .map_err(|e| format!("Failed to get installed programs: {}", e))?;
-        let trimmed = output.trim();
-
-        if trimmed.is_empty() || trimmed == "[]" || trimmed == "null" {
-            return Ok(Vec::new());
         }
 
-        let arr: Vec<serde_json::Value> = if trimmed.starts_with('{') {
-            vec![serde_json::from_str(trimmed).map_err(|e| format!("JSON parse error: {}", e))?]
-        } else {
-            serde_json::from_str(trimmed).map_err(|e| format!("JSON parse error: {}", e))?
-        };
-
-        let mut programs = Vec::new();
-        for item in &arr {
-            programs.push(InstalledProgram {
-                name: item["Name"].as_str().unwrap_or("").to_string(),
-                version: item["Version"].as_str().unwrap_or("").to_string(),
-                publisher: item["Publisher"].as_str().unwrap_or("").to_string(),
-                install_date: item["InstallDate"].as_str().unwrap_or("").to_string(),
-                install_location: item["InstallLocation"].as_str().unwrap_or("").to_string(),
-                estimated_size_kb: item["EstimatedSizeKB"].as_u64().unwrap_or(0),
-                uninstall_string: item["UninstallString"].as_str().unwrap_or("").to_string(),
-                is_system_component: item["IsSystemComponent"].as_bool().unwrap_or(false),
-            });
-        }
-
+        programs.sort_by_key(|a| a.name.to_ascii_lowercase());
         Ok(programs)
     })
     .await
@@ -226,5 +259,16 @@ mod tests {
     fn test_rejects_unregistered_uninstall_command() {
         let res = validate_registered_uninstall_string("calc.exe && whoami");
         assert!(res.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_get_installed_programs_native_winreg() {
+        let programs = get_installed_programs()
+            .await
+            .expect("native get_installed_programs should succeed");
+        assert!(
+            !programs.is_empty(),
+            "installed programs list should be non-empty on Windows"
+        );
     }
 }
