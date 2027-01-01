@@ -5,9 +5,10 @@ use sysinfo::System;
 use tauri::State;
 
 mod kb;
-mod probes;
+pub mod probes;
 
 pub use kb::{classify_error_query, lookup_bugcheck_insight};
+pub use probes::is_benign_event_noise;
 
 // ─── Shared Data Contracts (matches `src/types/index.ts` 100%) ───
 
@@ -196,114 +197,118 @@ fn skipped_probe(probe_id: &str, label: &str) -> (DiagnosticProbeSummary, Vec<Di
     )
 }
 
-#[tauri::command]
-pub async fn run_issue_analysis(
-    scope: String,
-    system: State<'_, Arc<Mutex<System>>>,
-) -> Result<IssueAnalysisReport, String> {
-    let sys_arc = Arc::clone(&system);
+/// Synchronous issue analysis engine reused by both the `run_issue_analysis` Tauri command
+/// and the AI Diagnostics dossier collector.
+pub fn run_issue_analysis_sync(scope: &str, sys_arc: &Arc<Mutex<System>>) -> IssueAnalysisReport {
     let normalized_scope = if scope.trim().is_empty() {
         "full".to_string()
     } else {
         scope.trim().to_ascii_lowercase()
     };
 
-    tokio::task::spawn_blocking(move || {
-        // Pre-read CrashControl via winreg (<0.1ms) so probes 2 and 3 can execute concurrently.
-        let dump_enabled_val = probes::read_crash_control_fast().0;
-        let scope_ref = normalized_scope.as_str();
+    // Pre-read CrashControl via winreg (<0.1ms) so probes 2 and 3 can execute concurrently.
+    let dump_enabled_val = probes::read_crash_control_fast().0;
+    let scope_ref = normalized_scope.as_str();
 
-        let results = std::thread::scope(|s| {
-            let h1 = s.spawn(|| {
-                if probes::scope_enables_probe(scope_ref, "resources_power") {
-                    let mut local_issues = Vec::new();
-                    let summary = probes::run_resource_power_probe(&sys_arc, &mut local_issues);
-                    (summary, local_issues, 0usize)
-                } else {
-                    skipped_probe("resources_power", "Resource & Power")
-                }
-            });
-
-            let h2 = s.spawn(|| {
-                if probes::scope_enables_probe(scope_ref, "crash_dumps") {
-                    let mut local_issues = Vec::new();
-                    let (summary, _) = probes::run_crash_dump_probe(scope_ref, &mut local_issues);
-                    (summary, local_issues, 0usize)
-                } else {
-                    skipped_probe("crash_dumps", "Crash & Minidump Forensics")
-                }
-            });
-
-            let h3 = s.spawn(|| {
-                if probes::scope_enables_probe(scope_ref, "event_intelligence") {
-                    let mut local_issues = Vec::new();
-                    let (summary, filtered) =
-                        probes::run_event_intelligence_probe(dump_enabled_val, &mut local_issues);
-                    (summary, local_issues, filtered)
-                } else {
-                    skipped_probe("event_intelligence", "Event Log Intelligence")
-                }
-            });
-
-            let h4 = s.spawn(|| {
-                if probes::scope_enables_probe(scope_ref, "drivers_services") {
-                    let mut local_issues = Vec::new();
-                    let summary = probes::run_drivers_services_probe(&mut local_issues);
-                    (summary, local_issues, 0usize)
-                } else {
-                    skipped_probe("drivers_services", "Drivers & Critical Services")
-                }
-            });
-
-            let h5 = s.spawn(|| {
-                if probes::scope_enables_probe(scope_ref, "hardware_thermals") {
-                    let mut local_issues = Vec::new();
-                    let summary = probes::run_hardware_thermal_probe(&mut local_issues);
-                    (summary, local_issues, 0usize)
-                } else {
-                    skipped_probe("hardware_thermals", "Hardware, S.M.A.R.T. & Thermals")
-                }
-            });
-
-            let h6 = s.spawn(|| {
-                if probes::scope_enables_probe(scope_ref, "network_dns") {
-                    let mut local_issues = Vec::new();
-                    let summary = probes::run_network_dns_probe(&mut local_issues);
-                    (summary, local_issues, 0usize)
-                } else {
-                    skipped_probe("network_dns", "Network & DNS Connectivity")
-                }
-            });
-
-            [
-                h1.join().unwrap_or_else(|_| skipped_probe("resources_power", "Resource & Power")),
-                h2.join().unwrap_or_else(|_| skipped_probe("crash_dumps", "Crash & Minidump Forensics")),
-                h3.join().unwrap_or_else(|_| skipped_probe("event_intelligence", "Event Log Intelligence")),
-                h4.join().unwrap_or_else(|_| skipped_probe("drivers_services", "Drivers & Critical Services")),
-                h5.join().unwrap_or_else(|_| skipped_probe("hardware_thermals", "Hardware, S.M.A.R.T. & Thermals")),
-                h6.join().unwrap_or_else(|_| skipped_probe("network_dns", "Network & DNS Connectivity")),
-            ]
+    let results = std::thread::scope(|s| {
+        let h1 = s.spawn(|| {
+            if probes::scope_enables_probe(scope_ref, "resources_power") {
+                let mut local_issues = Vec::new();
+                let summary = probes::run_resource_power_probe(sys_arc, &mut local_issues);
+                (summary, local_issues, 0usize)
+            } else {
+                skipped_probe("resources_power", "Resource & Power")
+            }
         });
 
-        let mut summaries = Vec::with_capacity(6);
-        let mut issues = Vec::new();
-        let mut benign_noise_filtered = 0usize;
+        let h2 = s.spawn(|| {
+            if probes::scope_enables_probe(scope_ref, "crash_dumps") {
+                let mut local_issues = Vec::new();
+                let (summary, _) = probes::run_crash_dump_probe(scope_ref, &mut local_issues);
+                (summary, local_issues, 0usize)
+            } else {
+                skipped_probe("crash_dumps", "Crash & Minidump Forensics")
+            }
+        });
 
-        for (summary, mut probe_issues, filtered) in results {
-            summaries.push(summary);
-            issues.append(&mut probe_issues);
-            benign_noise_filtered += filtered;
-        }
+        let h3 = s.spawn(|| {
+            if probes::scope_enables_probe(scope_ref, "event_intelligence") {
+                let mut local_issues = Vec::new();
+                let (summary, filtered) =
+                    probes::run_event_intelligence_probe(dump_enabled_val, &mut local_issues);
+                (summary, local_issues, filtered)
+            } else {
+                skipped_probe("event_intelligence", "Event Log Intelligence")
+            }
+        });
 
-        Ok(finalize_issue_report(
-            &normalized_scope,
-            summaries,
-            issues,
-            benign_noise_filtered,
-        ))
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
+        let h4 = s.spawn(|| {
+            if probes::scope_enables_probe(scope_ref, "drivers_services") {
+                let mut local_issues = Vec::new();
+                let summary = probes::run_drivers_services_probe(&mut local_issues);
+                (summary, local_issues, 0usize)
+            } else {
+                skipped_probe("drivers_services", "Drivers & Critical Services")
+            }
+        });
+
+        let h5 = s.spawn(|| {
+            if probes::scope_enables_probe(scope_ref, "hardware_thermals") {
+                let mut local_issues = Vec::new();
+                let summary = probes::run_hardware_thermal_probe(&mut local_issues);
+                (summary, local_issues, 0usize)
+            } else {
+                skipped_probe("hardware_thermals", "Hardware, S.M.A.R.T. & Thermals")
+            }
+        });
+
+        let h6 = s.spawn(|| {
+            if probes::scope_enables_probe(scope_ref, "network_dns") {
+                let mut local_issues = Vec::new();
+                let summary = probes::run_network_dns_probe(&mut local_issues);
+                (summary, local_issues, 0usize)
+            } else {
+                skipped_probe("network_dns", "Network & DNS Connectivity")
+            }
+        });
+
+        [
+            h1.join().unwrap_or_else(|_| skipped_probe("resources_power", "Resource & Power")),
+            h2.join().unwrap_or_else(|_| skipped_probe("crash_dumps", "Crash & Minidump Forensics")),
+            h3.join().unwrap_or_else(|_| skipped_probe("event_intelligence", "Event Log Intelligence")),
+            h4.join().unwrap_or_else(|_| skipped_probe("drivers_services", "Drivers & Critical Services")),
+            h5.join().unwrap_or_else(|_| skipped_probe("hardware_thermals", "Hardware, S.M.A.R.T. & Thermals")),
+            h6.join().unwrap_or_else(|_| skipped_probe("network_dns", "Network & DNS Connectivity")),
+        ]
+    });
+
+    let mut summaries = Vec::with_capacity(6);
+    let mut issues = Vec::new();
+    let mut benign_noise_filtered = 0usize;
+
+    for (summary, mut probe_issues, filtered) in results {
+        summaries.push(summary);
+        issues.append(&mut probe_issues);
+        benign_noise_filtered += filtered;
+    }
+
+    finalize_issue_report(
+        &normalized_scope,
+        summaries,
+        issues,
+        benign_noise_filtered,
+    )
+}
+
+#[tauri::command]
+pub async fn run_issue_analysis(
+    scope: String,
+    system: State<'_, Arc<Mutex<System>>>,
+) -> Result<IssueAnalysisReport, String> {
+    let sys_arc = Arc::clone(&system);
+    tokio::task::spawn_blocking(move || Ok(run_issue_analysis_sync(&scope, &sys_arc)))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[cfg(test)]

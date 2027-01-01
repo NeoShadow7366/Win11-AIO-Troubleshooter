@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod ai_diagnostics;
 pub mod app_history;
 pub mod app_insights;
 pub mod bsod_analyzer;

@@ -329,6 +329,21 @@ pub fn run() {
             commands::smart_alerts::get_default_alert_rules,
             // ─── Crash Timeline ───
             commands::crash_timeline::get_crash_timeline,
+            // ─── Local AI Diagnostics Hub ───
+            commands::ai_diagnostics::detect_local_ai,
+            commands::ai_diagnostics::install_ollama,
+            commands::ai_diagnostics::start_ollama_service,
+            commands::ai_diagnostics::pull_ollama_model,
+            commands::ai_diagnostics::cancel_ollama_pull,
+            commands::ai_diagnostics::run_ai_diagnostic_scan,
+            commands::ai_diagnostics::cancel_ai_diagnostic_scan,
+            commands::ai_diagnostics::ask_ai_followup,
+            commands::ai_diagnostics::get_ai_scan_history,
+            commands::ai_diagnostics::get_ai_scan_report,
+            commands::ai_diagnostics::clear_ai_history,
+            commands::ai_diagnostics::get_muted_patterns,
+            commands::ai_diagnostics::mute_ai_pattern,
+            commands::ai_diagnostics::unmute_ai_pattern,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

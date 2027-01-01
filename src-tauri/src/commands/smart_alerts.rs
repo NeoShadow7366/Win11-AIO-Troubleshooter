@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sysinfo::{Disks, System};
 
+use crate::commands::ai_diagnostics::ai_inference_active;
 use crate::utils::cache::TtlCache;
 use crate::utils::powershell::run_powershell;
 
@@ -287,6 +288,68 @@ fn check_new_minidump() -> Option<String> {
     val
 }
 
+fn evaluate_rule_with_metrics(
+    rule: &AlertRule,
+    cpu_pct: f64,
+    ram_used: f64,
+    ram_total: f64,
+    now: u64,
+    inference_active: bool,
+) -> Option<FiredAlert> {
+    if !rule.enabled {
+        return None;
+    }
+    if inference_active && matches!(rule.category.as_str(), "cpu" | "ram") {
+        return None;
+    }
+
+    let ram_pct = if ram_total > 0.0 {
+        (ram_used / ram_total) * 100.0
+    } else {
+        0.0
+    };
+
+    match rule.category.as_str() {
+        "cpu" if cpu_pct >= rule.threshold => Some(FiredAlert {
+            rule_id: rule.id.clone(),
+            category: "cpu".into(),
+            severity: if cpu_pct >= 95.0 {
+                "critical".into()
+            } else {
+                "warning".into()
+            },
+            title: "High CPU Usage".into(),
+            message: format!(
+                "CPU at {:.0}% (threshold: {:.0}%)",
+                cpu_pct, rule.threshold
+            ),
+            timestamp: now,
+            value: cpu_pct,
+            threshold: rule.threshold,
+        }),
+        "ram" if ram_pct >= rule.threshold => Some(FiredAlert {
+            rule_id: rule.id.clone(),
+            category: "ram".into(),
+            severity: if ram_pct >= 95.0 {
+                "critical".into()
+            } else {
+                "warning".into()
+            },
+            title: "High Memory Usage".into(),
+            message: format!(
+                "RAM at {:.0}% ({:.1} GB used, threshold: {:.0}%)",
+                ram_pct,
+                ram_used / 1_073_741_824.0,
+                rule.threshold
+            ),
+            timestamp: now,
+            value: ram_pct,
+            threshold: rule.threshold,
+        }),
+        _ => None,
+    }
+}
+
 // ─── Main command ───
 
 #[tauri::command]
@@ -314,6 +377,7 @@ pub async fn check_alerts(
     };
 
     let now = now_secs();
+    let inference_active = ai_inference_active();
     let mut fired: Vec<FiredAlert> = vec![];
 
     for rule in &rules {
@@ -322,48 +386,16 @@ pub async fn check_alerts(
         }
 
         match rule.category.as_str() {
-            "cpu" => {
-                if cpu_pct >= rule.threshold {
-                    fired.push(FiredAlert {
-                        rule_id: rule.id.clone(),
-                        category: "cpu".into(),
-                        severity: if cpu_pct >= 95.0 {
-                            "critical".into()
-                        } else {
-                            "warning".into()
-                        },
-                        title: "High CPU Usage".into(),
-                        message: format!(
-                            "CPU at {:.0}% (threshold: {:.0}%)",
-                            cpu_pct, rule.threshold
-                        ),
-                        timestamp: now,
-                        value: cpu_pct,
-                        threshold: rule.threshold,
-                    });
-                }
-            }
-            "ram" => {
-                if ram_pct >= rule.threshold {
-                    fired.push(FiredAlert {
-                        rule_id: rule.id.clone(),
-                        category: "ram".into(),
-                        severity: if ram_pct >= 95.0 {
-                            "critical".into()
-                        } else {
-                            "warning".into()
-                        },
-                        title: "High Memory Usage".into(),
-                        message: format!(
-                            "RAM at {:.0}% ({:.1} GB used, threshold: {:.0}%)",
-                            ram_pct,
-                            ram_used / 1_073_741_824.0,
-                            rule.threshold
-                        ),
-                        timestamp: now,
-                        value: ram_pct,
-                        threshold: rule.threshold,
-                    });
+            "cpu" | "ram" => {
+                if let Some(alert) = evaluate_rule_with_metrics(
+                    rule,
+                    cpu_pct,
+                    ram_used,
+                    ram_total,
+                    now,
+                    inference_active,
+                ) {
+                    fired.push(alert);
                 }
             }
             "disk" => {
@@ -483,5 +515,42 @@ mod tests {
         assert_eq!(found.as_deref(), Some("041526-12345-01.dmp"));
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_cpu_and_ram_alerts_suppressed_during_ai_inference() {
+        use crate::commands::ai_diagnostics::types::AiInferenceGuard;
+
+        let rules = AlertRule::defaults();
+        let cpu_rule = rules.iter().find(|r| r.category == "cpu").expect("cpu rule");
+        let ram_rule = rules.iter().find(|r| r.category == "ram").expect("ram rule");
+
+        // When AI inference is inactive, 96% CPU and 95% RAM fire alerts.
+        assert!(!ai_inference_active());
+        assert!(
+            evaluate_rule_with_metrics(cpu_rule, 96.0, 9.5, 10.0, 1000, ai_inference_active())
+                .is_some()
+        );
+        assert!(
+            evaluate_rule_with_metrics(ram_rule, 96.0, 9.5, 10.0, 1000, ai_inference_active())
+                .is_some()
+        );
+
+        // When AI_INFERENCE_ACTIVE is true, cpu & ram rules must be suppressed.
+        {
+            let _guard = AiInferenceGuard::acquire();
+            assert!(ai_inference_active());
+            assert!(
+                evaluate_rule_with_metrics(cpu_rule, 98.0, 9.8, 10.0, 1000, ai_inference_active())
+                    .is_none()
+            );
+            assert!(
+                evaluate_rule_with_metrics(ram_rule, 98.0, 9.8, 10.0, 1000, ai_inference_active())
+                    .is_none()
+            );
+        }
+
+        // Guard dropped -> back to false
+        assert!(!ai_inference_active());
     }
 }

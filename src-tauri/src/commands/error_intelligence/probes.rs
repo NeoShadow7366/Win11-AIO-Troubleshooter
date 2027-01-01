@@ -102,7 +102,7 @@ fn is_protected_service(name: &str) -> bool {
     PROTECTED_SERVICE_NAMES.contains(&lower.as_str())
 }
 
-pub(super) fn is_benign_event_noise(provider: &str, event_id: u32) -> bool {
+pub fn is_benign_event_noise(provider: &str, event_id: u32) -> bool {
     let p = provider.to_ascii_lowercase();
     (event_id == 10016 && (p.contains("dcom") || p.contains("distributedcom")))
         || (event_id == 2 && p.contains("eventtracing"))
