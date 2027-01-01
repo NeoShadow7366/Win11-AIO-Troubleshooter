@@ -678,4 +678,157 @@ describe("AiDiagnostics Hub & Components", () => {
       expect(screen.getByText(/Local AI Provider \(Loopback-Only\)/i)).toBeInTheDocument();
     });
   });
+
+  it("shows readiness pill and actionable Setup Needed banners for ollama_stopped and ollama_missing", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_SETTINGS,
+        aiDiagnosticsEnabled: true,
+        aiConsentAccepted: true,
+        aiAutoStartOllama: false,
+      })
+    );
+    vi.mocked(api.aiDiagnostics.detectLocalAi).mockResolvedValueOnce(
+      makeLocalStatus("ollama_stopped")
+    );
+    vi.mocked(api.aiDiagnostics.startOllamaService).mockResolvedValueOnce(
+      makeLocalStatus("ready")
+    );
+
+    const { unmount } = render(
+      <AiDiagnosticsProvider>
+        <AiDiagnostics />
+      </AiDiagnosticsProvider>
+    );
+
+    expect(await screen.findByText(/Action Needed · Ollama Stopped/i)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Setup Required" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Start Ollama Now/i }));
+    await waitFor(() => {
+      expect(api.aiDiagnostics.startOllamaService).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByText(/AI Ready ·/i)).toBeInTheDocument();
+    unmount();
+
+    vi.mocked(api.aiDiagnostics.detectLocalAi).mockResolvedValueOnce(
+      makeLocalStatus("ollama_missing")
+    );
+
+    render(
+      <AiDiagnosticsProvider>
+        <AiDiagnostics />
+      </AiDiagnosticsProvider>
+    );
+
+    expect(await screen.findByText(/Action Needed · Ollama Missing/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Install Ollama \(winget\)/i })
+    ).toBeInTheDocument();
+  });
+
+  it("pre-populates all 8 canonical scan steps, progress bar, and Happening Now banner while scanning", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_SETTINGS,
+        aiDiagnosticsEnabled: true,
+        aiConsentAccepted: true,
+        aiSelectedModel: "gemma3:4b",
+      })
+    );
+    vi.mocked(api.aiDiagnostics.detectLocalAi).mockResolvedValue(makeLocalStatus("ready"));
+
+    let resolveScan!: (report: AiDiagnosticReport) => void;
+    vi.mocked(api.aiDiagnostics.runAiDiagnosticScan).mockImplementation(async (_cfg, onProgress) => {
+      onProgress?.({
+        step_index: 1,
+        total_steps: 8,
+        step_id: "hardware_resources",
+        title: "Hardware, RAM, GPU & Disk Health",
+        detail: "Sampling CPU, RAM, GPU VRAM, and SMART health...",
+        status: "running",
+        elapsed_ms: 120,
+        counts: null,
+      });
+      return new Promise<AiDiagnosticReport>((resolve) => {
+        resolveScan = resolve;
+      });
+    });
+
+    render(
+      <AiDiagnosticsProvider>
+        <AiDiagnostics />
+      </AiDiagnosticsProvider>
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Run Quick Check/i })[0]);
+
+    expect(
+      await screen.findByRole("progressbar", { name: "Diagnostic scan progress" })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Happening Now:/i)).toBeInTheDocument();
+    // All 8 canonical steps visible even though only step 1 was emitted so far
+    expect(screen.getByText("1/8")).toBeInTheDocument();
+    expect(screen.getByText("8/8")).toBeInTheDocument();
+    expect(screen.getAllByText(/Waiting for earlier steps/i).length).toBeGreaterThanOrEqual(7);
+
+    resolveScan(makeReport());
+    expect(await screen.findByText("Deterministic System Statistics")).toBeInTheDocument();
+  });
+
+  it("shows live thinking bubble while a scoped follow-up question is pending", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_SETTINGS,
+        aiDiagnosticsEnabled: true,
+        aiConsentAccepted: true,
+        aiSelectedModel: "gemma3:4b",
+      })
+    );
+    vi.mocked(api.aiDiagnostics.detectLocalAi).mockResolvedValue(makeLocalStatus("ready"));
+    vi.mocked(api.aiDiagnostics.runAiDiagnosticScan).mockResolvedValue(makeReport());
+
+    let resolveFollowup!: (resp: {
+      answer: string;
+      cited_evidence_ids: string[];
+      blocked_by_guardrail: boolean;
+    }) => void;
+    vi.mocked(api.aiDiagnostics.askAiFollowup).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFollowup = resolve;
+        })
+    );
+
+    render(
+      <AiDiagnosticsProvider>
+        <AiDiagnostics />
+      </AiDiagnosticsProvider>
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Run Quick Check/i })[0]);
+    expect(await screen.findByText("Deterministic System Statistics")).toBeInTheDocument();
+
+    const input = screen.getByLabelText("Follow-up question");
+    fireEvent.change(input, { target: { value: "Is my NVMe drive failing?" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Send$/i }));
+
+    expect(await screen.findByText("Is my NVMe drive failing?")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Local AI is reading your scrubbed Evidence Dossier/i)
+    ).toBeInTheDocument();
+
+    resolveFollowup({
+      answer: "Yes, E01 indicates rising NVMe read errors.",
+      cited_evidence_ids: ["E01"],
+      blocked_by_guardrail: false,
+    });
+
+    expect(
+      await screen.findByText("Yes, E01 indicates rising NVMe read errors.")
+    ).toBeInTheDocument();
+  });
 });

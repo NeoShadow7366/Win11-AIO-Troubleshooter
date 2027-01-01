@@ -125,7 +125,7 @@ export default function ExportButton() {
         type="button"
         onClick={handleExport}
         disabled={generating}
-        className="flex items-center gap-1.5 h-7 px-2.5 rounded-l-lg text-[11.5px] font-medium
+        className="flex items-center gap-1.5 h-7 px-2.5 rounded-l-lg text-[11.5px] font-medium whitespace-nowrap shrink-0
                    bg-accent/10 text-accent/90 hover:bg-accent/20 hover:text-accent
                    disabled:opacity-50 transition-all duration-200 border border-accent/20"
         title={

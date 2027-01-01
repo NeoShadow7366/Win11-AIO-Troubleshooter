@@ -27,10 +27,12 @@ import {
   ChevronRight,
   X,
   Sparkles,
+  Loader2,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import FeatureGuide from "./FeatureGuide";
 import { useTheme } from "./Layout";
+import { useAiDiagnostics } from "../contexts/AiDiagnosticsContext";
 import { HUB_ROUTE_ALIASES, type NavigationIntentInput } from "../hooks/useNavigationIntent";
 import { APP_FALLBACK_VERSION } from "../config/version";
 
@@ -250,6 +252,15 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
   const userToggledCollapseRef = useRef(false);
   const [filterQuery, setFilterQuery] = useState("");
   const { theme, toggleTheme } = useTheme();
+  const {
+    isScanning: aiScanning,
+    installingOllama: aiInstalling,
+    startingOllama: aiStarting,
+    pullingModel: aiPulling,
+    localAiStatus,
+  } = useAiDiagnostics();
+  const aiBusy = aiScanning || aiInstalling || aiStarting || Boolean(aiPulling);
+  const aiNeedsSetup = Boolean(localAiStatus && localAiStatus.state !== "ready");
   const [appVersion, setAppVersion] = useState("...");
 
   // Pinned items (automatically normalized if legacy tool IDs were saved)
@@ -427,7 +438,29 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
             </span>
 
             {/* Label */}
-            {!collapsed && <span className="truncate flex-1 text-left pr-5">{item.label}</span>}
+            {!collapsed && (
+              <span className={`truncate flex-1 text-left ${item.id === "aidiagnostics" && (aiBusy || aiNeedsSetup) ? "pr-9" : "pr-5"}`}>
+                {item.label}
+              </span>
+            )}
+
+            {/* Live activity or setup-needed indicator for AI Diagnostics (aria-hidden preserves nav label) */}
+            {item.id === "aidiagnostics" && aiBusy && (
+              <Loader2
+                aria-hidden="true"
+                className={`absolute ${
+                  collapsed ? "top-1.5 right-1.5" : "right-8"
+                } w-3 h-3 animate-spin text-accent shrink-0 pointer-events-none`}
+              />
+            )}
+            {item.id === "aidiagnostics" && !aiBusy && aiNeedsSetup && (
+              <span
+                aria-hidden="true"
+                className={`absolute ${
+                  collapsed ? "top-2 right-2" : "right-8"
+                } w-2 h-2 rounded-full bg-warning shrink-0 pointer-events-none`}
+              />
+            )}
 
             {/* Hover glow */}
             {active && (

@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Circle,
   Clock,
   Download,
   EyeOff,
@@ -32,7 +33,10 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useAiDiagnostics } from "../contexts/AiDiagnosticsContext";
+import {
+  CANONICAL_AI_SCAN_STEPS,
+  useAiDiagnostics,
+} from "../contexts/AiDiagnosticsContext";
 import { useNavigate } from "../contexts/AppContexts";
 import { useSettings } from "../hooks/useSettings";
 import { useNavigationIntent } from "../hooks/useNavigationIntent";
@@ -225,7 +229,14 @@ export default function AiDiagnostics() {
   const { showToast } = useToast();
 
   const {
+    localAiStatus,
+    detectingLocalAi,
+    installingOllama,
+    startingOllama,
+    pullingModel,
+    pullProgress,
     isScanning,
+    scanStartedAt,
     scanMode,
     scanProgress,
     currentReport,
@@ -233,8 +244,12 @@ export default function AiDiagnostics() {
     mutedPatterns,
     followupHistory,
     askingFollowup,
+    pendingFollowupQuestion,
     error,
     clearError,
+    refreshLocalAi,
+    installOllama,
+    startOllamaService,
     runScan,
     cancelScan,
     loadHistory,
@@ -249,6 +264,9 @@ export default function AiDiagnostics() {
   const isOptedIn = settings.aiDiagnosticsEnabled && settings.aiConsentAccepted;
   const [showSetupWizard, setShowSetupWizard] = useState(() => !isOptedIn);
   const prevOptedInRef = useRef(isOptedIn);
+  const didAutoDetectRef = useRef(false);
+  const [scanElapsedSec, setScanElapsedSec] = useState(0);
+  const [followupElapsedSec, setFollowupElapsedSec] = useState(0);
   const [dossierOpen, setDossierOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [mutedOpen, setMutedOpen] = useState(false);
@@ -269,6 +287,51 @@ export default function AiDiagnostics() {
     }
     prevOptedInRef.current = isOptedIn;
   }, [isOptedIn, isScanning, currentReport, scanProgress.length]);
+
+  // Auto-check local AI readiness once when opening the Hub while opted-in
+  const shouldRenderSetupPreview =
+    showSetupWizard || (!isOptedIn && !isScanning && !currentReport && scanProgress.length === 0);
+  useEffect(() => {
+    if (
+      !isOptedIn ||
+      shouldRenderSetupPreview ||
+      localAiStatus ||
+      detectingLocalAi ||
+      didAutoDetectRef.current
+    ) {
+      return;
+    }
+    didAutoDetectRef.current = true;
+    void refreshLocalAi();
+  }, [isOptedIn, shouldRenderSetupPreview, localAiStatus, detectingLocalAi, refreshLocalAi]);
+
+  // Live elapsed timer for active scan
+  useEffect(() => {
+    if (!isScanning) {
+      setScanElapsedSec(0);
+      return;
+    }
+    const base = scanStartedAt ?? Date.now();
+    const tick = () => {
+      setScanElapsedSec(Math.max(0, Math.floor((Date.now() - base) / 1000)));
+    };
+    tick();
+    const id = window.setInterval(tick, 250);
+    return () => window.clearInterval(id);
+  }, [isScanning, scanStartedAt]);
+
+  // Live elapsed timer for follow-up Q&A
+  useEffect(() => {
+    if (!askingFollowup) {
+      setFollowupElapsedSec(0);
+      return;
+    }
+    const base = Date.now();
+    const id = window.setInterval(() => {
+      setFollowupElapsedSec(Math.max(0, Math.floor((Date.now() - base) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [askingFollowup]);
 
   // Handle cross-hub navigation intents:
   // 1) Command Palette action-ai-quick-scan -> { toolId: "run-quick" }
@@ -372,6 +435,115 @@ export default function AiDiagnostics() {
     Boolean(settings.aiSelectedModel || currentReport?.model_used) &&
     turnsRemaining > 0;
 
+  // Build readiness status pill metadata
+  const readinessPill = (() => {
+    if (detectingLocalAi) {
+      return {
+        label: "Checking Local AI...",
+        className: "bg-accent/15 text-accent border-accent/30",
+        spinning: true,
+      };
+    }
+    if (!isOptedIn) {
+      return {
+        label: "Setup Needed · AI Off",
+        className: "bg-warning/15 text-warning border-warning/30",
+        spinning: false,
+      };
+    }
+    if (localAiStatus?.state === "ollama_missing") {
+      return {
+        label: "Action Needed · Ollama Missing",
+        className: "bg-warning/15 text-warning border-warning/30",
+        spinning: false,
+      };
+    }
+    if (localAiStatus?.state === "ollama_stopped") {
+      return settings.aiAutoStartOllama
+        ? {
+            label: "Ollama Sleeping · Auto-Start On",
+            className: "bg-accent/15 text-accent border-accent/30",
+            spinning: false,
+          }
+        : {
+            label: "Action Needed · Ollama Stopped",
+            className: "bg-warning/15 text-warning border-warning/30",
+            spinning: false,
+          };
+    }
+    if (localAiStatus?.state === "no_models") {
+      return {
+        label: "Action Needed · No Model",
+        className: "bg-warning/15 text-warning border-warning/30",
+        spinning: false,
+      };
+    }
+    if (localAiStatus?.state === "ready") {
+      const modelLabel =
+        settings.aiSelectedModel || localAiStatus.installed_models[0]?.name || "Local";
+      return {
+        label: `AI Ready · ${modelLabel}`,
+        className: "bg-success/15 text-success border-success/30",
+        spinning: false,
+      };
+    }
+    return null;
+  })();
+
+  // Merge canonical 8 steps with live emitted events so upcoming steps are always visible
+  const progressByIndex = new Map(scanProgress.map((e) => [e.step_index, e]));
+  const mergedSteps = CANONICAL_AI_SCAN_STEPS.map((tpl) => {
+    const emitted = progressByIndex.get(tpl.step_index);
+    if (emitted) return emitted;
+    return {
+      step_index: tpl.step_index,
+      total_steps: 8,
+      step_id: tpl.step_id,
+      title: tpl.title,
+      detail: "Waiting for earlier steps...",
+      status: "pending",
+      elapsed_ms: 0,
+      counts: null,
+    };
+  });
+  const completedStepsCount = mergedSteps.filter(
+    (s) =>
+      s.status === "done" ||
+      s.status === "skipped" ||
+      s.status === "warning" ||
+      s.status === "error"
+  ).length;
+  const runningSteps = mergedSteps.filter((s) => s.status === "running");
+  const progressPercent = Math.round((completedStepsCount / 8) * 100);
+  const formattedElapsed = `${Math.floor(scanElapsedSec / 60)}:${String(
+    scanElapsedSec % 60
+  ).padStart(2, "0")}`;
+  const activeStepDisplayCount = Math.min(8, completedStepsCount + (runningSteps.length > 0 ? 1 : 0));
+
+  const happeningNowMessage = (() => {
+    if (runningSteps.length === 0) {
+      return isScanning
+        ? "Initializing diagnostic pipeline and checking privileges..."
+        : "Pipeline finished.";
+    }
+    const hasParallelCollectors = runningSteps.filter((s) => s.step_index <= 5).length >= 2;
+    if (hasParallelCollectors) {
+      return `Collecting ${runningSteps.length} system telemetry sources in parallel (Hardware, Health, Crashes, Events, Security)...`;
+    }
+    const current = runningSteps[0];
+    if (current.step_index === 7) {
+      return "Running local AI model — first run may take 10–30 seconds while the model loads into memory...";
+    }
+    return `${current.title}: ${current.detail}`;
+  })();
+
+  const hasSetupActionBanner =
+    !isScanning &&
+    (!isOptedIn ||
+      localAiStatus?.state === "ollama_missing" ||
+      (localAiStatus?.state === "ollama_stopped" && !settings.aiAutoStartOllama) ||
+      localAiStatus?.state === "no_models");
+
   return (
     <div className="flex flex-col gap-5 h-full overflow-y-auto pb-8 animate-fade-in">
       {/* Top Action Toolbar */}
@@ -381,9 +553,19 @@ export default function AiDiagnostics() {
             <Sparkles className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-[14px] font-semibold text-text-primary truncate">
-              Local AI Diagnostics Hub
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-[14px] font-semibold text-text-primary truncate">
+                Local AI Diagnostics Hub
+              </h2>
+              {readinessPill && (
+                <span
+                  className={`inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full font-semibold border shrink-0 ${readinessPill.className}`}
+                >
+                  {readinessPill.spinning && <Loader2 className="w-3 h-3 animate-spin" />}
+                  <span>{readinessPill.label}</span>
+                </span>
+              )}
+            </div>
             <p className="text-[11.5px] text-text-secondary truncate">
               {isOptedIn
                 ? `Provider: ${settings.aiProviderKind === "ollama" ? "Ollama" : "OpenAI-Compatible"} · Model: ${settings.aiSelectedModel || "Auto"}`
@@ -506,6 +688,113 @@ export default function AiDiagnostics() {
         </div>
       </div>
 
+      {/* Live Background Setup Activity Banner (when running outside wizard) */}
+      {(installingOllama || startingOllama || Boolean(pullingModel)) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-accent/10 border border-accent/30 text-[12.5px] text-text-primary animate-fade-in"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Loader2 className="w-4 h-4 animate-spin text-accent shrink-0" />
+            <span className="truncate">
+              {installingOllama
+                ? "Installing Ollama via winget — downloading and running installer (typically 1–3 min)..."
+                : startingOllama
+                  ? "Starting local Ollama service and waiting for 127.0.0.1 to respond..."
+                  : `Pulling model ${pullingModel}${
+                      pullProgress?.percent != null && pullProgress.percent > 0
+                        ? ` (${pullProgress.percent.toFixed(0)}%)`
+                        : "..."
+                    }`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowSetupWizard(true)}
+            className="text-[11.5px] font-medium text-accent hover:underline shrink-0"
+          >
+            View Setup Progress
+          </button>
+        </div>
+      )}
+
+      {/* Actionable Setup Needed Banner */}
+      {hasSetupActionBanner && !installingOllama && !startingOllama && !pullingModel && (
+        <div
+          role="region"
+          aria-label="Setup Required"
+          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-warning/10 border border-warning/30 animate-fade-in"
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <span className="text-[13px] font-semibold text-text-primary block">
+                {!isOptedIn
+                  ? "Local AI Is Currently Off (Deterministic-Only Mode)"
+                  : localAiStatus?.state === "ollama_missing"
+                    ? "Ollama Is Not Installed — Setup Required"
+                    : localAiStatus?.state === "ollama_stopped"
+                      ? "Ollama Is Installed but Stopped"
+                      : "No Local AI Model Downloaded Yet"}
+              </span>
+              <span className="text-[12px] text-text-secondary block mt-0.5">
+                {!isOptedIn
+                  ? "Scans run deterministic rules only until you opt in and configure a local provider."
+                  : localAiStatus?.state === "ollama_missing"
+                    ? "Install Ollama via winget or switch to LM Studio / OpenAI-Compatible Localhost to enable AI analysis."
+                    : localAiStatus?.state === "ollama_stopped"
+                      ? "Start Ollama to run AI-assisted reasoning, or enable Auto-Start Ollama in Setup."
+                      : "Download a hardware-matched model in the Setup Wizard to enable AI-assisted reasoning."}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isOptedIn && localAiStatus?.state === "ollama_missing" && (
+              <button
+                type="button"
+                onClick={() => void installOllama()}
+                disabled={installingOllama}
+                className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-semibold bg-accent text-on-accent hover:bg-accent-hover disabled:opacity-50 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Install Ollama (winget)</span>
+              </button>
+            )}
+            {isOptedIn && localAiStatus?.state === "ollama_stopped" && (
+              <button
+                type="button"
+                onClick={() => void startOllamaService()}
+                disabled={startingOllama}
+                className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-semibold bg-accent text-on-accent hover:bg-accent-hover disabled:opacity-50 transition-colors"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>Start Ollama Now</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowSetupWizard(true)}
+              className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-semibold transition-colors ${
+                !isOptedIn || localAiStatus?.state === "no_models"
+                  ? "bg-accent text-on-accent hover:bg-accent-hover"
+                  : "bg-surface border border-border text-text-primary hover:bg-surface-hover"
+              }`}
+            >
+              <Settings2 className="w-3.5 h-3.5" />
+              <span>
+                {!isOptedIn
+                  ? "Open Local AI Setup"
+                  : localAiStatus?.state === "no_models"
+                    ? "Download a Model"
+                    : "Open Setup Wizard"}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Error Alert */}
       {error && (
         <div
@@ -606,83 +895,145 @@ export default function AiDiagnostics() {
           aria-label="Live Scan Progress"
           className="glass-panel p-4 flex flex-col gap-3 animate-fade-in"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               {isScanning ? (
-                <Loader2 className="w-4 h-4 animate-spin text-accent" />
+                <Loader2 className="w-4 h-4 animate-spin text-accent shrink-0" />
               ) : (
-                <CheckCircle2 className="w-4 h-4 text-success" />
+                <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
               )}
-              <h3 className="text-[13px] font-semibold text-text-primary">
+              <h3 className="text-[13px] font-semibold text-text-primary truncate">
                 {isScanning
                   ? `Running 8-Step Diagnostic Pipeline (${scanMode === "full" ? "Full Deep Scan" : "Quick Check"})...`
                   : "Scan Pipeline Progress"}
               </h3>
             </div>
 
-            {isScanning && (
-              <button
-                type="button"
-                onClick={() => void cancelScan()}
-                className="flex items-center gap-1.5 h-7 px-3 rounded-lg text-[11.5px] font-medium bg-danger/15 text-danger border border-danger/25 hover:bg-danger/25 transition-colors"
-              >
-                <Ban className="w-3.5 h-3.5" />
-                <span>Cancel</span>
-              </button>
-            )}
+            <div className="flex items-center gap-2.5 shrink-0">
+              <span className="text-[11px] font-mono text-text-secondary">
+                Step {activeStepDisplayCount} of 8 · {progressPercent}%
+                {isScanning ? ` · Elapsed ${formattedElapsed}` : ""}
+              </span>
+              {isScanning && (
+                <button
+                  type="button"
+                  onClick={() => void cancelScan()}
+                  className="flex items-center gap-1.5 h-7 px-3 rounded-lg text-[11.5px] font-medium bg-danger/15 text-danger border border-danger/25 hover:bg-danger/25 transition-colors"
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                  <span>Cancel</span>
+                </button>
+              )}
+            </div>
           </div>
 
+          {/* Progress Bar */}
+          <div
+            role="progressbar"
+            aria-label="Diagnostic scan progress"
+            aria-valuenow={progressPercent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="h-2 w-full rounded-full bg-surface overflow-hidden border border-border/60"
+          >
+            <div
+              className="h-full bg-accent transition-all duration-300 rounded-full"
+              style={{ width: `${Math.max(isScanning ? 4 : 0, progressPercent)}%` }}
+            />
+          </div>
+
+          {/* Happening Now Live Callout */}
+          {isScanning && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg bg-accent/10 border border-accent/25 text-[12px] text-text-primary"
+            >
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-accent shrink-0" />
+              <div className="min-w-0">
+                <span className="font-semibold text-accent mr-1.5">Happening Now:</span>
+                <span>{happeningNowMessage}</span>
+              </div>
+            </div>
+          )}
+
+          {/* All 8 Canonical Steps */}
           <div className="flex flex-col gap-2">
-            {scanProgress.map((evt) => (
-              <div
-                key={evt.step_index}
-                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface border border-border"
-              >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-bg-card border border-border text-accent shrink-0">
-                    {evt.step_index}/{evt.total_steps}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[12.5px] font-medium text-text-primary">
-                        {evt.title}
-                      </span>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full uppercase font-semibold ${
-                          evt.status === "done"
-                            ? "bg-success/15 text-success"
-                            : evt.status === "warning"
-                              ? "bg-warning/15 text-warning"
-                              : evt.status === "error"
-                                ? "bg-danger/15 text-danger"
-                                : evt.status === "skipped"
-                                  ? "bg-surface text-text-tertiary"
-                                  : "bg-accent/15 text-accent"
-                        }`}
-                      >
-                        {evt.status}
-                      </span>
+            {mergedSteps.map((evt) => {
+              const isRunning = evt.status === "running";
+              const isPending = evt.status === "pending";
+              return (
+                <div
+                  key={evt.step_index}
+                  className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border transition-all ${
+                    isRunning
+                      ? "bg-accent/10 border-accent/40"
+                      : isPending
+                        ? "bg-surface/40 border-border/50 opacity-65"
+                        : "bg-surface border-border"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span className="shrink-0 flex items-center justify-center w-4 h-4">
+                      {isRunning ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" />
+                      ) : evt.status === "done" ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-success" />
+                      ) : evt.status === "warning" ? (
+                        <AlertTriangle className="w-3.5 h-3.5 text-warning" />
+                      ) : evt.status === "error" ? (
+                        <AlertCircle className="w-3.5 h-3.5 text-danger" />
+                      ) : (
+                        <Circle className="w-3.5 h-3.5 text-text-tertiary" />
+                      )}
+                    </span>
+                    <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-bg-card border border-border text-accent shrink-0">
+                      {evt.step_index}/{evt.total_steps}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[12.5px] font-medium text-text-primary">
+                          {evt.title}
+                        </span>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded-full uppercase font-semibold ${
+                            evt.status === "done"
+                              ? "bg-success/15 text-success"
+                              : evt.status === "warning"
+                                ? "bg-warning/15 text-warning"
+                                : evt.status === "error"
+                                  ? "bg-danger/15 text-danger"
+                                  : evt.status === "skipped" || isPending
+                                    ? "bg-surface text-text-tertiary"
+                                    : "bg-accent/15 text-accent"
+                          }`}
+                        >
+                          {evt.status}
+                        </span>
+                      </div>
+                      <p className="text-[11.5px] text-text-secondary truncate">{evt.detail}</p>
                     </div>
-                    <p className="text-[11.5px] text-text-secondary truncate">{evt.detail}</p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {evt.counts &&
+                      Object.entries(evt.counts).map(([k, v]) => (
+                        <span
+                          key={k}
+                          className="text-[10.5px] font-mono px-2 py-0.5 rounded bg-bg-card border border-border text-text-tertiary"
+                        >
+                          {k}: {v}
+                        </span>
+                      ))}
+                    {!isPending && (
+                      <span className="text-[11px] font-mono text-text-tertiary">
+                        {evt.elapsed_ms} ms
+                      </span>
+                    )}
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  {evt.counts &&
-                    Object.entries(evt.counts).map(([k, v]) => (
-                      <span
-                        key={k}
-                        className="text-[10.5px] font-mono px-2 py-0.5 rounded bg-bg-card border border-border text-text-tertiary"
-                      >
-                        {k}: {v}
-                      </span>
-                    ))}
-                  <span className="text-[11px] font-mono text-text-tertiary">
-                    {evt.elapsed_ms} ms
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -722,7 +1073,17 @@ export default function AiDiagnostics() {
 
       {/* Report Dashboard */}
       {currentReport && (
-        <>
+        <div
+          className={`flex flex-col gap-5 transition-opacity ${
+            isScanning ? "opacity-60 pointer-events-none" : ""
+          }`}
+        >
+          {isScanning && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface border border-border text-[11.5px] text-text-tertiary">
+              <Info className="w-3.5 h-3.5 shrink-0" />
+              <span>Previous scan shown below — new scan running above...</span>
+            </div>
+          )}
           {/* Status / Fallback / Guardrail Banner */}
           {(currentReport.ai_status !== "completed" ||
             currentReport.blocked_findings_count > 0 ||
@@ -1097,7 +1458,7 @@ export default function AiDiagnostics() {
               </div>
             )}
 
-            {turnsForReport.length > 0 && (
+            {(turnsForReport.length > 0 || (askingFollowup && pendingFollowupQuestion)) && (
               <div className="flex flex-col gap-2 max-h-[280px] overflow-y-auto">
                 {turnsForReport.map((turn, idx) => (
                   <div
@@ -1114,6 +1475,26 @@ export default function AiDiagnostics() {
                     <p className="whitespace-pre-wrap">{turn.content}</p>
                   </div>
                 ))}
+                {askingFollowup && pendingFollowupQuestion && (
+                  <>
+                    <div className="p-3 rounded-lg text-[12.5px] bg-accent/10 border border-accent/20 text-text-primary self-end max-w-[85%]">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-text-tertiary block mb-0.5">
+                        You
+                      </span>
+                      <p className="whitespace-pre-wrap">{pendingFollowupQuestion}</p>
+                    </div>
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="p-3 rounded-lg text-[12.5px] bg-surface border border-accent/30 text-text-secondary flex items-center gap-2"
+                    >
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-accent shrink-0" />
+                      <span>
+                        Local AI is reading your scrubbed Evidence Dossier... ({followupElapsedSec}s)
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
@@ -1161,7 +1542,7 @@ export default function AiDiagnostics() {
               </button>
             </form>
           </section>
-        </>
+        </div>
       )}
 
       {/* Inspect Evidence Dossier Drawer */}

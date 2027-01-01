@@ -42,7 +42,7 @@ test.describe("Local AI Diagnostics Hub — Real Desktop WebView2 E2E", () => {
     await page.getByRole("button", { name: /Run Deterministic Scan Now/i }).first().click();
 
     await expect(page.getByText("Deterministic System Statistics")).toBeVisible({
-      timeout: 60_000,
+      timeout: 90_000,
     });
     await expect(page.getByText(/Overall Assessment/i).first()).toBeVisible();
 

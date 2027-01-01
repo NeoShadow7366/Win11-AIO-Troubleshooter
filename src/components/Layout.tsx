@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo, useRef, useId, Suspen
 import { api } from "../api";
 import { open } from "@tauri-apps/plugin-shell";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ShieldAlert, ShieldCheck, X, Info, ArrowUpCircle, Search, ArrowRight, ClipboardList } from "lucide-react";
+import { ShieldAlert, ShieldCheck, X, Info, ArrowUpCircle, Search, ArrowRight, ClipboardList, Loader2 } from "lucide-react";
 import { useToast } from "./ToastProvider";
 import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import { checkForUpdates, type UpdateInfo } from "../utils/updateChecker";
@@ -360,6 +360,52 @@ function KeepAlivePages({
         );
       })}
     </>
+  );
+}
+
+function AiActivityHeaderPill({ onOpen }: { onOpen: () => void }) {
+  const {
+    isScanning,
+    installingOllama,
+    startingOllama,
+    pullingModel,
+    pullProgress,
+    scanProgress,
+  } = useAiDiagnostics();
+
+  const isActive = isScanning || installingOllama || startingOllama || Boolean(pullingModel);
+  if (!isActive) return null;
+
+  const completedSteps = scanProgress.filter(
+    (s) =>
+      s.status === "done" ||
+      s.status === "skipped" ||
+      s.status === "warning" ||
+      s.status === "error"
+  ).length;
+
+  let label = "AI Diagnostics Active";
+  if (isScanning) {
+    label = `AI Scan ${completedSteps}/8`;
+  } else if (installingOllama) {
+    label = "Installing Ollama...";
+  } else if (startingOllama) {
+    label = "Starting Ollama...";
+  } else if (pullingModel) {
+    const pct = pullProgress?.percent != null ? ` ${pullProgress.percent.toFixed(0)}%` : "";
+    label = `Pulling ${pullingModel}${pct}`;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      title="Open AI Diagnostics to view live progress"
+      className="flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[11.5px] font-medium border bg-accent/15 text-accent border-accent/30 hover:bg-accent/25 transition-all duration-150 shrink-0 animate-fade-in"
+    >
+      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+      <span className="truncate max-w-[180px]">{label}</span>
+    </button>
   );
 }
 
@@ -1082,7 +1128,10 @@ export default function Layout({
                   </div>
                 )}
               </div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2 shrink-0">
+                {/* Live AI Diagnostics Activity Pill */}
+                <AiActivityHeaderPill onOpen={() => handleNavigate("aidiagnostics")} />
+
                 {/* Active Playbook Toggle Pill */}
                 <PlaybookHeaderPill />
 
@@ -1090,16 +1139,16 @@ export default function Layout({
                 <button
                   type="button"
                   onClick={() => setCommandPaletteOpen(true)}
-                  className="flex items-center justify-between gap-2.5 h-8 px-3 lg:min-w-[240px] rounded-full text-[12px]
+                  className="flex items-center justify-between gap-2 h-8 px-3 xl:min-w-[220px] max-w-[240px] rounded-full text-[12px]
                              bg-surface border border-border text-text-secondary shadow-inner
                              hover:bg-surface-hover hover:border-accent/35 hover:text-text-primary
-                             transition-all duration-150"
+                             transition-all duration-150 shrink-0 whitespace-nowrap"
                   title="Search tools, processes, or type > for actions (Ctrl+K)"
                   aria-label="Open command palette (Ctrl+K)"
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <Search className="w-3.5 h-3.5 text-accent/80 shrink-0" />
-                    <span className="hidden lg:inline truncate">Search tools, processes, or &gt; actions...</span>
+                    <span className="hidden xl:inline truncate">Search tools, processes, or &gt; actions...</span>
                   </span>
                   <kbd className="text-[10.5px] font-mono text-text-tertiary bg-bg-card px-1.5 py-0.5 rounded border border-border shrink-0">
                     Ctrl+K
@@ -1111,30 +1160,30 @@ export default function Layout({
                   <button
                     type="button"
                     onClick={() => open(updateInfo.downloadUrl).catch(() => {})}
-                    className="flex items-center gap-1.5 h-7 px-3 rounded-lg text-[11px] font-medium
+                    className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0
                                bg-accent/10 text-accent border border-accent/20
                                hover:bg-accent/15 transition-all duration-200 animate-fade-in"
                     title={`Update to v${updateInfo.latestVersion}`}
                   >
-                    <ArrowUpCircle className="w-3.5 h-3.5" />
-                    v{updateInfo.latestVersion} Available
+                    <ArrowUpCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>v{updateInfo.latestVersion} Available</span>
                   </button>
                 )}
                 <ExportButton />
                 {adminChecked && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
                     {isAdmin ? (
                       <>
-                        <ShieldCheck className="w-3.5 h-3.5 text-success" />
+                        <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0" />
                         <span className="text-[11px] text-success font-medium">Admin</span>
                       </>
                     ) : (
                       <button
                         type="button"
                         onClick={() => setShowAdminPrompt(true)}
-                        className="flex items-center gap-1.5 text-warning hover:underline transition-colors"
+                        className="flex items-center gap-1.5 text-warning hover:underline transition-colors whitespace-nowrap shrink-0"
                       >
-                        <ShieldAlert className="w-3.5 h-3.5" />
+                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                         <span className="text-[11px] font-medium">Not Admin</span>
                       </button>
                     )}

@@ -115,6 +115,21 @@ export function mirrorFindingsToSmartAlerts(
   return newlyMirrored;
 }
 
+export const CANONICAL_AI_SCAN_STEPS: ReadonlyArray<{
+  step_index: number;
+  step_id: string;
+  title: string;
+}> = [
+  { step_index: 1, step_id: "hardware_resources", title: "Hardware, RAM, GPU & Disk Health" },
+  { step_index: 2, step_id: "health_score", title: "System Health Score & Power State" },
+  { step_index: 3, step_id: "crash_reliability", title: "BSOD Minidumps & Reliability History" },
+  { step_index: 4, step_id: "event_logs", title: "Deduplicated Event Logs (Noise Filtered)" },
+  { step_index: 5, step_id: "security_posture", title: "Defender, Firewall, Ports & Security Audit" },
+  { step_index: 6, step_id: "scrubber", title: "PII Redaction & Token-Budgeted Dossier" },
+  { step_index: 7, step_id: "llm_inference", title: "Local AI Reasoning" },
+  { step_index: 8, step_id: "validation", title: "Evidence Citation & Safety Guardrail Validation" },
+];
+
 export interface RunScanOptions {
   mode?: AiScanMode;
   deterministicOnly?: boolean;
@@ -132,6 +147,7 @@ export interface AiDiagnosticsContextValue {
   pullingModel: string | null;
   pullProgress: PullProgressEvent | null;
   isScanning: boolean;
+  scanStartedAt: number | null;
   scanMode: AiScanMode;
   setScanMode: (mode: AiScanMode) => void;
   scanProgress: AiProgressEvent[];
@@ -142,6 +158,7 @@ export interface AiDiagnosticsContextValue {
   mutedPatterns: MutedPatternEntry[];
   followupHistory: Record<string, AiFollowupTurn[]>;
   askingFollowup: boolean;
+  pendingFollowupQuestion: string | null;
   error: string | null;
   clearError: () => void;
   refreshLocalAi: (
@@ -178,6 +195,7 @@ export const AiDiagnosticsContext = createContext<AiDiagnosticsContextValue>({
   pullingModel: null,
   pullProgress: null,
   isScanning: false,
+  scanStartedAt: null,
   scanMode: "quick",
   setScanMode: () => {},
   scanProgress: [],
@@ -188,6 +206,7 @@ export const AiDiagnosticsContext = createContext<AiDiagnosticsContextValue>({
   mutedPatterns: [],
   followupHistory: {},
   askingFollowup: false,
+  pendingFollowupQuestion: null,
   error: null,
   clearError: () => {},
   refreshLocalAi: NOOP_ASYNC_NULL,
@@ -236,6 +255,7 @@ export function AiDiagnosticsProvider({ children }: { children: ReactNode }) {
     null
   );
   const [isScanning, setIsScanning] = useState(false);
+  const [scanStartedAt, setScanStartedAt] = useState<number | null>(null);
   const [scanMode, setScanMode] = useState<AiScanMode>("quick");
   const [scanProgress, setScanProgress] = useState<AiProgressEvent[]>([]);
   const [currentStep, setCurrentStep] = useState<AiProgressEvent | null>(null);
@@ -248,6 +268,9 @@ export function AiDiagnosticsProvider({ children }: { children: ReactNode }) {
     Record<string, AiFollowupTurn[]>
   >({});
   const [askingFollowup, setAskingFollowup] = useState(false);
+  const [pendingFollowupQuestion, setPendingFollowupQuestion] = useState<
+    string | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   const clearError = useCallback(() => setError(null), []);
@@ -426,6 +449,7 @@ export function AiDiagnosticsProvider({ children }: { children: ReactNode }) {
 
       setScanMode(mode);
       setIsScanning(true);
+      setScanStartedAt(Date.now());
       setScanProgress([]);
       setCurrentStep(null);
       setError(null);
@@ -457,7 +481,10 @@ export function AiDiagnosticsProvider({ children }: { children: ReactNode }) {
         if (mountedRef.current) setError(getErrorMessage(err));
         return null;
       } finally {
-        if (mountedRef.current) setIsScanning(false);
+        if (mountedRef.current) {
+          setIsScanning(false);
+          setScanStartedAt(null);
+        }
       }
     },
     [scanMode, loadHistory]
@@ -566,6 +593,7 @@ export function AiDiagnosticsProvider({ children }: { children: ReactNode }) {
       }
 
       setAskingFollowup(true);
+      setPendingFollowupQuestion(trimmed);
       setError(null);
       try {
         const response = await fn(
@@ -593,7 +621,10 @@ export function AiDiagnosticsProvider({ children }: { children: ReactNode }) {
         if (mountedRef.current) setError(getErrorMessage(err));
         return null;
       } finally {
-        if (mountedRef.current) setAskingFollowup(false);
+        if (mountedRef.current) {
+          setAskingFollowup(false);
+          setPendingFollowupQuestion(null);
+        }
       }
     },
     [followupHistory]
@@ -608,6 +639,7 @@ export function AiDiagnosticsProvider({ children }: { children: ReactNode }) {
       pullingModel,
       pullProgress,
       isScanning,
+      scanStartedAt,
       scanMode,
       setScanMode,
       scanProgress,
@@ -618,6 +650,7 @@ export function AiDiagnosticsProvider({ children }: { children: ReactNode }) {
       mutedPatterns,
       followupHistory,
       askingFollowup,
+      pendingFollowupQuestion,
       error,
       clearError,
       refreshLocalAi,
@@ -643,6 +676,7 @@ export function AiDiagnosticsProvider({ children }: { children: ReactNode }) {
       pullingModel,
       pullProgress,
       isScanning,
+      scanStartedAt,
       scanMode,
       scanProgress,
       currentStep,
@@ -651,6 +685,7 @@ export function AiDiagnosticsProvider({ children }: { children: ReactNode }) {
       mutedPatterns,
       followupHistory,
       askingFollowup,
+      pendingFollowupQuestion,
       error,
       clearError,
       refreshLocalAi,

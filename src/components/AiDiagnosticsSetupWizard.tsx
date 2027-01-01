@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-shell";
 import {
   AlertTriangle,
@@ -115,10 +115,18 @@ export default function AiDiagnosticsSetupWizard({
     settings.aiSelectedModel,
   ]);
 
-  // Detect Local AI automatically when entering Step 2
+  const localAiStatusRef = useRef(localAiStatus);
+  localAiStatusRef.current = localAiStatus;
+  const detectingLocalAiRef = useRef(detectingLocalAi);
+  detectingLocalAiRef.current = detectingLocalAi;
+
+  // Detect Local AI automatically when entering Step 2 (unless already checking or populated for this provider)
   useEffect(() => {
     if (step !== 2) return;
     if (!isLoopbackEndpoint(endpoint)) return;
+    if (detectingLocalAiRef.current) return;
+    const existing = localAiStatusRef.current;
+    if (existing && existing.provider_kind === providerKind) return;
     void refreshLocalAi(providerKind, endpoint);
   }, [step, providerKind, refreshLocalAi]);
 
@@ -554,26 +562,78 @@ export default function AiDiagnosticsSetupWizard({
           )}
 
           {/* 4-State Detection Panel */}
-          {detectingLocalAi && !localAiStatus && (
-            <div className="rounded-xl bg-surface border border-border p-4 flex items-center gap-2.5 text-[12.5px] text-text-secondary">
-              <Loader2 className="w-4 h-4 animate-spin text-accent" />
-              <span>Detecting local AI runtime and hardware tier...</span>
+          {detectingLocalAi && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl bg-accent/10 border border-accent/25 p-3.5 flex items-center gap-2.5 text-[12.5px] text-text-primary"
+            >
+              <Loader2 className="w-4 h-4 animate-spin text-accent shrink-0" />
+              <span>
+                {localAiStatus
+                  ? "Re-checking local endpoint and hardware capabilities..."
+                  : "Detecting local AI runtime and hardware tier..."}
+              </span>
+            </div>
+          )}
+
+          {installingOllama && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl bg-accent/10 border border-accent/30 p-4 flex items-start gap-3"
+            >
+              <Loader2 className="w-4 h-4 animate-spin text-accent shrink-0 mt-0.5" />
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[13px] font-semibold text-text-primary">
+                  Installing Ollama via winget...
+                </span>
+                <span className="text-[12px] text-text-secondary">
+                  Downloading and running the Windows Package Manager installer (typically 1–3
+                  minutes). Please keep this window open — status refreshes automatically when
+                  finished.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {startingOllama && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl bg-accent/10 border border-accent/30 p-4 flex items-start gap-3"
+            >
+              <Loader2 className="w-4 h-4 animate-spin text-accent shrink-0 mt-0.5" />
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[13px] font-semibold text-text-primary">
+                  Starting Local Ollama Service...
+                </span>
+                <span className="text-[12px] text-text-secondary">
+                  Launching the background Ollama server and waiting for loopback{" "}
+                  <code className="font-mono text-accent">127.0.0.1</code> to respond.
+                </span>
+              </div>
             </div>
           )}
 
           {localAiStatus?.state === "ollama_missing" && (
             <div className="rounded-xl bg-warning/10 border border-warning/25 p-4 flex flex-col gap-3">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="text-[13px] font-semibold text-text-primary">
-                    Ollama Not Found on This PC
-                  </h3>
-                  <p className="text-[12px] text-text-secondary mt-0.5">
-                    {localAiStatus.message ||
-                      "Install Ollama via winget, download directly, switch to LM Studio / OpenAI-Compatible Localhost, or run a deterministic scan now."}
-                  </p>
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
+                  <div>
+                    <h3 className="text-[13px] font-semibold text-text-primary">
+                      Ollama Not Found on This PC
+                    </h3>
+                    <p className="text-[12px] text-text-secondary mt-0.5">
+                      {localAiStatus.message ||
+                        "Install Ollama via winget, download directly, switch to LM Studio / OpenAI-Compatible Localhost, or run a deterministic scan now."}
+                    </p>
+                  </div>
                 </div>
+                <span className="text-[10.5px] px-2 py-0.5 rounded-full font-semibold bg-warning/20 text-warning border border-warning/30 shrink-0">
+                  Action Needed
+                </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -614,18 +674,23 @@ export default function AiDiagnosticsSetupWizard({
 
           {localAiStatus?.state === "ollama_stopped" && (
             <div className="rounded-xl bg-warning/10 border border-warning/25 p-4 flex flex-col gap-3">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="text-[13px] font-semibold text-text-primary">
-                    {providerKind === "ollama"
-                      ? "Ollama Is Installed but Stopped"
-                      : "OpenAI-Compatible Localhost Unreachable"}
-                  </h3>
-                  <p className="text-[12px] text-text-secondary mt-0.5">
-                    {localAiStatus.message}
-                  </p>
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
+                  <div>
+                    <h3 className="text-[13px] font-semibold text-text-primary">
+                      {providerKind === "ollama"
+                        ? "Ollama Is Installed but Stopped"
+                        : "OpenAI-Compatible Localhost Unreachable"}
+                    </h3>
+                    <p className="text-[12px] text-text-secondary mt-0.5">
+                      {localAiStatus.message}
+                    </p>
+                  </div>
                 </div>
+                <span className="text-[10.5px] px-2 py-0.5 rounded-full font-semibold bg-warning/20 text-warning border border-warning/30 shrink-0">
+                  Action Needed
+                </span>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -672,19 +737,24 @@ export default function AiDiagnosticsSetupWizard({
           )}
 
           {localAiStatus?.state === "no_models" && (
-            <div className="rounded-xl bg-surface border border-border p-4 flex flex-col gap-3">
-              <div className="flex items-start gap-2.5">
-                <HardDrive className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="text-[13px] font-semibold text-text-primary">
-                    No Models Installed Yet
-                  </h3>
-                  <p className="text-[12px] text-text-secondary mt-0.5">
-                    {providerKind === "ollama"
-                      ? "Choose a hardware-recommended model below to pull directly in-app."
-                      : "Load a model in your OpenAI-compatible localhost server, then click Test / Refresh."}
-                  </p>
+            <div className="rounded-xl bg-surface border border-warning/30 p-4 flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2.5">
+                  <HardDrive className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                  <div>
+                    <h3 className="text-[13px] font-semibold text-text-primary">
+                      No Models Installed Yet
+                    </h3>
+                    <p className="text-[12px] text-text-secondary mt-0.5">
+                      {providerKind === "ollama"
+                        ? "Choose a hardware-recommended model below to pull directly in-app."
+                        : "Load a model in your OpenAI-compatible localhost server, then click Test / Refresh."}
+                    </p>
+                  </div>
                 </div>
+                <span className="text-[10.5px] px-2 py-0.5 rounded-full font-semibold bg-warning/20 text-warning border border-warning/30 shrink-0">
+                  Action Needed
+                </span>
               </div>
 
               {providerKind === "ollama" && (
@@ -758,21 +828,36 @@ export default function AiDiagnosticsSetupWizard({
                     )}
                   </div>
 
-                  {pullingModel && pullProgress && (
-                    <div className="flex flex-col gap-1.5 p-3 rounded-lg bg-bg-card border border-border">
+                  {pullingModel && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="flex flex-col gap-1.5 p-3 rounded-lg bg-bg-card border border-accent/30"
+                    >
                       <div className="flex items-center justify-between text-[11.5px]">
-                        <span className="text-text-secondary truncate">{pullProgress.status}</span>
-                        <span className="font-mono text-accent">
-                          {pullProgress.percent != null ? `${pullProgress.percent.toFixed(0)}%` : ""}
+                        <span className="flex items-center gap-1.5 text-text-primary truncate">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-accent shrink-0" />
+                          <span className="truncate">
+                            {pullProgress?.status || `Preparing download for ${pullingModel}...`}
+                          </span>
+                        </span>
+                        <span className="font-mono text-accent shrink-0 ml-2">
+                          {pullProgress?.percent != null && pullProgress.percent > 0
+                            ? `${pullProgress.percent.toFixed(0)}%`
+                            : "Starting..."}
                         </span>
                       </div>
                       <div className="h-2 w-full rounded-full bg-surface overflow-hidden">
-                        <div
-                          className="h-full bg-accent transition-all duration-200 rounded-full"
-                          style={{ width: `${Math.min(100, Math.max(0, pullProgress.percent ?? 0))}%` }}
-                        />
+                        {pullProgress?.percent != null && pullProgress.percent > 0 ? (
+                          <div
+                            className="h-full bg-accent transition-all duration-200 rounded-full"
+                            style={{ width: `${Math.min(100, Math.max(0, pullProgress.percent))}%` }}
+                          />
+                        ) : (
+                          <div className="h-full w-1/3 bg-accent/80 rounded-full animate-pulse" />
+                        )}
                       </div>
-                      {pullProgress.completed != null && pullProgress.total != null && (
+                      {pullProgress?.completed != null && pullProgress?.total != null && (
                         <span className="text-[10.5px] font-mono text-text-tertiary">
                           {formatBytesMb(pullProgress.completed)} / {formatBytesMb(pullProgress.total)}
                         </span>
@@ -794,6 +879,9 @@ export default function AiDiagnosticsSetupWizard({
                     {localAiStatus.installed_models.length === 1 ? "" : "s"} available)
                   </span>
                 </div>
+                <span className="text-[10.5px] px-2 py-0.5 rounded-full font-semibold bg-success/20 text-success border border-success/30 shrink-0">
+                  Ready
+                </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -855,14 +943,22 @@ export default function AiDiagnosticsSetupWizard({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setStep(3)}
-              className="flex items-center gap-1.5 h-9 px-4 rounded-lg text-[12.5px] font-semibold bg-accent text-on-accent hover:bg-accent-hover transition-colors"
-            >
-              <span>Continue to Scan Mode</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              {localAiStatus && localAiStatus.state !== "ready" && (
+                <span className="text-[11.5px] text-warning">
+                  Provider not ready yet — you can still configure scan preferences or run
+                  deterministic scans
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setStep(3)}
+                className="flex items-center gap-1.5 h-9 px-4 rounded-lg text-[12.5px] font-semibold bg-accent text-on-accent hover:bg-accent-hover transition-colors"
+              >
+                <span>Continue to Scan Mode</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       )}
