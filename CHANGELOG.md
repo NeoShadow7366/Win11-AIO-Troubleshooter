@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.7.0] - 2026-12-31
+
+### Added
+- **Local AI Diagnostics Hub (`aidiagnostics`)**: Added a strictly opt-in (disabled by default, explicit consent gate) dedicated hub registered across `navigation.ts`, `Sidebar.tsx`, `Layout.tsx`, `CommandPalette.tsx`, and `SettingsPage.tsx`.
+- **3-Step Hardware-Aware Setup Wizard (`AiDiagnosticsSetupWizard.tsx`)**: Added 4-state `detect_local_ai` (`ollama_missing | ollama_stopped | no_models | ready`) using RAM, `nvidia-smi` GPU VRAM (bypassing WMI's 4 GB cap), and free disk space for hardware-tiered model recommendations, with 1-click `winget` install (`Ollama.Ollama`) + `ollama.com` fallback, detached Ollama start + opt-in auto-start on scan, streaming `POST /api/pull` progress bar & Cancel, loopback-only v1 `OllamaProvider` & `OpenAiCompatProvider` behind a BYOK-ready `AiProvider` trait, and a zero-dead-end **"Run Deterministic Scan Now"** fallback at every stage.
+- **Deterministic Collector Sweep, PII Scrubbing & Hard Post-Validation (`ai_diagnostics/{collector,scrub,validator,provider,types,mod}.rs`)**: Added parallel read-only collection reusing `error_intelligence`, `health_score`, `reliability_history`, `bsod_analyzer`, `security_dashboard`, and deduplicated `System`/`Application` Event Log clusters (benign noise filtered via `is_benign_event_noise`); Admin-only PII-free numeric Security counters (`4625`, `4740`, `4720`/`4732`, `1102`) + Defender Operational threat events (`1116`/`1117`/`5001`); targeted `scrub.rs` free-text redaction with visible counts inside a `<= 3,800`-token `<evidence_dossier>`; single structured LLM pass (`temperature: 0.15`, `num_ctx: 8192`, `keep_alive: "60s"`) with low-RAM/timeout fallbacks; and strict `validator.rs` enforcement (valid `evidence_ids`, `navigation.ts` clamping, vetted read-only `SolutionAction` IDs, and Defender/Firewall/UAC/SmartScreen/BitLocker-disabling advice blocking).
+- **Live 8-Step Progress, Smart Alerts Bridge & Post-Scan UX (`AiDiagnosticsContext.tsx`, `AiDiagnostics.tsx`, `AiDiagnosticsDossierDrawer.tsx`)**: Added Quick Check (24h) vs. Full Deep Scan (7d) profiles with Tauri `Channel<AiProgressEvent>` transparency feed & Cancel, UAC-safe opt-in startup auto-scan, `AI_INFERENCE_ACTIVE` CPU/RAM alert suppression in `smart_alerts.rs`, opt-in 30-minute deduplicated Smart Alerts mirroring (`Critical` and `High`-confidence `Warning` findings with `AI Diagnostics` badge & deep-link click), scan-to-scan trend diffs, expandable `E01..En` evidence chips, **Inspect Evidence Dossier** drawer, **Pin to Playbook**, **Mute Pattern** (`muted_patterns.json`), Markdown/HTML export, capped 15-scan local history with **Clear All AI History**, and scoped 6-turn read-only Follow-Up Q&A (`ask_ai_followup`).
+- **Golden Eval Suite & Real Desktop WebView2 Playwright E2E (`eval.rs`, `e2e/`)**: Added 6 golden synthetic eval fixtures plus heavy-noise token-budget/PII stress tests, and a real desktop WebView2 Playwright E2E suite (`npm run test:e2e`, `npm run test:e2e:live-ollama`) driving `aio-troubleshooter.exe` over CDP against an ephemeral loopback mock Ollama server (plus optional live `gemma3:4b` run).
+
+### Changed
+- **HTTP Client & Isolation**: Added `reqwest` (`default-features = false`, `features = ["json", "rustls-tls"]`) in `src-tauri/Cargo.toml` for async cancellable loopback requests while keeping `src-tauri/tauri.conf.json` CSP strictly locked down.
+
+### Fixed
+- **CI/Release Vitest Failure**: Resolved `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING` under `vitest@5.0.3` + `jsdom@29.1.1` / Node 20 `vmThreads` by switching `vitest.config.ts` to `pool: "threads"` and upgrading `.github/workflows/{ci,release}.yml` to `node-version: 22`.
+- **Setup Wizard Step 1 Unmount Bug**: Fixed `AiDiagnostics.tsx` immediately unmounting the Setup Wizard when checking the Step 1 consent checkbox so users proceed cleanly through Steps 2 and 3 (with regression test in `AiDiagnostics.test.tsx`).
+- **E2E Storage Isolation**: Added a debug-only (`#[cfg(debug_assertions)]`) `AIO_DIAGNOSTICS_DATA_DIR` override in `ai_diagnostics/mod.rs` so Playwright E2E tests never mutate the user's real `%APPDATA%` history or muted patterns.
+
 ## [2.6.0] - 2026-12-31
 
 ### Added

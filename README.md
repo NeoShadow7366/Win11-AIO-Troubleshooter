@@ -9,9 +9,9 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=for-the-badge&logo=windows)](https://www.microsoft.com/windows)
 [![Built with Tauri](https://img.shields.io/badge/Built%20with-Tauri-FFC131?style=for-the-badge&logo=tauri&logoColor=white)](https://tauri.app)
 
-A modern, accessible desktop application for diagnosing, repairing, and maintaining your Windows PC. Built with **Tauri v2** (Rust backend) and **React 18** (TypeScript frontend) around **15 Windows 11 Fluent Pivot Hubs**, symptom-based guided workflows, high-density virtualization, and **WCAG 2.2 AA** accessibility.
+A modern, accessible desktop application for diagnosing, repairing, and maintaining your Windows PC. Built with **Tauri v2** (Rust backend) and **React 18** (TypeScript frontend) around **16 Windows 11 Fluent Pivot Hubs**, an opt-in **Local AI Diagnostics Hub**, symptom-based guided workflows, high-density virtualization, and **WCAG 2.2 AA** accessibility.
 
-[**Download Latest Release (v2.6.0) →**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest)
+[**Download Latest Release (v2.7.0) →**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest)
 
 </div>
 
@@ -19,12 +19,13 @@ A modern, accessible desktop application for diagnosing, repairing, and maintain
 
 ## ✨ Features at a Glance
 
-Win11 AIO Troubleshooter organizes **32 specialized diagnostic and repair views** into **15 cohesive Windows 11 Fluent Pivot Hubs** with instant sidebar search, pinned favorites, and cross-view deep-linking:
+Win11 AIO Troubleshooter organizes **33 specialized diagnostic and repair views** into **16 cohesive Windows 11 Fluent Pivot Hubs** with instant sidebar search, pinned favorites, and cross-view deep-linking:
 
 | Hub / Capability | Description |
 |------------------|-------------|
 | 📊 **Dashboard & Symptom Workflows** | Live CPU/RAM/disk gauges, per-drive cards, IPs, specs, and *"What issue are you solving?"* guided workflows (Slow/Hot PC, BSOD/Crash, Internet/Wi-Fi, Disk Almost Full) |
-| 🔔 **Smart Alerts** | Unified background alert engine monitoring CPU, memory pressure, disk space, and system thresholds |
+| 🔔 **Smart Alerts** | Unified background alert engine monitoring CPU, memory pressure, disk space, and system thresholds (with AI inference suppression & opt-in AI Diagnostics mirroring) |
+| ✨ **AI Diagnostics Hub** | Strictly opt-in, loopback-only Local AI Diagnostics (`Ollama` / OpenAI-compatible) with 3-step hardware-aware Setup Wizard, deterministic stats, PII-scrubbed `<evidence_dossier>` inspector, live 8-step progress, `validator.rs` safety guardrails, Playbook pinning, Mute Pattern, trend diffs, export, and scoped 6-turn Q&A |
 | ⚙️ **Processes & Apps Hub** | Virtualized **Live Processes** (icons, disk I/O, priority, affinity, DLLs), **App Insights**, **Resource History**, and **User Sessions** |
 | 📈 **Performance & Hardware Hub** | Multi-chart **Live Performance** telemetry, **Hardware & Sensors** (CPU/GPU thermals, DIMMs, S.M.A.R.T.), and **Power Plans** |
 | 🚀 **Startup & Tasks Hub** | **Startup Apps** (Registry, Startup folders, impact ratings) and virtualized **Scheduled Tasks** |
@@ -39,7 +40,7 @@ Win11 AIO Troubleshooter organizes **32 specialized diagnostic and repair views*
 | 🗝️ **Registry & Environment Hub** | **Registry Browser** (reversible tweaks, automatic edit **Backups** with 1-click **Restore**, full Regedit5 `.reg` export) and **Environment Variables** (`PATH` editor) |
 | 📸 **Recovery & Snapshots Hub** | Point-in-time **System Snapshots** (side-by-side diffs with deep-links) and Windows **Restore Points** |
 | 🔗 **Contextual Deep-Linking** | One-click jumps across hubs (BSOD faulting module → Driver Manager, PID/port → Process Manager, disk card → Storage & Disks, snapshot diff → target manager) |
-| 🔍 **Command Palette** | Raycast-style spotlight (`Ctrl+K` / `F1`) indexing all 15 hubs, 32 sub-views, symptom workflows, and instant actions |
+| 🔍 **Command Palette** | Raycast-style spotlight (`Ctrl+K` / `F1`) indexing all 16 hubs, 33 sub-views, symptom workflows, and instant actions |
 | 📄 **Export Reports (Redact PII)** | Global header HTML system report export with opt-in **Redact PII** mode scrubbing external IP, hostname, and Windows username |
 | ♿ **WCAG 2.2 AA & Zoom** | `4.5:1+` contrast in Dark & Light modes, modal focus traps, WAI-ARIA `tablist`/`tree`/`switch`/`log` roles, `prefers-reduced-motion`, and WebView2 zoom up to `200%` |
 | 🔐 **Smart Admin Mode** | Non-admin diagnostics work immediately; one-click UAC **Relaunch as Admin** automatically exits the unprivileged window and tray icon |
@@ -212,16 +213,16 @@ Smart, non-intrusive privilege management:
 
 ## 🚀 Installation
 
-Download the latest **v2.6.0** release assets from [**GitHub Releases**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest):
+Download the latest **v2.7.0** release assets from [**GitHub Releases**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest):
 
 ### Option 1: Enterprise MSI Installer (Recommended)
-Download `AIO-Troubleshooter-v2.6.0-x64.msi` and run the Windows Installer package.
+Download `AIO-Troubleshooter-v2.7.0-x64.msi` and run the Windows Installer package.
 
 ### Option 2: NSIS Setup Installer
-Download `AIO-Troubleshooter-v2.6.0-Setup.exe` for a fast, compact setup wizard.
+Download `AIO-Troubleshooter-v2.7.0-Setup.exe` for a fast, compact setup wizard.
 
 ### Option 3: Portable ZIP Edition
-Download `AIO-Troubleshooter-v2.6.0-Portable.zip`, extract anywhere, and run `aio-troubleshooter.exe` directly — no installation required.
+Download `AIO-Troubleshooter-v2.7.0-Portable.zip`, extract anywhere, and run `aio-troubleshooter.exe` directly — no installation required.
 
 > **Checksum Verification**: Verify downloaded artifacts against `SHA256SUMS.txt` attached to each release.
 
@@ -377,24 +378,30 @@ Win11-AIO-Troubleshooter/
 | **IPC Layer** | 100% Strongly-Typed Services (`src/api/*`) |
 | **Accessibility & UI** | Windows 11 Fluent Pivot Hubs, WAI-ARIA 1.2, WCAG 2.2 AA Contrast & Focus Traps |
 | **System Queries** | Win32 APIs, WMI/CIM, Registry (`winreg`), Sanitized PowerShell |
-| **Testing** | Vitest, React Testing Library, jsdom (**55 test files, 176 unit tests**) + Cargo (**6 Rust unit tests**) |
+| **Testing** | Vitest, React Testing Library, jsdom (**64 test files, 269 unit tests**) + Cargo (**98 Rust unit tests**) + Playwright Real Desktop WebView2 E2E |
 | **Build & Release** | Vite (frontend), Cargo (native backend), NSIS, WiX (MSI) |
 
 ---
 
 ## 🧪 Testing & Quality Assurance
 
-The codebase includes an extensive automated test suite covering all **15 Fluent Pivot Hubs**, **32 diagnostic and repair views**, virtualization and modal focus-trap hooks, dialogs, layouts, strongly-typed API clients (**55 test files / 176 unit tests**), and **6 Rust backend unit tests**:
+The codebase includes an extensive automated test suite covering all **16 Fluent Pivot Hubs**, **33 diagnostic and repair views**, virtualization and modal focus-trap hooks, dialogs, layouts, strongly-typed API clients (**64 test files / 269 unit tests**), **98 Rust backend unit tests** (including 6 golden synthetic AI evaluation fixtures), and **Playwright Real Desktop WebView2 E2E tests**:
 
 ```bash
-# Run the complete frontend automated test suite (55 test files / 176 unit tests):
+# Run the complete frontend automated test suite (64 test files / 269 unit tests):
 npm test
 
 # Run frontend typechecking and production build:
 npm run build
 
-# Verify Rust backend compilation and unit tests (6 Rust unit tests):
+# Verify Rust backend compilation and unit tests (98 Rust unit tests):
 cargo test --lib --manifest-path src-tauri/Cargo.toml
+
+# Run Real Desktop WebView2 Playwright E2E tests (mock loopback Ollama):
+npm run test:e2e
+
+# Run Real Desktop WebView2 Playwright E2E tests including live local Ollama (gemma3:4b):
+npm run test:e2e:live-ollama
 ```
 
 ---
@@ -419,10 +426,10 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump patch
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump minor -CreateTag -Push
 ```
 
-Generated release artifacts in `dist-release/v2.6.0/`:
-- `AIO-Troubleshooter-v2.6.0-Setup.exe` (NSIS Installer)
-- `AIO-Troubleshooter-v2.6.0-x64.msi` (Enterprise MSI Installer)
-- `AIO-Troubleshooter-v2.6.0-Portable.zip` (Portable Edition)
+Generated release artifacts in `dist-release/v2.7.0/`:
+- `AIO-Troubleshooter-v2.7.0-Setup.exe` (NSIS Installer)
+- `AIO-Troubleshooter-v2.7.0-x64.msi` (Enterprise MSI Installer)
+- `AIO-Troubleshooter-v2.7.0-Portable.zip` (Portable Edition)
 - `SHA256SUMS.txt` (Cryptographic verification manifest)
 
 ---
