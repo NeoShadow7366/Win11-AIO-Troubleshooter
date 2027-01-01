@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.7.1] - 2027-01-01
+
+### Added
+- **AI Diagnostics Readiness & Setup Clarity (`AiDiagnostics.tsx`, `AiDiagnosticsSetupWizard.tsx`)**: Added auto-detection on Hub open, an always-visible toolbar readiness pill (`Checking Local AI...`, `Setup Needed · AI Off`, `Action Needed · Ollama Missing`, `Action Needed · Ollama Stopped` / `Ollama Sleeping · Auto-Start On`, `Action Needed · No Model`, or `AI Ready · <model>`), actionable **Setup Required** banners with inline 1-click **Install Ollama (winget)**, **Start Ollama Now**, **Download a Model**, or **Open Local AI Setup** actions, explicit `Action Needed` / `Ready` badges on all 4 wizard state panels, live re-check spinner, dedicated winget-install and Ollama-start callout cards, shimmer bar before first download bytes, and a footer reminder when advancing with the provider not ready.
+- **Live 8-Step Progress, Q&A Thinking State & App-Wide Indicators (`AiDiagnosticsContext.tsx`, `Layout.tsx`, `Sidebar.tsx`)**: Pre-populated all 8 canonical scan steps from scan start (`PENDING` for upcoming steps) with a `role="progressbar"`, elapsed `MM:SS` timer, **"Happening Now"** live callout box, dimmed previous-report divider during re-scans, live Scoped Follow-Up Q&A thinking bubble with elapsed seconds, clickable **`AiActivityHeaderPill`** in the top header during active scans/installs/starts/pulls, and an `aria-hidden` activity spinner / setup-needed dot on the **AI Diagnostics** sidebar item.
+
+### Fixed
+- **Header & Sidebar Layout Polish**: Added `whitespace-nowrap shrink-0` to header pills (`Layout.tsx`, `ExportButton.tsx`) and adjusted Command Palette search bar sizing at `1280px` so pills no longer wrap; repositioned the Sidebar activity indicator so `"AI Diagnostics"` never truncates.
+- **Duplicate Setup Wizard Detection**: Avoided a redundant Step 2 `detectLocalAi` IPC call when the Hub already fetched or is fetching status for the same provider (**Test / Refresh** always runs fresh).
+- **Rust 1.101 Clippy Compatibility**: Replaced 4 `chunks_exact(2)` calls with `slice::as_chunks::<2>()` in `bsod_analyzer.rs`, `env_vars.rs`, and `registry.rs` so GitHub Actions CI/Release Clippy (`-D warnings`) passes cleanly.
+
 ## [2.7.0] - 2026-12-31
 
 ### Added

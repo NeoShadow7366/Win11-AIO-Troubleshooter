@@ -11,7 +11,7 @@
 
 A modern, accessible desktop application for diagnosing, repairing, and maintaining your Windows PC. Built with **Tauri v2** (Rust backend) and **React 18** (TypeScript frontend) around **16 Windows 11 Fluent Pivot Hubs**, an opt-in **Local AI Diagnostics Hub**, symptom-based guided workflows, high-density virtualization, and **WCAG 2.2 AA** accessibility.
 
-[**Download Latest Release (v2.7.0) →**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest)
+[**Download Latest Release (v2.7.1) →**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest)
 
 </div>
 
@@ -213,16 +213,16 @@ Smart, non-intrusive privilege management:
 
 ## 🚀 Installation
 
-Download the latest **v2.7.0** release assets from [**GitHub Releases**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest):
+Download the latest **v2.7.1** release assets from [**GitHub Releases**](https://github.com/NeoShadow7366/Win11-AIO-Troubleshooter/releases/latest):
 
 ### Option 1: Enterprise MSI Installer (Recommended)
-Download `AIO-Troubleshooter-v2.7.0-x64.msi` and run the Windows Installer package.
+Download `AIO-Troubleshooter-v2.7.1-x64.msi` and run the Windows Installer package.
 
 ### Option 2: NSIS Setup Installer
-Download `AIO-Troubleshooter-v2.7.0-Setup.exe` for a fast, compact setup wizard.
+Download `AIO-Troubleshooter-v2.7.1-Setup.exe` for a fast, compact setup wizard.
 
 ### Option 3: Portable ZIP Edition
-Download `AIO-Troubleshooter-v2.7.0-Portable.zip`, extract anywhere, and run `aio-troubleshooter.exe` directly — no installation required.
+Download `AIO-Troubleshooter-v2.7.1-Portable.zip`, extract anywhere, and run `aio-troubleshooter.exe` directly — no installation required.
 
 > **Checksum Verification**: Verify downloaded artifacts against `SHA256SUMS.txt` attached to each release.
 
@@ -378,17 +378,17 @@ Win11-AIO-Troubleshooter/
 | **IPC Layer** | 100% Strongly-Typed Services (`src/api/*`) |
 | **Accessibility & UI** | Windows 11 Fluent Pivot Hubs, WAI-ARIA 1.2, WCAG 2.2 AA Contrast & Focus Traps |
 | **System Queries** | Win32 APIs, WMI/CIM, Registry (`winreg`), Sanitized PowerShell |
-| **Testing** | Vitest, React Testing Library, jsdom (**64 test files, 269 unit tests**) + Cargo (**98 Rust unit tests**) + Playwright Real Desktop WebView2 E2E |
+| **Testing** | Vitest, React Testing Library, jsdom (**64 test files, 272 unit tests**) + Cargo (**98 Rust unit tests**) + Playwright Real Desktop WebView2 E2E |
 | **Build & Release** | Vite (frontend), Cargo (native backend), NSIS, WiX (MSI) |
 
 ---
 
 ## 🧪 Testing & Quality Assurance
 
-The codebase includes an extensive automated test suite covering all **16 Fluent Pivot Hubs**, **33 diagnostic and repair views**, virtualization and modal focus-trap hooks, dialogs, layouts, strongly-typed API clients (**64 test files / 269 unit tests**), **98 Rust backend unit tests** (including 6 golden synthetic AI evaluation fixtures), and **Playwright Real Desktop WebView2 E2E tests**:
+The codebase includes an extensive automated test suite covering all **16 Fluent Pivot Hubs**, **33 diagnostic and repair views**, virtualization and modal focus-trap hooks, dialogs, layouts, strongly-typed API clients (**64 test files / 272 unit tests**), **98 Rust backend unit tests** (including 6 golden synthetic AI evaluation fixtures), and **Playwright Real Desktop WebView2 E2E tests**:
 
 ```bash
-# Run the complete frontend automated test suite (64 test files / 269 unit tests):
+# Run the complete frontend automated test suite (64 test files / 272 unit tests):
 npm test
 
 # Run frontend typechecking and production build:
@@ -426,10 +426,10 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump patch
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump minor -CreateTag -Push
 ```
 
-Generated release artifacts in `dist-release/v2.7.0/`:
-- `AIO-Troubleshooter-v2.7.0-Setup.exe` (NSIS Installer)
-- `AIO-Troubleshooter-v2.7.0-x64.msi` (Enterprise MSI Installer)
-- `AIO-Troubleshooter-v2.7.0-Portable.zip` (Portable Edition)
+Generated release artifacts in `dist-release/v2.7.1/`:
+- `AIO-Troubleshooter-v2.7.1-Setup.exe` (NSIS Installer)
+- `AIO-Troubleshooter-v2.7.1-x64.msi` (Enterprise MSI Installer)
+- `AIO-Troubleshooter-v2.7.1-Portable.zip` (Portable Edition)
 - `SHA256SUMS.txt` (Cryptographic verification manifest)
 
 ---
