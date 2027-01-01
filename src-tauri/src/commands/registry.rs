@@ -334,8 +334,10 @@ fn decode_utf16_string(bytes: &[u8]) -> String {
         return String::new();
     }
     let u16_slice: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|chunk| u16::from_ne_bytes([chunk[0], chunk[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&chunk| u16::from_ne_bytes(chunk))
         .collect();
     let trimmed = match u16_slice.iter().position(|&c| c == 0) {
         Some(pos) => &u16_slice[..pos],
@@ -349,8 +351,10 @@ fn decode_multi_sz(bytes: &[u8]) -> String {
         return String::new();
     }
     let u16_slice: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|chunk| u16::from_ne_bytes([chunk[0], chunk[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&chunk| u16::from_ne_bytes(chunk))
         .collect();
     let mut lines = Vec::new();
     let mut current = Vec::new();
