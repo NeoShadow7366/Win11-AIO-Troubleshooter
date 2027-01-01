@@ -27,3 +27,7 @@ src-tauri/NSIS/
 
 # Generated icon source
 app-icon.png
+
+# Playwright E2E
+playwright-report/
+test-results/
