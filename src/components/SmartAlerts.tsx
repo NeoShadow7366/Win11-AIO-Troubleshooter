@@ -17,9 +17,12 @@ import {
   ChevronUp,
   Clock,
   Gauge,
+  Sparkles,
+  ArrowRight,
 } from "lucide-react";
 import { useToast } from "./ToastProvider";
 import { usePageVisible } from "./Layout";
+import { useNavigate } from "../contexts/AppContexts";
 import FluentSwitch from "./FluentSwitch";
 import type { AlertRule, FiredAlert, AlertCheckResult } from "../types";
 
@@ -57,12 +60,13 @@ function appendHistory(alerts: FiredAlert[]) {
 
 function categoryIcon(cat: string, className = "w-4 h-4") {
   switch (cat) {
-    case "cpu":      return <Cpu className={className} />;
-    case "ram":      return <MemoryStick className={className} />;
-    case "disk":     return <HardDrive className={className} />;
-    case "events":   return <FileWarning className={className} />;
-    case "minidump": return <Bomb className={className} />;
-    default:         return <AlertTriangle className={className} />;
+    case "cpu":            return <Cpu className={className} />;
+    case "ram":            return <MemoryStick className={className} />;
+    case "disk":           return <HardDrive className={className} />;
+    case "events":         return <FileWarning className={className} />;
+    case "minidump":       return <Bomb className={className} />;
+    case "ai_diagnostics": return <Sparkles className={className} />;
+    default:               return <AlertTriangle className={className} />;
   }
 }
 
@@ -163,9 +167,37 @@ function RuleCard({ rule, onChange }: { rule: AlertRule; onChange: (r: AlertRule
 
 // ─── Alert History Item ───
 
-function AlertItem({ alert }: { alert: FiredAlert }) {
+function AlertItem({
+  alert,
+  onInspectAi,
+}: {
+  alert: FiredAlert;
+  onInspectAi?: (alert: FiredAlert) => void;
+}) {
+  const isAi = alert.source === "ai_diagnostics";
+  const handleInspect = () => {
+    if (isAi && onInspectAi) onInspectAi(alert);
+  };
+
   return (
-    <div className={`flex items-start gap-3 px-4 py-3 rounded-xl border ${severityBg(alert.severity)} animate-fade-in`}>
+    <div
+      role={isAi ? "button" : undefined}
+      tabIndex={isAi ? 0 : undefined}
+      onClick={isAi ? handleInspect : undefined}
+      onKeyDown={
+        isAi
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleInspect();
+              }
+            }
+          : undefined
+      }
+      className={`flex items-start gap-3 px-4 py-3 rounded-xl border ${severityBg(alert.severity)} animate-fade-in ${
+        isAi ? "cursor-pointer hover:border-accent/50 transition-colors" : ""
+      }`}
+    >
       <span className={`mt-0.5 shrink-0 ${severityColor(alert.severity)}`}>
         {alert.severity === "critical"
           ? <AlertCircle className="w-4 h-4" />
@@ -180,11 +212,30 @@ function AlertItem({ alert }: { alert: FiredAlert }) {
           }`}>
             {alert.severity}
           </span>
+          {isAi && (
+            <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-accent/15 text-accent border border-accent/30">
+              <Sparkles className="w-2.5 h-2.5" />
+              AI Diagnostics
+            </span>
+          )}
+          {isAi && alert.confidence && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-surface border border-border text-text-secondary font-medium">
+              {alert.confidence} Confidence
+            </span>
+          )}
         </div>
         <p className="text-xs text-text-secondary mt-0.5">{alert.message}</p>
-        <div className="flex items-center gap-1.5 mt-1.5 text-[10px] text-text-tertiary">
-          <Clock className="w-3 h-3" />
-          {formatTs(alert.timestamp)}
+        <div className="flex items-center gap-3 mt-1.5 text-[10px] text-text-tertiary">
+          <span className="flex items-center gap-1.5">
+            <Clock className="w-3 h-3" />
+            {formatTs(alert.timestamp)}
+          </span>
+          {isAi && (
+            <span className="inline-flex items-center gap-1 text-accent font-medium">
+              <span>Inspect in AI Diagnostics</span>
+              <ArrowRight className="w-3 h-3" />
+            </span>
+          )}
         </div>
       </div>
       <div className="shrink-0 text-right">
@@ -229,9 +280,26 @@ export default function SmartAlerts() {
   const [countdown, setCountdown] = useState(0);
 
   const isVisible = usePageVisible("smartalerts");
+  const navigate = useNavigate();
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
+
+  const handleInspectAiAlert = useCallback(
+    (alert: FiredAlert) => {
+      navigate("aidiagnostics", {
+        query: alert.scan_id,
+        toolId: alert.finding_id,
+      });
+    },
+    [navigate]
+  );
+
+  useEffect(() => {
+    const onHistoryChanged = () => setHistory(loadHistory());
+    window.addEventListener("smart-alerts-history-changed", onHistoryChanged);
+    return () => window.removeEventListener("smart-alerts-history-changed", onHistoryChanged);
+  }, []);
 
   const rulesRef = useRef(rules);
   rulesRef.current = rules;
@@ -443,7 +511,9 @@ export default function SmartAlerts() {
                 </div>
               </div>
             ) : (
-              activeAlerts.map((alert, i) => <AlertItem key={`${alert.rule_id}-${i}`} alert={alert} />)
+              activeAlerts.map((alert, i) => (
+                <AlertItem key={`${alert.rule_id}-${i}`} alert={alert} onInspectAi={handleInspectAiAlert} />
+              ))
             )}
           </div>
         )}
@@ -478,7 +548,9 @@ export default function SmartAlerts() {
                     Clear History
                   </button>
                 </div>
-                {history.map((alert, i) => <AlertItem key={i} alert={alert} />)}
+                {history.map((alert, i) => (
+                  <AlertItem key={i} alert={alert} onInspectAi={handleInspectAiAlert} />
+                ))}
               </>
             )}
           </div>

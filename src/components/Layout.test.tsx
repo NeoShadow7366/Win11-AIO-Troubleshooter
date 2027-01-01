@@ -1,8 +1,9 @@
 import { useContext } from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import Layout, { ActiveSubTabContext, usePageVisible } from "./Layout";
+import { useAiDiagnostics } from "../contexts/AiDiagnosticsContext";
 import { STORAGE_KEY, DEFAULT_SETTINGS } from "../hooks/useSettings";
 import { api } from "../api";
 
@@ -38,6 +39,31 @@ vi.mock("./PowerPlanManager", () => ({
     const visible = usePageVisible("powerplans");
     return <div data-testid="powerplans-probe" data-visible={String(visible)} />;
   },
+}));
+
+vi.mock("./AiDiagnostics", () => ({
+  default: () => {
+    const { scanMode, setScanMode } = useAiDiagnostics();
+    return (
+      <div data-testid="ai-diagnostics-probe" data-mode={scanMode}>
+        <button type="button" onClick={() => setScanMode("full")}>
+          Set Full Mode
+        </button>
+      </div>
+    );
+  },
+}));
+
+vi.mock("./SettingsPage", () => ({
+  default: () => <div data-testid="settings-probe" />,
+}));
+
+vi.mock("./EventViewer", () => ({
+  default: () => <div data-testid="eventviewer-probe" />,
+}));
+
+vi.mock("./DiskAnalyzer", () => ({
+  default: () => <div data-testid="diskanalyzer-probe" />,
 }));
 
 vi.mock("./hubs/ProcessesHub", () => ({
@@ -86,6 +112,96 @@ vi.mock("../api", () => ({
       getDefaultAlertRules: vi.fn().mockResolvedValue([]),
       checkAlerts: vi.fn().mockResolvedValue({ fired: [] }),
     },
+    aiDiagnostics: {
+      getAiScanHistory: vi.fn().mockResolvedValue([]),
+      getMutedPatterns: vi.fn().mockResolvedValue([]),
+      runAiDiagnosticScan: vi.fn().mockResolvedValue({
+        scan_id: "auto-1",
+        scanned_at: "2027-01-01T00:00:00Z",
+        scan_mode: "quick",
+        provider_kind: "ollama",
+        model_used: "gemma3:4b",
+        ai_status: "completed",
+        fallback_reason: null,
+        duration_ms: 1200,
+        overall_assessment: "Healthy",
+        deterministic_stats: {
+          health_score: 95,
+          health_grade: "A",
+          cpu_usage_pct: 12,
+          ram_usage_pct: 40,
+          available_ram_gb: 19.0,
+          total_ram_gb: 32.0,
+          critical_events_count: 0,
+          error_events_count: 0,
+          warning_events_count: 0,
+          benign_noise_filtered: 4,
+          minidump_count: 0,
+          reliability_failures_count: 0,
+          probes_passed: 6,
+          probes_warning: 0,
+          probes_critical: 0,
+          stopped_auto_services: 0,
+        },
+        findings: [],
+        muted_count: 0,
+        blocked_findings_count: 0,
+        dossier: {
+          scan_id: "auto-1",
+          scan_mode: "quick",
+          generated_at: "2027-01-01T00:00:00Z",
+          is_admin: false,
+          deterministic_stats: {
+            health_score: 95,
+            health_grade: "A",
+            cpu_usage_pct: 12,
+            ram_usage_pct: 40,
+            available_ram_gb: 19.0,
+            total_ram_gb: 32.0,
+            critical_events_count: 0,
+            error_events_count: 0,
+            warning_events_count: 0,
+            benign_noise_filtered: 4,
+            minidump_count: 0,
+            reliability_failures_count: 0,
+            probes_passed: 6,
+            probes_warning: 0,
+            probes_critical: 0,
+            stopped_auto_services: 0,
+          },
+          security_summary: {
+            is_admin: false,
+            security_admin_collected: false,
+            skipped_reason: "Skipped (requires Admin)",
+            defender_enabled: true,
+            rtp_enabled: true,
+            firewall_enabled: true,
+            uac_enabled: true,
+            open_ports_count: 2,
+            failed_logons_24h: null,
+            account_lockouts_7d: null,
+            admin_account_changes_7d: null,
+            audit_log_cleared_7d: null,
+            defender_threat_events_7d: 0,
+            path_anomaly_flag: false,
+            encoded_powershell_flag: false,
+          },
+          evidence_items: [],
+          redaction_report: {
+            user_paths_redacted: 0,
+            domain_users_redacted: 0,
+            sids_redacted: 0,
+            ips_redacted: 0,
+            hostnames_redacted: 0,
+            emails_redacted: 0,
+            total_redactions: 0,
+          },
+          estimated_tokens: 400,
+          prompt_xml: "<evidence_dossier />",
+        },
+        trend_diff: null,
+      }),
+    },
   },
 }));
 
@@ -98,6 +214,10 @@ describe("Layout component", () => {
       configurable: true,
       get: () => "visible",
     });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("renders TitleBar, Sidebar, and non-admin banner when not elevated", async () => {
@@ -307,5 +427,94 @@ describe("Layout component", () => {
     expect(forwardBtn).toBeInTheDocument();
     fireEvent.click(forwardBtn);
     expect(onGoForward).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps AiDiagnosticsProvider state alive across KeepAlivePages hub eviction", async () => {
+    const { rerender } = render(<Layout activePage="aidiagnostics" onNavigate={vi.fn()} />);
+
+    const probe = await screen.findByTestId("ai-diagnostics-probe");
+    expect(probe).toHaveAttribute("data-mode", "quick");
+
+    fireEvent.click(screen.getByRole("button", { name: "Set Full Mode" }));
+    expect(probe).toHaveAttribute("data-mode", "full");
+
+    // Visit > MAX_ALIVE_PAGES (6) distinct pages to evict aidiagnostics from KeepAlivePages
+    for (const page of [
+      "dashboard",
+      "restorepoints",
+      "taskscheduler",
+      "powerplans",
+      "settings",
+      "eventviewer",
+      "diskanalyzer",
+    ]) {
+      rerender(<Layout activePage={page} onNavigate={vi.fn()} />);
+    }
+
+    rerender(<Layout activePage="aidiagnostics" onNavigate={vi.fn()} />);
+    const remountedProbe = await screen.findByTestId("ai-diagnostics-probe");
+    expect(remountedProbe).toHaveAttribute("data-mode", "full");
+  });
+
+  it("does not run startup auto-scan when disabled or during UAC relaunch, and runs once when enabled", async () => {
+    vi.useFakeTimers();
+
+    // Case 1: Disabled by default -> never triggers even after 6s
+    vi.mocked(api.system.isAdmin).mockResolvedValue(true);
+    const r1 = render(<Layout activePage="dashboard" onNavigate={vi.fn()} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+      await vi.advanceTimersByTimeAsync(6_000);
+    });
+    expect(api.aiDiagnostics.runAiDiagnosticScan).not.toHaveBeenCalled();
+    r1.unmount();
+
+    // Case 2: Non-admin with alwaysLaunchAsAdmin (UAC relaunch in progress) -> never triggers
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    vi.mocked(api.system.isAdmin).mockResolvedValue(false);
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_SETTINGS,
+        alwaysLaunchAsAdmin: true,
+        aiDiagnosticsEnabled: true,
+        aiConsentAccepted: true,
+        aiAutoScanOnStartup: true,
+      })
+    );
+    const r2 = render(<Layout activePage="dashboard" onNavigate={vi.fn()} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+      await vi.advanceTimersByTimeAsync(6_000);
+    });
+    expect(api.system.relaunchAsAdmin).toHaveBeenCalledTimes(1);
+    expect(api.aiDiagnostics.runAiDiagnosticScan).not.toHaveBeenCalled();
+    r2.unmount();
+
+    // Case 3: Admin settled, opted in & consented & autoScanOnStartup enabled -> runs quick scan after 5s
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    vi.mocked(api.system.isAdmin).mockResolvedValue(true);
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_SETTINGS,
+        alwaysLaunchAsAdmin: false,
+        aiDiagnosticsEnabled: true,
+        aiConsentAccepted: true,
+        aiAutoScanOnStartup: true,
+      })
+    );
+    const r3 = render(<Layout activePage="dashboard" onNavigate={vi.fn()} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_500);
+    });
+    expect(api.aiDiagnostics.runAiDiagnosticScan).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem("aio-ai-autoscan-ran")).toBe("1");
+    r3.unmount();
   });
 });

@@ -17,7 +17,8 @@ import {
   NavigationIntentContext,
   useNavigationIntentController,
 } from "../hooks/useNavigationIntent";
-import { loadSettings } from "../hooks/useSettings";
+import { loadSettings, useSettings } from "../hooks/useSettings";
+import { AiDiagnosticsProvider, useAiDiagnostics } from "../contexts/AiDiagnosticsContext";
 import {
   PAGE_TITLES,
   PAGE_DESCRIPTIONS,
@@ -90,6 +91,7 @@ const ReliabilityHistory = React.lazy(() => import("./ReliabilityHistory"));
 const OsTools = React.lazy(() => import("./OsTools"));
 const SmartAlerts = React.lazy(() => import("./SmartAlerts"));
 const CrashTimeline = React.lazy(() => import("./CrashTimeline"));
+const AiDiagnostics = React.lazy(() => import("./AiDiagnostics"));
 
 const THEME_STORAGE_KEY = "aio-theme";
 
@@ -103,6 +105,7 @@ function getInitialTheme(): Theme {
 
 const UAC_HANDOFF_KEY = "aio-uac-handoff";
 const AUTO_ADMIN_ATTEMPTED_KEY = "aio-auto-admin-attempted";
+const AI_AUTOSCAN_RAN_KEY = "aio-ai-autoscan-ran";
 
 function AdminPrompt({ activePage, onClose }: { activePage: string; onClose: () => void }) {
   const [relaunching, setRelaunching] = useState(false);
@@ -288,6 +291,7 @@ const PAGE_COMPONENTS = {
   security:   SecurityHub,
   smartalerts: SmartAlerts,
   crashtimeline: CrashTimeline,
+  aidiagnostics: AiDiagnostics,
 } as const satisfies Record<string, React.ComponentType>;
 
 export type PageId = keyof typeof PAGE_COMPONENTS;
@@ -393,6 +397,79 @@ function PlaybookHeaderPill() {
   );
 }
 
+function AiStartupAutoScanRunner({
+  adminChecked,
+  isAdmin,
+  isRelaunchingAdmin,
+  isRelaunchingAdminRef,
+}: {
+  adminChecked: boolean;
+  isAdmin: boolean;
+  isRelaunchingAdmin: boolean;
+  isRelaunchingAdminRef: React.MutableRefObject<boolean>;
+}) {
+  const settings = useSettings();
+  const { runScan } = useAiDiagnostics();
+  const { showToast } = useToast();
+  const runScanRef = useRef(runScan);
+  runScanRef.current = runScan;
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
+  useEffect(() => {
+    if (!adminChecked || isRelaunchingAdmin || isRelaunchingAdminRef.current) return;
+
+    let alreadyAttemptedAdmin = false;
+    let alreadyRanAutoScan = false;
+    try {
+      alreadyAttemptedAdmin = Boolean(sessionStorage.getItem(AUTO_ADMIN_ATTEMPTED_KEY));
+      alreadyRanAutoScan = Boolean(sessionStorage.getItem(AI_AUTOSCAN_RAN_KEY));
+    } catch {
+      /* ignore sessionStorage errors */
+    }
+
+    const saved = loadSettings();
+    const willAutoElevate = !isAdmin && saved.alwaysLaunchAsAdmin && !alreadyAttemptedAdmin;
+    if (willAutoElevate) return;
+    if (!saved.aiDiagnosticsEnabled || !saved.aiConsentAccepted || !saved.aiAutoScanOnStartup) {
+      return;
+    }
+    if (alreadyRanAutoScan) return;
+
+    const timer = window.setTimeout(() => {
+      if (isRelaunchingAdminRef.current) return;
+      try {
+        if (sessionStorage.getItem(AI_AUTOSCAN_RAN_KEY)) return;
+        sessionStorage.setItem(AI_AUTOSCAN_RAN_KEY, "1");
+      } catch {
+        /* ignore */
+      }
+      void runScanRef.current({ mode: "quick" }).then((report) => {
+        if (!report) return;
+        const crit = report.findings.filter((f) => f.severity === "critical").length;
+        const msg =
+          report.findings.length === 0
+            ? `AI Startup Quick Check complete (Health ${report.deterministic_stats.health_score}/100, 0 findings)`
+            : `AI Startup Quick Check complete (${report.findings.length} finding${report.findings.length === 1 ? "" : "s"})`;
+        showToastRef.current(msg, crit > 0 ? "warning" : "info");
+      });
+    }, 5_000);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    adminChecked,
+    isAdmin,
+    isRelaunchingAdmin,
+    isRelaunchingAdminRef,
+    settings.aiDiagnosticsEnabled,
+    settings.aiConsentAccepted,
+    settings.aiAutoScanOnStartup,
+    settings.alwaysLaunchAsAdmin,
+  ]);
+
+  return null;
+}
+
 export default function Layout({
   activePage,
   onNavigate,
@@ -404,6 +481,8 @@ export default function Layout({
 }: LayoutProps) {
   const [isAdmin, setIsAdmin] = useState(false); // Default to non-admin until confirmed
   const [adminChecked, setAdminChecked] = useState(false);
+  const [isRelaunchingAdmin, setIsRelaunchingAdmin] = useState(false);
+  const isRelaunchingAdminRef = useRef(false);
   const [showAdminPrompt, setShowAdminPrompt] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [showPageInfo, setShowPageInfo] = useState(false);
@@ -585,6 +664,8 @@ export default function Layout({
             // Ignore localStorage access errors
           }
           try {
+            isRelaunchingAdminRef.current = true;
+            setIsRelaunchingAdmin(true);
             await api.system.relaunchAsAdmin();
             if (!cancelled) {
               try {
@@ -594,6 +675,8 @@ export default function Layout({
               }
             }
           } catch (err) {
+            isRelaunchingAdminRef.current = false;
+            setIsRelaunchingAdmin(false);
             try {
               localStorage.removeItem(UAC_HANDOFF_KEY);
             } catch {
@@ -869,6 +952,13 @@ export default function Layout({
     <NavigateContext.Provider value={handleNavigate}>
       <AdminContext.Provider value={adminValue}>
       <PlaybookProvider onNavigate={handleNavigate} isAdmin={isAdmin} promptAdmin={promptAdmin}>
+      <AiDiagnosticsProvider>
+      <AiStartupAutoScanRunner
+        adminChecked={adminChecked}
+        isAdmin={isAdmin}
+        isRelaunchingAdmin={isRelaunchingAdmin}
+        isRelaunchingAdminRef={isRelaunchingAdminRef}
+      />
       <div className="flex flex-col h-screen w-screen bg-bg-base overflow-hidden">
         {/* Title Bar */}
         <TitleBar />
@@ -1093,6 +1183,7 @@ export default function Layout({
           </div>
         )}
       </div>
+      </AiDiagnosticsProvider>
       </PlaybookProvider>
       </AdminContext.Provider>
     </NavigateContext.Provider>

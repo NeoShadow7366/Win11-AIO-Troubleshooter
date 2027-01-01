@@ -12,8 +12,10 @@ import {
 import { HUB_ROUTE_ALIASES } from "../hooks/useNavigationIntent";
 
 describe("Canonical Navigation & Help Metadata Registry", () => {
-  it("defines non-empty PAGE_TITLES and PAGE_DESCRIPTIONS for all 15 primary hubs and settings", () => {
-    expect(PRIMARY_HUB_IDS).toHaveLength(15);
+  it("defines non-empty PAGE_TITLES and PAGE_DESCRIPTIONS for all 16 primary hubs and settings", () => {
+    expect(PRIMARY_HUB_IDS).toHaveLength(16);
+    expect(PRIMARY_HUB_IDS).toContain("aidiagnostics");
+    expect(PAGE_TITLES["aidiagnostics"]).toBe("AI Diagnostics");
 
     for (const hubId of [...PRIMARY_HUB_IDS, "settings"]) {
       expect(PAGE_TITLES[hubId], `Missing title for ${hubId}`).toBeTruthy();
@@ -85,9 +87,11 @@ describe("Canonical Navigation & Help Metadata Registry", () => {
     for (const id of STANDALONE_PAGE_IDS) {
       expect(isStandalonePage(id)).toBe(true);
     }
+    expect(isStandalonePage("aidiagnostics")).toBe(true);
     expect(isStandalonePage("processes")).toBe(false);
 
     expect(formatHeaderTitle("dashboard", null)).toBe("Dashboard");
+    expect(formatHeaderTitle("aidiagnostics", null)).toBe("AI Diagnostics");
     expect(formatHeaderTitle("processes", "processes")).toBe("Processes & Apps");
     expect(formatHeaderTitle("processes", "appinsights")).toBe("Processes & Apps — App Insights");
     expect(formatHeaderTitle("bsod", "investigation")).toBe(

@@ -884,6 +884,10 @@ export interface FiredAlert {
   timestamp: number;
   value: number;
   threshold: number;
+  source?: "rule" | "ai_diagnostics";
+  confidence?: "High" | "Medium" | "Low";
+  finding_id?: string;
+  scan_id?: string;
 }
 
 export interface AlertCheckResult {
@@ -1088,5 +1092,237 @@ export interface SecurityDashboardData {
   overall_status: string;
   issues: string[];
   last_checked: string;
+}
+
+// ─── Local AI Diagnostics Hub ───
+
+export type AiScanMode = "quick" | "full";
+
+export type AiProviderKind = "ollama" | "openai_compat";
+
+export interface AiScanConfig {
+  mode: AiScanMode;
+  provider_kind: AiProviderKind;
+  endpoint: string;
+  model: string;
+  auto_start_ollama: boolean;
+  deterministic_only: boolean;
+}
+
+export type LocalAiDetectionState =
+  | "ollama_missing"
+  | "ollama_stopped"
+  | "no_models"
+  | "ready";
+
+export interface ModelRecommendation {
+  name: string;
+  label: string;
+  size_gb: number;
+  tier: "high" | "mid" | "compact" | string;
+  description: string;
+  recommended_for_hardware: boolean;
+}
+
+export interface HardwareTierProfile {
+  tier: "high" | "mid" | "compact" | string;
+  total_ram_gb: number;
+  available_ram_gb: number;
+  gpu_name: string | null;
+  gpu_vram_gb: number | null;
+  gpu_vram_wmi_capped: boolean;
+  free_disk_gb: number;
+  recommended_models: ModelRecommendation[];
+}
+
+export interface AiModelInfo {
+  name: string;
+  size_bytes: number | null;
+  modified_at: string | null;
+  parameter_size: string | null;
+  quantization_level: string | null;
+}
+
+export interface LocalAiStatus {
+  state: LocalAiDetectionState;
+  provider_kind: AiProviderKind;
+  endpoint: string;
+  provider_reachable: boolean;
+  ollama_installed: boolean;
+  ollama_path: string | null;
+  installed_models: AiModelInfo[];
+  hardware: HardwareTierProfile;
+  message: string;
+}
+
+export interface PullProgressEvent {
+  model: string;
+  status: string;
+  completed: number | null;
+  total: number | null;
+  percent: number | null;
+  done: boolean;
+  error: string | null;
+}
+
+export interface AiProgressEvent {
+  step_index: number;
+  total_steps: number;
+  step_id: string;
+  title: string;
+  detail: string;
+  status: "running" | "done" | "skipped" | "warning" | "error";
+  elapsed_ms: number;
+  counts?: Record<string, number> | null;
+}
+
+export interface EvidenceItem {
+  id: string;
+  source: string;
+  category: string;
+  severity: "critical" | "warning" | "info";
+  summary: string;
+  count: number;
+}
+
+export interface RedactionReport {
+  user_paths_redacted: number;
+  domain_users_redacted: number;
+  sids_redacted: number;
+  ips_redacted: number;
+  hostnames_redacted: number;
+  emails_redacted: number;
+  total_redactions: number;
+}
+
+export interface DeterministicStats {
+  health_score: number;
+  health_grade: string;
+  cpu_usage_pct: number;
+  ram_usage_pct: number;
+  available_ram_gb: number;
+  total_ram_gb: number;
+  critical_events_count: number;
+  error_events_count: number;
+  warning_events_count: number;
+  benign_noise_filtered: number;
+  minidump_count: number;
+  reliability_failures_count: number;
+  probes_passed: number;
+  probes_warning: number;
+  probes_critical: number;
+  stopped_auto_services: number;
+}
+
+export interface SecurityTelemetrySummary {
+  is_admin: boolean;
+  security_admin_collected: boolean;
+  skipped_reason: string | null;
+  defender_enabled: boolean;
+  rtp_enabled: boolean;
+  firewall_enabled: boolean;
+  uac_enabled: boolean;
+  open_ports_count: number;
+  failed_logons_24h: number | null;
+  account_lockouts_7d: number | null;
+  admin_account_changes_7d: number | null;
+  audit_log_cleared_7d: number | null;
+  defender_threat_events_7d: number;
+  path_anomaly_flag: boolean;
+  encoded_powershell_flag: boolean;
+}
+
+export interface EvidenceDossier {
+  scan_id: string;
+  scan_mode: AiScanMode | string;
+  generated_at: string;
+  is_admin: boolean;
+  deterministic_stats: DeterministicStats;
+  security_summary: SecurityTelemetrySummary;
+  evidence_items: EvidenceItem[];
+  redaction_report: RedactionReport;
+  estimated_tokens: number;
+  prompt_xml: string;
+}
+
+export interface AiFinding {
+  id: string;
+  pattern_key: string;
+  severity: "critical" | "warning" | "info";
+  confidence: "High" | "Medium" | "Low";
+  title: string;
+  explanation: string;
+  evidence_ids: string[];
+  cited_evidence: EvidenceItem[];
+  target_page: string;
+  recommended_solution_id: string;
+  resolved_solution: RecommendedSolution | null;
+  source: "ai" | "deterministic";
+}
+
+export type AiInferenceStatus =
+  | "completed"
+  | "fallback_deterministic"
+  | "skipped_low_ram"
+  | "timeout_fallback"
+  | "cancelled";
+
+export interface AiTrendDiff {
+  previous_scan_id: string;
+  previous_scanned_at: string;
+  health_score_delta: number;
+  critical_delta: number;
+  warning_delta: number;
+  new_finding_titles: string[];
+  resolved_finding_titles: string[];
+}
+
+export interface AiDiagnosticReport {
+  scan_id: string;
+  scanned_at: string;
+  scan_mode: AiScanMode | string;
+  provider_kind: AiProviderKind | string;
+  model_used: string;
+  ai_status: AiInferenceStatus;
+  fallback_reason: string | null;
+  duration_ms: number;
+  overall_assessment: string;
+  deterministic_stats: DeterministicStats;
+  findings: AiFinding[];
+  muted_count: number;
+  blocked_findings_count: number;
+  dossier: EvidenceDossier;
+  trend_diff: AiTrendDiff | null;
+}
+
+export interface AiFollowupTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface AiFollowupResponse {
+  answer: string;
+  cited_evidence_ids: string[];
+  blocked_by_guardrail: boolean;
+}
+
+export interface MutedPatternEntry {
+  pattern_key: string;
+  title: string;
+  category: string;
+  muted_at: string;
+}
+
+export interface AiScanHistorySummary {
+  scan_id: string;
+  scanned_at: string;
+  scan_mode: AiScanMode | string;
+  model_used: string;
+  ai_status: AiInferenceStatus;
+  health_score: number;
+  critical_count: number;
+  warning_count: number;
+  findings_count: number;
+  duration_ms: number;
 }
 

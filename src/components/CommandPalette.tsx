@@ -140,6 +140,14 @@ const ALL_PAGES: PaletteItem[] = [
 
   // Diagnostics & Logs
   {
+    id: "aidiagnostics",
+    type: "page",
+    label: "AI Diagnostics",
+    section: "Diagnostics & Logs",
+    icon: <Sparkles className="w-4 h-4" />,
+    keywords: ["ai", "diagnostics", "ollama", "llm", "smart scan", "assistant"],
+  },
+  {
     id: "bsod",
     type: "page",
     label: "BSOD Analyzer",
@@ -419,6 +427,15 @@ const ALL_ACTIONS: PaletteItem[] = [
     keywords: ["scan", "diagnose", "analyze", "cockpit", "issues", "health check", "troubleshoot"],
   },
   {
+    id: "action-ai-quick-scan",
+    type: "action",
+    label: "Run AI Quick Diagnostic Check",
+    description: "Run local AI or deterministic quick check in AI Diagnostics Hub",
+    section: "Quick Actions",
+    icon: <Sparkles className="w-4 h-4" />,
+    keywords: ["ai", "quick scan", "diagnostics", "ollama", "llm", "smart scan"],
+  },
+  {
     id: "action-decode-error",
     type: "action",
     label: "Decode Error Code",
@@ -576,6 +593,12 @@ export default function CommandPalette({ open, onClose, onNavigate, activePage, 
 
     if (item.id === "action-scan-pc") {
       onNavigate("dashboard", { toolId: "scan-pc" });
+      onClose();
+      return;
+    }
+
+    if (item.id === "action-ai-quick-scan") {
+      onNavigate("aidiagnostics", { toolId: "run-quick" });
       onClose();
       return;
     }

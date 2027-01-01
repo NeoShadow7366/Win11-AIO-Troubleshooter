@@ -26,6 +26,7 @@ import {
   ChevronDown,
   ChevronRight,
   X,
+  Sparkles,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import FeatureGuide from "./FeatureGuide";
@@ -123,6 +124,12 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: "Diagnostics & Logs",
     items: [
+      {
+        id: "aidiagnostics",
+        label: "AI Diagnostics",
+        icon: <Sparkles className="w-[18px] h-[18px]" />,
+        keywords: ["ai", "diagnostics", "ollama", "llm", "smart scan", "assistant"],
+      },
       {
         id: "bsod",
         label: "Stability & Crash Center",

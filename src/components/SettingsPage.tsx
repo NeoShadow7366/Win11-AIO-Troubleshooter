@@ -17,6 +17,8 @@ import {
   FolderOpen,
   ArrowUpCircle,
   Loader2,
+  Sparkles,
+  Trash2,
 } from "lucide-react";
 import { useTheme, useNavigate } from "./Layout";
 import { useToast } from "./ToastProvider";
@@ -52,6 +54,7 @@ export default function SettingsPage() {
   };
 
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [clearingAiHistory, setClearingAiHistory] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckInfo, setUpdateCheckInfo] = useState<UpdateInfo | null>(null);
   const [upToDateChecked, setUpToDateChecked] = useState(false);
@@ -88,6 +91,23 @@ export default function SettingsPage() {
         `Failed to open log directory: ${err instanceof Error ? err.message : String(err)}`,
         "error"
       );
+    }
+  };
+
+  const handleClearAiHistory = async () => {
+    const fn = api?.aiDiagnostics?.clearAiHistory;
+    if (typeof fn !== "function") return;
+    setClearingAiHistory(true);
+    try {
+      await fn();
+      showToast("AI Diagnostics history cleared", "success");
+    } catch (err) {
+      showToast(
+        `Failed to clear AI history: ${err instanceof Error ? err.message : String(err)}`,
+        "error"
+      );
+    } finally {
+      setClearingAiHistory(false);
     }
   };
 
@@ -303,6 +323,88 @@ export default function SettingsPage() {
             onChange={(v) => update("externalIpLookup", v)}
             ariaLabel="External IP Lookup"
           />
+        </SettingsRow>
+      </SettingsSection>
+
+      {/* AI Diagnostics (Opt-In) — placed above About to preserve existing switch indexes */}
+      <SettingsSection title="AI Diagnostics (Opt-In)" icon={<Sparkles className="w-4 h-4" />}>
+        <SettingsRow
+          label="Enable Local AI Diagnostics"
+          description="Strictly opt-in, loopback-only local AI diagnostic analysis (requires consent in setup)"
+        >
+          <FluentSwitch
+            checked={settings.aiDiagnosticsEnabled}
+            onChange={(v) => {
+              setSettings((prev) => ({
+                ...prev,
+                aiDiagnosticsEnabled: v,
+                aiConsentAccepted: v ? prev.aiConsentAccepted : false,
+              }));
+            }}
+            ariaLabel="Enable Local AI Diagnostics"
+          />
+        </SettingsRow>
+
+        <SettingsRow
+          label="Auto-Start Ollama on Scan"
+          description="Automatically start local Ollama if installed and stopped when running a scan"
+        >
+          <FluentSwitch
+            checked={settings.aiAutoStartOllama}
+            onChange={(v) => update("aiAutoStartOllama", v)}
+            ariaLabel="Auto-Start Ollama on Scan"
+          />
+        </SettingsRow>
+
+        <SettingsRow
+          label="Auto-Scan on Startup"
+          description="Run a quick AI diagnostic check once per session after startup settles"
+        >
+          <FluentSwitch
+            checked={settings.aiAutoScanOnStartup}
+            onChange={(v) => update("aiAutoScanOnStartup", v)}
+            ariaLabel="Auto-Scan on Startup"
+          />
+        </SettingsRow>
+
+        <SettingsRow
+          label="Mirror Findings to Smart Alerts"
+          description="Mirror Critical and High-confidence Warning AI findings to Smart Alerts (30-min dedup)"
+        >
+          <FluentSwitch
+            checked={settings.aiMirrorToSmartAlerts}
+            onChange={(v) => update("aiMirrorToSmartAlerts", v)}
+            ariaLabel="Mirror Findings to Smart Alerts"
+          />
+        </SettingsRow>
+
+        <SettingsRow
+          label="Provider, Model & History"
+          description={`${settings.aiProviderKind === "ollama" ? "Ollama" : "OpenAI-Compatible"} · ${settings.aiEndpoint} · Model: ${settings.aiSelectedModel || "Not selected"} · Consent: ${settings.aiConsentAccepted ? "Accepted" : "Pending"}`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate("aidiagnostics")}
+              className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-medium
+                         bg-accent/15 text-accent border border-accent/25
+                         hover:bg-accent/25 transition-all duration-200"
+            >
+              <span>Open AI Diagnostics Setup</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleClearAiHistory}
+              disabled={clearingAiHistory}
+              className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium
+                         bg-surface text-danger/85 border border-border
+                         hover:bg-danger/10 hover:border-danger/30 disabled:opacity-50 transition-all duration-200"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{clearingAiHistory ? "Clearing..." : "Clear All AI History"}</span>
+            </button>
+          </div>
         </SettingsRow>
       </SettingsSection>
 

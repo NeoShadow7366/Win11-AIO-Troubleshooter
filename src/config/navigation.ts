@@ -1,11 +1,12 @@
 /**
- * Canonical Navigation & Contextual Help Metadata Registry (15-Hub Windows 11 Fluent IA).
+ * Canonical Navigation & Contextual Help Metadata Registry (16-Hub Windows 11 Fluent IA).
  * Single source of truth for primary hubs, standalone routes, Pivot sub-tabs,
  * header titles, contextual `?` help descriptions, and global Ctrl+1..9 shortcuts.
  */
 
 export const PRIMARY_HUB_IDS = [
   "dashboard",
+  "aidiagnostics",
   "smartalerts",
   "processes",
   "perfmon",
@@ -30,6 +31,7 @@ export type PrimaryHubId = (typeof PRIMARY_HUB_IDS)[number];
  */
 export const STANDALONE_PAGE_IDS = [
   "dashboard",
+  "aidiagnostics",
   "smartalerts",
   "diskanalyzer",
   "eventviewer",
@@ -79,6 +81,7 @@ export const SHORTCUT_PAGES: readonly string[] = [
 export const PAGE_TITLES: Record<string, string> = {
   // Overview & Standalone Pages
   dashboard:       "Dashboard",
+  aidiagnostics:   "AI Diagnostics",
   smartalerts:     "Smart Alerts",
   diskanalyzer:    "Storage & Disks",
   eventviewer:     "Event Viewer",
@@ -138,6 +141,8 @@ export const PAGE_TITLES: Record<string, string> = {
 export const PAGE_DESCRIPTIONS: Record<string, string> = {
   dashboard:
     "Overview of your system's health with guided symptom workflows ('What issue are you solving?') and live CPU, RAM, GPU, and disk telemetry. Click any sparkline to expand, click a Disk card to inspect storage on that drive, or inspect the 0–100 health score breakdown.",
+  aidiagnostics:
+    "Strictly opt-in Local AI Diagnostics Hub running read-only system telemetry, PII redaction, and deterministic statistics with local Ollama or OpenAI-compatible models (plus instant deterministic fallback), cited evidence chips, and scoped follow-up Q&A.",
   processes:
     "Unified Processes & Apps hub combining live process control, grouped App Insights, Resource History, and User Sessions. Inspect PIDs, CPU Affinity, loaded DLLs, VirusTotal SHA-256 hashes, and network sockets; terminate process trees, suspend/resume, or star cross-page favorites.",
   services:

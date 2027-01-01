@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import type { AiProviderKind } from "../types";
 
 export interface AppSettings {
   dashboardRefreshMs: number;
@@ -12,6 +13,14 @@ export interface AppSettings {
   alertCpuThreshold: number;
   alertRamThreshold: number;
   alertsEnabled: boolean;
+  aiDiagnosticsEnabled: boolean;
+  aiConsentAccepted: boolean;
+  aiProviderKind: AiProviderKind;
+  aiEndpoint: string;
+  aiSelectedModel: string;
+  aiAutoStartOllama: boolean;
+  aiAutoScanOnStartup: boolean;
+  aiMirrorToSmartAlerts: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -26,6 +35,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   alertCpuThreshold: 90,
   alertRamThreshold: 90,
   alertsEnabled: false,
+  aiDiagnosticsEnabled: false,
+  aiConsentAccepted: false,
+  aiProviderKind: "ollama",
+  aiEndpoint: "http://127.0.0.1:11434",
+  aiSelectedModel: "",
+  aiAutoStartOllama: false,
+  aiAutoScanOnStartup: false,
+  aiMirrorToSmartAlerts: false,
 };
 
 export const STORAGE_KEY = "aio-settings";

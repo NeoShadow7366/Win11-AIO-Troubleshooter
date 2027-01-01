@@ -12,6 +12,7 @@ export * from "./disks";
 export * from "./config";
 export * from "./snapshots";
 export * from "./diagnostics";
+export * from "./aiDiagnostics";
 
 import { systemApi } from "./system";
 import { processesApi } from "./processes";
@@ -26,6 +27,7 @@ import { disksApi } from "./disks";
 import { configApi } from "./config";
 import { snapshotsApi } from "./snapshots";
 import { diagnosticsApi } from "./diagnostics";
+import { aiDiagnosticsApi } from "./aiDiagnostics";
 
 export const api = {
   system: systemApi,
@@ -41,6 +43,7 @@ export const api = {
   config: configApi,
   snapshots: snapshotsApi,
   diagnostics: diagnosticsApi,
+  aiDiagnostics: aiDiagnosticsApi,
 };
 
 export default api;
